@@ -2570,6 +2570,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 @keyframes alInstallIn{from{transform:translateY(14px);opacity:.5}to{transform:translateY(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.al-install-dialog{animation:none}}
 </style>
+  <script src="/assets/alicerce-finance-v2.js"></script>
   <script src="/assets/alicia-cashflow.js"></script>
 <script src="/assets/alicia-analitica.js"></script>
 <link rel="stylesheet" href="/assets/beneficios-premium.css">
@@ -11663,6 +11664,7 @@ function saveCashBalance(){
 
 /* ALICERCE_OBRIGACOES_COMPARTILHADAS_V1 — projeção somente leitura; IDs originais preservados. */
 function alicerceObrigacoesEmAberto(store){
+  if(window.AlicerceFinanceV2)return window.AlicerceFinanceV2.snapshot(store,Clock.today()).rows.filter(r=>r.status==='pendente').map(r=>Object.assign({},r,{data:r.dueDate}));
   const owned=x=>x&&(!x.userId||String(x.userId)===String(store.userId));
   const valid=x=>owned(x)&&Number.isFinite(Number(x.valor))&&Number(x.valor)>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.data||''));
   const open=x=>!['pago','recebido','concluido','cancelado'].includes(x.status)&&x.paymentStatus!=='pago';
@@ -11773,11 +11775,9 @@ function renderHome(){
   const _miniMotor =
     Store.getMotorFinanceiro();
 
-  const _miniCurrentDebts =
-    _miniCurrentProjection.total;
+  const _miniCurrentDebts = window.AlicerceFinanceV2 ? window.AlicerceFinanceV2.month(Store,_miniYear+'-'+String(_miniMonth).padStart(2,'0'),Clock.today()).pendingCents/100 : _miniCurrentProjection.total;
 
-  const _miniNextCommitted =
-    _miniNextProjection.total;
+  const _miniNextCommitted = window.AlicerceFinanceV2 ? window.AlicerceFinanceV2.month(Store,_miniNextYear+'-'+String(_miniNextMonth).padStart(2,'0'),Clock.today()).pendingCents/100 : _miniNextProjection.total;
 
   const _miniSaldo =
     _miniMotor.disponivel;
@@ -11847,6 +11847,8 @@ function alicerceDocumentoOCRSuspeito(value){
 
 /* ALICERCE_GASTOS_STATUS_V1: status compartilhado com o motor financeiro e a Alicia. */
 function alicerceGastoStatus(row){
+  if(row&&row.ledgerKey)return row.status;
+  if(window.AlicerceFinanceV2)return window.AlicerceFinanceV2.status(row);
   if(row&&(row.status==='pago'||row.status==='recebido'))return 'pago';
   if(row&&row.status==='pendente')return 'pendente';
   return 'indefinido';
@@ -11859,7 +11861,7 @@ function alicerceGastoStatusHTML(row){
   return '<span style="display:inline-flex;align-self:flex-start;width:max-content;max-width:100%;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;line-height:1.3;letter-spacing:.04em;color:'+color+';background:'+bg+';margin-bottom:4px">'+label+'</span>';
 }
 function alicerceGastoStatusEditavel(row){
-  return !!(row&&row.id&&!row.loanId&&!row.fromCard&&!row.installmentId&&!row.commitmentId&&!row.cashMovementId&&row.status!=='recebido'&&(!row.userId||String(row.userId)===String(Store.userId)));
+  return !!(row&&row.id&&!row.linkedPartial&&!row.loanId&&!row.fromCard&&!row.installmentId&&!row.commitmentId&&!row.cashMovementId&&row.status!=='recebido'&&(!row.userId||String(row.userId)===String(Store.userId)));
 }
 function alicerceAlterarStatusGasto(id,source,next){
   if(!Store.userId||!id||!['movement','card'].includes(source)||!['pago','pendente'].includes(next))return;
@@ -11910,8 +11912,9 @@ function renderGastos(){
   const key=x=>x.obligationSource+':'+String(x.id||'');
   const base=movements.concat(cardRows);
   const existing=new Set(base.filter(x=>x.id).map(key));
-  const spendingItems=base.concat(futurePending.filter(x=>!x.id||!existing.has(key(x))));
-  const futureTotal=futurePending.reduce((total,i)=>total+(Number(i.valor)||0),0);
+  const ledger=window.AlicerceFinanceV2?window.AlicerceFinanceV2.month(Store,monthStr,Clock.today()):null;
+  const spendingItems=ledger?ledger.rows.map(r=>Object.assign({},r,{data:r.periodDate})):base.concat(futurePending.filter(x=>!x.id||!existing.has(key(x))));
+  const futureTotal=ledger?ledger.pendingCents/100:futurePending.reduce((total,i)=>total+(Number(i.valor)||0),0);
   const categories={};
   let totalMonth=0;
 
@@ -11927,6 +11930,7 @@ function renderGastos(){
     categories[cat].subs[sub]=(Number(categories[cat].subs[sub])||0)+value;
   });
 
+  if(ledger)totalMonth=ledger.paidCents/100;
   const allItems=spendingItems.filter(m=>
     m&&m.data&&String(m.data).slice(0,7)===monthStr
   ).sort((a,b)=>{
@@ -11945,6 +11949,7 @@ function renderGastos(){
   html+='<div class="ag-period"><button type="button" onclick="changeMonth(-1)" aria-label="Mês anterior">‹</button><strong>'+safe(mn[month-1])+' de '+year+'</strong><button type="button" onclick="changeMonth(1)" aria-label="Próximo mês">›</button></div>';
   html+='<section class="ag-hero"><small>Total pago no mês</small><strong>'+money(totalMonth)+'</strong><div class="ag-hero-foot"><span>'+allItems.length+' lançamento(s)</span><button type="button" onclick="generateGastosPDF()" aria-label="Exportar extrato em PDF">'+icon('file','ico-sm')+' PDF</button></div></section>';
   html+='<section class="ag-pending" style="padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span><small style="display:block">Em aberto neste mês</small><strong>'+money(futureTotal)+'</strong></span><span class="ag-pending-count">'+futurePending.length+' pendência(s)</span></div><p class="ag-note" style="margin-top:8px">As pendências estão na lista abaixo e não entram no total pago.</p></section>';
+  if(ledger&&ledger.unknown.length)html+='<section class="ag-pending" style="padding:12px"><strong>A confirmar: '+money(ledger.unknownCents/100)+'</strong><p class="ag-note">'+ledger.unknown.length+' registro(s) sem situação confiável. Não entram nos totais pago ou em aberto.</p></section>';
   html+='<section class="ag-card" id="ag-categories"><div class="ag-section-head"><h2>Por categoria</h2><span>'+categoryKeys.length+' categorias</span></div>';
   const catEntries=categoryKeys.filter(cat=>categories[cat].total>0);
   const catTotal=catEntries.reduce((sum,cat)=>sum+categories[cat].total,0);
@@ -12009,6 +12014,8 @@ function renderGastos(){
     html+='<div><span style="opacity:.65">Categoria:</span> '+safe(categoria)+(subcategoria&&subcategoria.toLowerCase()!=='outros'?' · '+safe(subcategoria):'')+'</div>';
     if(local)html+='<div><span style="opacity:.65">Estabelecimento:</span> '+safe(local)+'</div>';
     if(meio)html+='<div><span style="opacity:.65">Pagamento:</span> '+safe(meio)+'</div>';
+    if(m.dueDate&&m.dueDate!==m.data)html+='<div><span style="opacity:.65">Vencimento original:</span> '+safe(m.dueDate.split('-').reverse().join('/'))+'</div>';
+    if(m.linkedPartial)html+='<p class="ag-note">Valor restante após pagamento vinculado. Confira o registro de origem.</p>';
     if(m.dataPagamento&&alicerceGastoStatus(m)==='pago')html+='<div><span style="opacity:.65">Pagamento confirmado em:</span> '+safe(String(m.dataPagamento).slice(0,10).split('-').reverse().join('/'))+'</div>';
     if((m.obligationSource==='movement'||(isCard&&m.compraId))&&alicerceGastoStatusEditavel(m)){
       const next=alicerceGastoStatus(m)==='pago'?'pendente':'pago';
