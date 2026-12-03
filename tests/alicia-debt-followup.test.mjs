@@ -636,3 +636,70 @@ testCase('consulta mensal vazia explica o limite dos registros cadastrados', () 
   assert.match(reply,/Não encontrei obrigações financeiras cadastradas/);
   assert.match(reply,/sincronizada/);
 });
+
+testCase('orientação preventiva usa o saldo em aberto após conciliação e preserva o cadastro', () => {
+  const {sandbox, Store, api, AlicerceIA} = createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js', import.meta.url), 'utf8'), sandbox);
+  Store.commitments.push({id:'luz', descricao:'Energia', valor:145.90, data:'2026-11-03', status:'pendente'},
+    {id:'gas', descricao:'Gás', valor:90, data:'2026-11-11', status:'pendente'},
+    {id:'paid', descricao:'Telefone', valor:70, data:'2026-11-02', status:'pago'},
+    {id:'unknown', descricao:'Internet', valor:50, data:'2026-11-04'},
+    {id:'other', userId:'outro', valor:900, data:'2026-11-02', status:'pendente'});
+  Store.movements.push({id:'part', tipo:'despesa', commitmentId:'luz', valor:45.90, data:'2026-11-02', status:'pago'});
+  Store.getMotorFinanceiro = () => ({saldoInformado:false});
+  const before = JSON.stringify(Store);
+  const result = api.handleMessage(AlicerceIA, 'Se eu conseguir 150 reais, qual conta pagar?');
+  assert.match(result, /Energia.*100,00/i);
+  assert.match(result, /Restariam R\$ 50,00/);
+  assert.match(result, /faltam R\$ 40,00/);
+  assert.match(result, /1 registro/);
+  assert.match(api.handleMessage(AlicerceIA, 'Qual conta pagar primeiro?'), /Para simular/);
+  Store.getMotorFinanceiro = () => ({saldoInformado:true, referenciaSaldo:{motorVersion:2}, disponivel:300});
+  assert.match(api.handleMessage(AlicerceIA, 'Qual conta pagar primeiro?'), /Restariam R\$ 110,00/);
+  assert.equal(JSON.stringify(Store), before);
+});
+
+testCase('tela e chat descontam o pagamento parcial e respeitam a data final da simulação', () => {
+  const {sandbox, Store, api, AlicerceIA} = createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js', import.meta.url), 'utf8'), sandbox);
+  Store.commitments.push({id:'luz', descricao:'Energia', valor:145.90, data:'2026-11-04', status:'pendente'},
+    {id:'gas', descricao:'Gás', valor:90, data:'2026-11-11', status:'pendente'},
+    {id:'rent', descricao:'Aluguel', valor:160, data:'2026-11-15', status:'pendente'});
+  Store.movements.push({id:'part', tipo:'despesa', commitmentId:'luz', valor:45.90, data:'2026-11-03', status:'pago'});
+  const before = JSON.stringify(Store);
+  const node = {};
+  sandbox.document = {getElementById: () => node};
+  api.planningSim('300');
+  assert.match(node.innerHTML, /Energia · R\$ 100,00/);
+  assert.match(node.innerHTML, /Restante: R\$ 110,00/);
+  assert.doesNotMatch(node.innerHTML, /Aluguel/);
+  assert.equal(api.planningSnapshot().remaining, 350);
+  const ask = q => api.handleMessage(AlicerceIA, q);
+  assert.match(ask('Com R$ 300, qual conta pagar primeiro?'), /Restariam R\$ 110,00/);
+  const dated = ask('Tenho R$ 300 até o dia 15. Vai dar?');
+  assert.match(dated, /Aluguel .*2026-11-15.*faltam R\$ 50,00/);
+  assert.match(ask('Tenho R$ 300 até 31\/11. Vai dar?'), /data válida/);
+  assert.equal(JSON.stringify(Store), before);
+});
+
+testCase('entrada posterior não oculta falta no vencimento e o contexto fica restrito à conta', () => {
+  const {sandbox, Store, api, AlicerceIA} = createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js', import.meta.url),'utf8'),sandbox);
+  Store.getMotorFinanceiro = () => ({saldoInformado:true,referenciaSaldo:{motorVersion:2},disponivel:300});
+  Store.commitments.push({id:'rent',descricao:'Aluguel',valor:350,data:'2026-11-12',status:'pendente'});
+  Store.movements.push({id:'in',tipo:'receita',valor:200,data:'2026-11-15',status:'pendente'},
+    {id:'past',tipo:'receita',valor:800,data:'2026-11-01',status:'pendente'},
+    {id:'other',tipo:'receita',valor:400,data:'2026-11-05',status:'pendente',userId:'outro'});
+  const before=JSON.stringify(Store);
+  const ask=q=>api.handleMessage(AlicerceIA,q);
+  ask('Tenho R$ 300 até o dia 12. Vai dar?');
+  const result=ask('E até o dia 15?');
+  assert.match(result,/entradas previstas \(R\$ 200,00\)/);
+  assert.match(result,/será R\$ 150,00/);
+  assert.match(result,/Primeira falta em 2026-11-12: R\$ 50,00/);
+  assert.match(ask('Qual a projeção dos próximos 12 meses?'),/Primeira falta em 2026-11-12/);
+  assert.equal(JSON.stringify(Store),before);
+  ask('Tenho R$ 200 até o dia 15. Vai dar?');
+  Store.userId='outra-conta';
+  assert.equal(ask('E até o dia 20?'),null);
+});

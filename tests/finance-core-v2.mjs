@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import * as dinero from 'dinero.js';
+globalThis.dinerojs=dinero;
+await import('../assets/alicerce-finance-v2.js');
+const F=globalThis.AlicerceFinanceV2;
+const day='2026-12-03';
+const m=(id,valor,status,extra={})=>({id,tipo:'despesa',valor,status,data:'2026-12-01',userId:'u',...extra});
+const store={userId:'u',movements:[m('paid',100,'pago'),m('open',80,'pendente'),m('unknown',20,undefined),m('other',999,'pago',{userId:'v'}),m('paid',100,'pago'),m('cancel',55,'cancelado')],installments:[{id:'card',tipo:'cartao',valor:50,status:'pendente',data:'2026-12-12'},{id:'in',tipo:'receber',valor:999,status:'pendente',data:'2026-12-12'}],commitments:[{id:'rent',tipo:'compromisso',valor:400,status:'pendente',data:'2026-12-30'},{id:'reminder',tipo:'lembrete',valor:999,status:'pendente',data:day}]};
+const before=JSON.stringify(store);
+const a=F.month(store,'2026-12',day);
+assert.equal(a.paidCents,10000);assert.equal(a.pendingCents,53000);assert.equal(a.unknownCents,2000);assert.equal(a.overdueCents,8000);assert.equal(JSON.stringify(store),before);
+assert.equal(F.cents(1.005),101);assert.equal(F.cents(10.075),1008);assert.equal(F.cents(0.1+0.2),30);assert.equal(F.cents(-1),null);assert.equal(F.date('2026-02-30'),'');
+assert.equal(F.status({status:'pago',paymentStatus:'pendente'}),'indefinido');
+const link={userId:'u',movements:[m('part',30,'pago',{installmentId:'c'})],installments:[{id:'c',tipo:'cartao',valor:100,status:'pendente',data:day}]};
+assert.equal(F.month(link,'2026-12',day).pendingCents,7000);
+link.movements[0].valor=100;assert.equal(F.month(link,'2026-12',day).pendingCents,0);assert.equal(F.month(link,'2026-12',day).paidCents,10000);
+const timing={userId:'u',movements:[m('late',70,'pago',{data:'2026-11-15',dataPagamento:'2026-12-02'}),m('future',40,'pago',{data:'2026-12-20'})]};
+assert.equal(F.month(timing,'2026-12',day).paidCents,7000);assert.equal(F.month(timing,'2026-12',day).unknownCents,4000);
+assert.equal(F.projection(store,'2026-12',day).length,12);assert.equal(F.projection(store,'2026-12',day)[1].ym,'2027-01');
+for(let i=1;i<=300;i++){
+ const records=Array.from({length:20},(_,j)=>m('r'+j,((i*17+j*13)%10000)/100,j%3===0?'pago':j%3===1?'pendente':undefined));
+ const snapshot=F.month({userId:'u',movements:records},'2026-12',day);
+ const total=records.reduce((n,r)=>n+F.cents(r.valor),0);
+ assert.equal(snapshot.paidCents+snapshot.pendingCents+snapshot.unknownCents,total);
+ const reversed=F.month({userId:'u',movements:records.slice().reverse()},'2026-12',day);
+ assert.equal(snapshot.paidCents,reversed.paidCents);assert.equal(snapshot.pendingCents,reversed.pendingCents);
+}
+console.log('Finance V2: deterministic fixtures + 300 generated scenarios passed.');
+
+const cashStore={userId:'u',movements:[
+ m('income',250,'pago',{tipo:'receita',data:day}),
+ m('late-paid',60,'pago',{data:'2026-11-15',dataPagamento:day}),
+ m('open-bill',50,'pendente',{data:day}),
+ m('future-paid',500,'pago',{data:'2026-12-20'}),
+ m('foreign',900,'pago',{userId:'v',data:day}),
+ m('income',250,'pago',{tipo:'receita',data:day}),
+ m('transfer-in',10,'recebido',{tipo:'transferencia',direction:'entrada',data:day}),
+ m('conflict',99,'pago',{paymentStatus:'pendente',data:day})
+],installments:[{id:'card-paid',tipo:'cartao',valor:30,status:'pago',data:day},{id:'receivable',tipo:'receber',valor:15,status:'pendente',data:day}],commitments:[{id:'appointment',tipo:'compromisso',status:'pendente',data:day}]};
+const balance=F.cash(cashStore,day);
+assert.equal(balance.inCents,26000);assert.equal(balance.outCents,6000);assert.equal(balance.netCents,20000);
+const calendar=F.calendar(cashStore,day,day);
+assert.equal(calendar.entradas,260);assert.equal(calendar.saidas,60);assert.equal(calendar.resultado,200);
+assert.equal(calendar.events.filter(r=>r.tipo==='quitacao').length,1);
+assert.equal(calendar.events.filter(r=>r.tipo==='receber').length,1);
+assert.equal(calendar.events.filter(r=>r.tipo==='confirmar').length,1);
+assert.equal(calendar.events.filter(r=>r.id==='open-bill'&&r.status==='pendente').length,1);
+assert.equal(calendar.events.filter(r=>r.id==='foreign'||r.id==='future-paid').length,0);
+assert.equal(F.calendar(cashStore,day,'2026-11-15').saidas,0);
+const projection=F.monthlyProjection(cashStore,2026,12,day);
+assert.equal(projection.total,50);assert.equal(projection.pago,90);assert.equal(projection.aConfirmar,599);
+for(let i=1;i<=300;i++){
+ const data={userId:'u',movements:Array.from({length:20},(_,j)=>m('cash-'+j,((i*31+j*19)%5000)/100,j%3===0?'pendente':'pago',{tipo:j%2===0?'receita':'despesa',data:day}))};
+ const b=F.cash(data,day),c=F.calendar(data,day,day);
+ assert.equal(b.inCents-b.outCents,b.netCents);
+ assert.equal(Math.round(c.resultado*100),b.netCents);
+ assert.equal(F.monthlyProjection(data,2026,12,day).total,F.month(data,'2026-12',day).pendingCents/100);
+}
+console.log('Cash and calendar: fixtures + 300 generated integration scenarios passed.');
+
+const reconcile={userId:'u',movements:[m('bill',300,'pendente',{descricao:'Aluguel',data:day}),m('existing',100,'pago',{descricao:'Aluguel',data:day})]};
+assert.equal(F.paymentCandidates(reconcile,'movement','bill',day)[0].id,'existing');
+const attach=F.planPayment(reconcile,{source:'movement',id:'bill',existingId:'existing'},day);
+assert.equal(attach.ok,true);assert.equal(attach.remainingCents,20000);
+Object.assign(reconcile.movements[1],attach.patch);
+assert.equal(F.cash(reconcile,day).outCents,10000);
+assert.equal(F.month(reconcile,'2026-12',day).pendingCents,20000);
+assert.equal(F.planPayment(reconcile,{source:'movement',id:'bill',existingId:'existing'},day).ok,false);
+assert.equal(F.planPayment(reconcile,{source:'movement',id:'bill',amount:201,date:day,token:'over'},day).error,'overpayment');
+assert.equal(F.planPayment(reconcile,{source:'movement',id:'bill',amount:20,date:'2026-12-04',token:'future'},day).ok,false);
+const settle=F.planPayment(reconcile,{source:'movement',id:'bill',amount:200,date:day,token:'settle'},day);
+assert.equal(settle.ok,true);
+reconcile.movements.push({...settle.movement,id:'settled'});
+assert.equal(F.month(reconcile,'2026-12',day).pendingCents,0);
+assert.equal(F.cash(reconcile,day).outCents,30000);
+assert.equal(F.month(reconcile,'2026-12',day).paidCents,30000);
+assert.equal(F.planPayment(reconcile,{source:'movement',id:'bill',amount:200,date:day,token:'settle'},day).ok,false);
+const unlink=F.planUnlink(reconcile,'settled');assert.equal(unlink.ok,true);
+delete reconcile.movements[2][unlink.field];delete reconcile.movements[2].reconciliationV2;
+assert.equal(F.month(reconcile,'2026-12',day).pendingCents,20000);assert.equal(F.cash(reconcile,day).outCents,30000);
+assert.equal(F.planUnlink(reconcile,'settled').ok,false);
+const ownCard={userId:'u',movements:[],installments:[{id:'p',tipo:'cartao',compraId:'p1',valor:100,status:'pendente',data:day},{id:'loan',tipo:'cartao',valor:100,status:'pendente',data:day,loanId:'loan'}],commitments:[{id:'bill',tipo:'compromisso',valor:100,status:'pendente',data:day,userId:'v'}]};
+assert.equal(F.planPayment(ownCard,{source:'installment',id:'loan',amount:50,date:day,token:'loan'},day).ok,false);
+assert.equal(F.planPayment(ownCard,{source:'commitment',id:'bill',amount:50,date:day,token:'foreign'},day).ok,false);
+const cardPayment=F.planPayment(ownCard,{source:'installment',id:'p',amount:40,date:day,token:'first'},day);
+assert.equal(cardPayment.ok,true);ownCard.movements.push({...cardPayment.movement,id:'paid'});
+assert.equal(F.planPayment(ownCard,{source:'installment',id:'p',amount:40,date:day,token:'first'},day).error,'duplicate-payment');
+for(let i=1;i<=300;i++){
+ const amount=1000+i,part=1+(i*13)%amount;
+ const st={userId:'u',movements:[m('b',amount/100,'pendente',{data:day})]};
+ const p=F.planPayment(st,{source:'movement',id:'b',amount:part/100,date:day,token:'first'},day);
+ assert.equal(p.ok,true);st.movements.push({...p.movement,id:'a'});
+ const summary=F.month(st,'2026-12',day);
+ assert.equal(summary.paidCents+summary.pendingCents,amount);
+ assert.equal(F.cash(st,day).outCents,part);
+ assert.equal(summary.pendingCents,amount-part);
+ const final=F.planPayment(st,{source:'movement',id:'b',amount:(amount-part)/100,date:day,token:'last'},day);
+ assert.equal(final.ok,true);st.movements.push({...final.movement,id:'z'});
+ assert.equal(F.month(st,'2026-12',day).pendingCents,0);
+ assert.equal(F.cash(st,day).outCents,amount);
+}
+console.log('Reconciliation: fixtures + 300 generated partial/full payment scenarios passed.');

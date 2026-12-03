@@ -7,10 +7,24 @@
     "serve:test": "node tests/server.mjs",
     "test": "playwright test",
     "test:e2e": "playwright test",
-    "test:e2e:report": "playwright show-report"
+    "test:e2e:report": "playwright show-report",
+    "test:finance": "node tests/finance-core-v2.mjs",
+    "test:properties": "node tests/finance-properties.mjs",
+    "build:finance": "node scripts/build-finance-vendor.mjs && npm run test:finance && npm run test:properties && npm run test:classification && npm run test:documents && npm run test:ocr-engine",
+    "test:classification": "node tests/classification-rules.mjs",
+    "test:documents": "node tests/documents-v2.mjs",
+    "test:ocr-engine": "node tests/ocr-engine-smoke.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "fast-check": "4.9.0"
+  },
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "rrule": "2.8.1",
+    "dinero.js": "2.0.2",
+    "tesseract.js": "7.0.0",
+    "@tesseract.js-data/por": "1.0.0"
   }
 }

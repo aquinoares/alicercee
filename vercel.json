@@ -22,5 +22,7 @@
         }
       ]
     }
-  ]
+  ],
+  "installCommand": "npm ci --ignore-scripts --include=dev",
+  "buildCommand": "npm run build:finance"
 }

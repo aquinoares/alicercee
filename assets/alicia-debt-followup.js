@@ -904,6 +904,21 @@
     return row.record.planningKind === 'essential' ||
       /\b(aluguel|energia|agua|luz|gas|feira|alimentacao|mercado|moradia|remedio|transporte)\b/.test(normalize(row.description));
   }
+  function planningLedger(asOf) {
+    var core = window.AlicerceFinanceV2;
+    if (!core || !Store.userId) return null;
+    var rows = core.snapshot(Store, asOf).rows;
+    var pending = rows.filter(r => r.status === 'pendente' && r.dueDate).map(r => ({
+      key:r.ledgerKey, description:billLabel(r.descricao), amount:r.valor, amountCents:r.amountCents,
+      dueDate:r.dueDate, record:r, status:r.status
+    }));
+    pending.sort((a,b) => a.dueDate.localeCompare(b.dueDate) ||
+      Number(essential(b)) - Number(essential(a)) || a.key.localeCompare(b.key));
+    return {pending, reviewCount:rows.filter(r => r.status === 'indefinido' || r.status === 'pendente' && !r.dueDate).length};
+  }
+  function planningWindow(ledger, end) {
+    return {end, pending:ledger.pending.filter(r => r.dueDate <= end), reviewCount:ledger.reviewCount};
+  }
   function planningSnapshot(asOf) {
     asOf = validIso(asOf) ? asOf : today();
     var key = asOf.slice(0, 7), rows = planningRows();
@@ -913,6 +928,8 @@
       return Number(b.dueDate < asOf) - Number(a.dueDate < asOf) ||
         Number(essential(b)) - Number(essential(a)) || a.dueDate.localeCompare(b.dueDate);
     });
+    var ledger = planningLedger(asOf);
+    if (ledger) pending = ledger.pending.filter(r => r.dueDate.slice(0,7) <= key);
     var history = Array.from({length: 12}, function (_, i) {
       var m = key.slice(0,4) + '-' + String(i + 1).padStart(2, '0'), monthRows = rows.filter(function (r) { return r.dueDate.slice(0, 7) === m; });
       var known = monthRows.filter(function (r) { return r.status === 'pago' && validIso(r.paidDate) && r.paidDate <= asOf; });
@@ -930,23 +947,110 @@
     });
     var future = Array.from({length: 12}, function (_, i) {
       var m = monthOffset(key, i+1), upcoming = rows.filter(function (r) { return r.dueDate.slice(0,7) === m; });
-      return {month:m,total:totalRows(upcoming),pending:totalRows(upcoming.filter(function (r) { return r.status !== 'pago'; })),count:upcoming.length};
+      var open = ledger ? ledger.pending.filter(r => r.dueDate.slice(0,7) === m) : upcoming.filter(r => r.status !== 'pago');
+      return {month:m,total:totalRows(upcoming),pending:totalRows(open),count:Math.max(open.length,upcoming.length)};
     });
     return {month:key, total:totalRows(monthly), paid:totalRows(monthly.filter(function (r) { return r.status === 'pago'; })),
       pending:pending, remaining:totalRows(pending), overdue:totalRows(pending.filter(function (r) {return r.dueDate < asOf;})),
       carry:totalRows(pending.filter(function (r) {return r.dueDate.slice(0,7)<key;})),
-      history:history,future:future};
+      simulation:ledger ? planningWindow(ledger, shiftDate(asOf, 7)) : null, history:history,future:future};
   }
   function simulatePlanning(amount, snapshot) {
-    var remaining = cents(amount), covered = [], blocked = [];
-    (snapshot || planningSnapshot()).pending.forEach(function (r) {
-      var cost = cents(r.amount);
+    var remaining = window.AlicerceFinanceV2 ? window.AlicerceFinanceV2.cents(amount) : cents(amount), covered = [], blocked = [];
+    var view = snapshot || planningSnapshot();
+    (view.simulation || view).pending.forEach(function (r) {
+      var cost = r.amountCents ?? cents(r.amount);
       if (cost <= remaining && !blocked.length) { covered.push(r); remaining -= cost; }
       else blocked.push(r);
     });
     return {covered:covered, blocked:blocked, remaining:remaining/100};
   }
-  function planningAnswer(message) {
+  function forecastText(forecast) {
+    var gap = forecast.firstGap;
+    var summary = 'Se as entradas previstas (' + formatMoney(forecast.incomeCents / 100) + ') chegarem nas datas cadastradas, o saldo ao fim de ' +
+      formatDate(forecast.end) + ' será ' + formatMoney(forecast.closingCents / 100) + '.';
+    if (!gap) return summary + ' As contas cadastradas ficam cobertas ao fim de cada dia.';
+    var names = gap.bills.slice(0,3).map(billLabel);
+    return summary + ' Primeira falta em ' + formatDate(gap.date) + ': ' + formatMoney(gap.missingCents / 100) +
+      (names.length ? ' após considerar ' + names.join(', ') : '') + '.';
+  }
+  function annualForecast() {
+    var core = window.AlicerceFinanceV2;
+    if (!core || !Store.userId || !Store.getMotorFinanceiro) return null;
+    var balance = Store.getMotorFinanceiro();
+    if (!balance.saldoInformado || balance.referenciaSaldo?.motorVersion !== 2) return 'Informe o saldo real para projetar os próximos 12 meses.';
+    var asOf = today(), end = shiftDate(monthOffset(asOf.slice(0,7),12) + '-01',-1);
+    var opening = core.cents(Math.abs(balance.disponivel));
+    if (opening === null) return 'Confira o saldo real para projetar os próximos 12 meses.';
+    return forecastText(core.forecast(Store,asOf,end,balance.disponivel < 0 ? -opening : opening));
+  }
+  function preventiveAnswer(message, hypothetical, assistant) {
+    var core = window.AlicerceFinanceV2;
+    if (!core || !Store.userId) return null;
+    var query = normalize(message);
+    var priority = /\b(qual|quais|que) (?:as? )?(contas?|dividas?|boletos?) (?:eu |devo |posso |consigo |eu devo )*(pagar|quitar|priorizar)\b/.test(query) ||
+      (/\b(priorizar|prioridade)\b/.test(query) && /\b(contas?|dividas?|boletos?)\b/.test(query)) ||
+      /\b(risco de atraso|risco de faltar dinheiro)\b/.test(query);
+    var deadline = message.match(/\bat[ée]\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?:\/(\d{1,2})(?:\/(\d{4}))?)?(?![\d/])/i);
+    var datedQuestion = deadline && /\b(dinheiro|saldo|vai dar|da ate|consigo pagar|tenho)\b/.test(query);
+    if (!priority && !hypothetical && !datedQuestion) return null;
+    var asOf = today(), end = shiftDate(asOf, 7);
+    if (deadline) {
+      var month = deadline[2] ? (deadline[3] || asOf.slice(0,4)) + '-' + deadline[2].padStart(2,'0') : asOf.slice(0,7);
+      end = month + '-' + deadline[1].padStart(2,'0');
+      if (!deadline[2] && end < asOf) end = monthOffset(month,1) + '-' + deadline[1].padStart(2,'0');
+      if (!validIso(end) || end < asOf) return 'Informe uma data válida a partir de hoje para a projeção.';
+      message = message.replace(deadline[0], '');
+    }
+    var ledger = planningLedger(asOf);
+    var view = planningWindow(ledger, end);
+    var note = view.reviewCount ? '\nConfira a situação ou o vencimento de ' + view.reviewCount + ' registro(s) fora do cálculo.' : '';
+    if (!view.pending.length && !datedQuestion) {
+      var next = ledger.pending[0];
+      return 'Nenhuma conta em aberto com vencimento confirmado até ' + formatDate(end) + '.' +
+        (next ? ' A próxima é ' + next.description + ', de ' + formatMoney(next.amount) + ', em ' + formatDate(next.dueDate) + '.' : '') + note;
+    }
+    var first = view.pending[0];
+    var due = first && first.dueDate < asOf ? 'venceu em ' : 'vence em ';
+    var lines = first ? ['Por vencimento, a primeira conta é ' + first.description + ' (' + formatMoney(first.amount) + '), que ' + due + formatDate(first.dueDate) + '.'] : [];
+    var amount = parseMoney(message);
+    if (amount === null) {
+      var match = String(message).match(/(?:tenho|com|conseguir|tiver|receber|ganhar|consegui|ganhei|recebi)\s+(\d+(?:[.,]\d{1,2})?)(?![\d.,])/i);
+      if (match) amount = Number(match[1].replace(',', '.'));
+    }
+    if (/[-−]\s*(?:R\$\s*)?\d/i.test(message) || (String(message).match(/\d[\d.,]*/g) || []).length > 1) {
+      return lines.join('\n') + '\nInforme um único valor disponível, a partir de zero, para simular.' + note;
+    }
+    if (amount === null && /(?:R\$\s*0(?:,00)?|\b0(?:,00)?\s+reais)\b/i.test(message)) amount = 0;
+    var budget = core.cents(amount), opening;
+    if (budget === null && !hypothetical && !/\d/.test(message)) {
+      var balance = Store.getMotorFinanceiro();
+      if (balance.saldoInformado && balance.referenciaSaldo?.motorVersion === 2) {
+        budget = core.cents(Math.max(0, balance.disponivel));
+        if (balance.disponivel < 0) opening = -core.cents(-balance.disponivel);
+        lines.push('Saldo disponível estimado: ' + formatMoney(balance.disponivel) + '.');
+      }
+    } else if (budget !== null) lines.push('Valor da simulação: ' + formatMoney(budget / 100) + '.');
+    var needed = view.pending.reduce((sum, r) => core.addCents(sum, r.amountCents), 0);
+    lines.push('Até ' + formatDate(end) + ', incluindo atrasos: ' + formatMoney(needed / 100) + ' em aberto.');
+    if (budget === null) lines.push('Para simular, pergunte “Com R$ 300, qual conta pagar primeiro?” e use o valor que você tem disponível.');
+    else {
+      var remaining = budget;
+      var plan = simulatePlanning(budget / 100, view);
+      for (var row of plan.covered) {
+        remaining -= row.amountCents;
+        lines.push('Cobre ' + row.description + ' · ' + formatMoney(row.amount) + '. Restariam ' + formatMoney(remaining / 100) + '.');
+      }
+      var blocked = plan.blocked[0];
+      if (blocked) lines.push('Para quitar ' + blocked.description + ' (vencimento ' + formatDate(blocked.dueDate) + '), faltam ' + formatMoney((blocked.amountCents - remaining) / 100) + '.');
+      if (needed > budget) lines.push('Para cobrir todas as contas até essa data, faltam ' + formatMoney((needed - budget) / 100) + '.');
+      var forecast = core.forecast(Store,asOf,end,opening ?? budget);
+      if (forecast.incomeCents || opening < 0) lines.push(forecastText(forecast));
+      if (assistant && amount !== null) assistant._planningTurn = {owner:Store.userId, day:asOf, amount:amount};
+    }
+    return lines.join('\n') + note;
+  }
+  function planningAnswer(message, assistant) {
     var n = normalize(stripWakeWord(message)), view, result;
     var hypothetical = /\b(se eu (conseguir|ganhar|receber|tiver)|consegui|recebi|ganhei|tenho (?:r )?\d+)\b/.test(n) &&
       /\b(pagar|quitar|conta|contas|obrigacoes|dividas)\b/.test(n);
@@ -957,6 +1061,9 @@
     if (/\b(quanto tempo|melhor mes)\b/.test(n) && !/\b(contas|obrigacoes|pagar|quitar|financeir[oa]|mes)\b/.test(n)) evolution=false;
     if (/\b(todo mes|todos os meses|mensalmente|recorrente|se repetem)\b/.test(n) && /\b(conta|contas|aluguel|obrigacoes|feira|energia|dividas)\b/.test(n))
       return 'Para cadastrar uma obrigação recorrente com valor e vencimento, abra Minha evolução > Meu mês > Adicionar obrigação. Você pode programar até 12 ocorrências sem lançar pagamentos.';
+    if (/(?:\b(?:previsao|projecao|planejamento|saldo|risco)\b.*\b12 meses|\b(?:projecao|planejamento) anual\b|\bproximos 12 meses\b)/.test(n) && !/\b(cadastre|anote|registre|paguei)\b/.test(n)) return annualForecast();
+    var prevention = preventiveAnswer(message, hypothetical, assistant);
+    if (prevention !== null) return prevention;
     if (!hypothetical && !evolution && !future && !monthly) return null;
     view = planningSnapshot();
     if (hypothetical) {
@@ -1014,7 +1121,7 @@
       var items=v.pending.map(function(r){return row(r.description,formatMoney(r.amount),formatDate(r.dueDate)+(essential(r)?' · Essencial':''));});
       h+=items.length?items.slice(0,3).join(''):'<p class="vf-plan-caption">Sem contas pendentes cadastradas.</p>';
       if(items.length>3)h+='<details class="vf-plan-more"><summary>Ver outras '+(items.length-3)+' contas</summary>'+items.slice(3).join('')+'</details>';
-      h+='<details class="vf-plan-sim"'+(planningValue?' open':'')+'><summary>Simular um ganho</summary><label for="alicerce-planning-value">Se eu conseguir (R$)</label><input id="alicerce-planning-value" type="number" min="0" max="100000000" step="0.01" inputmode="decimal" value="'+escaped(planningValue)+'" oninput="AliciaDebtFollowup.planningSim(this.value)"><div id="alicerce-planning-result" aria-live="polite">'+planningSimHTML(planningValue,v)+'</div></details>';
+      h+='<details class="vf-plan-sim"'+(planningValue?' open':'')+'><summary>Simular pagamentos'+(v.simulation?' até '+escaped(formatDate(v.simulation.end)):'')+'</summary><label for="alicerce-planning-value">Se eu conseguir (R$)</label><input id="alicerce-planning-value" type="number" min="0" max="100000000" step="0.01" inputmode="decimal" value="'+escaped(planningValue)+'" oninput="AliciaDebtFollowup.planningSim(this.value)"><div id="alicerce-planning-result" aria-live="polite">'+planningSimHTML(planningValue,v)+'</div></details>';
     }else if(planningTab===1){
       var history=v.history.filter(function(r){return r.month<=v.month&&r.count;}).reverse();
       var measured=history.filter(function(r){return r.state==='closed'&&r.days!==null;});
@@ -1026,6 +1133,8 @@
       h+=histRows.length?histRows.slice(0,4).join(''):'<p class="vf-plan-caption">Sem obrigações registradas neste ano.</p>';
       if(histRows.length>4)h+='<details class="vf-plan-more"><summary>Ver histórico completo</summary>'+histRows.slice(4).join('')+'</details>';
     }else{
+      var forecast = annualForecast();
+      if (forecast) h+='<p class="vf-plan-caption">'+escaped(forecast)+'</p>';
       h+=hero('Previsto para o próximo mês',v.future[0].count?formatMoney(v.future[0].pending):'Sem registros');
       h+='<h3 class="vf-plan-title">Próximos meses</h3>';
       var max=Math.max(1,...v.future.map(function(r){return r.pending;}));
@@ -1037,7 +1146,8 @@
     return h;
   }
   function planningSimHTML(value,view){
-    if(!cents(value))return '<p class="text-muted text-sm">Informe um valor para simular. Nenhum lançamento será criado.</p>';
+    if(value === '' || !Number.isFinite(Number(value)) || Number(value)<0 || Number(value)>100000000)return '<p class="text-muted text-sm">Informe um valor para simular. Nenhum lançamento será criado.</p>';
+    if(view.simulation && !view.simulation.pending.length) return '<p>Sem contas em aberto com vencimento confirmado nesse período.</p>';
     var result=simulatePlanning(Number(value),view);
     return '<p><strong>'+result.covered.length+' obrigação(ões) cobertas</strong></p>'+result.covered.map(function(r){return '<div class="text-sm">'+escaped(r.description)+' · '+escaped(formatMoney(r.amount))+'</div>';}).join('')+'<p class="text-sm">Restante: '+escaped(formatMoney(result.remaining))+'</p>'+(result.blocked.length?'<p class="text-sm">Próxima prioridade: '+escaped(result.blocked[0].description)+' · '+escaped(formatMoney(result.blocked[0].amount))+'</p>':'')+'<p class="text-muted text-sm">Simulação, não pagamento.</p>';
   }
@@ -1088,6 +1198,8 @@
     if (!raw) return null;
     var n = normalize(stripWakeWord(raw));
 
+    var prior = assistant._planningTurn;
+    assistant._planningTurn = null;
     var review = reviewBill(assistant, n, raw);
     if (review !== null) return review;
 
@@ -1108,7 +1220,9 @@
       return handleDebt(assistant, raw);
     }
 
-    var planning = planningAnswer(raw);
+    if (prior && prior.owner === Store.userId && prior.day === today() && /^e ate (?:o )?(?:dia )?\d/.test(n))
+      raw = 'Tenho R$ ' + prior.amount.toFixed(2).replace('.',',') + ' ' + raw.replace(/^e\s+/i,'') + '. Vai dar?';
+    var planning = planningAnswer(raw, assistant);
     if (planning !== null) return planning;
 
     var appointmentIntent = /\b(marcar|marca|marque|agendar|agenda|agende|criar|crie|anotar|anote|registrar|registre)\b/.test(n) &&
@@ -1247,6 +1361,7 @@
         var previous = String(this._userId || '');
         var result = originalReset.apply(this, arguments);
         if (previous !== String(this._userId || '')) {
+          this._planningTurn = null;
           this._billReview = null;
           this._pendingPaymentCheck = null;
           this._paymentReview = null;
