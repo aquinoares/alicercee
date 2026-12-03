@@ -2575,6 +2575,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
   <script src="/assets/alicerce-classification-rules.js"></script>
+  <script src="/assets/alicerce-documents-v2.js"></script>
   <script src="/assets/alicia-cashflow.js"></script>
 <script src="/assets/alicia-analitica.js"></script>
 <link rel="stylesheet" href="/assets/beneficios-premium.css">
@@ -5848,7 +5849,7 @@ const AlicerceIA = {
       this._pendingFinancialReview=null;
       this._pendingBenefitPurchase=null;
       this._qrConsultaUrl='';
-      this._receiptDraft=null;
+      this._receiptDraft=null;this._documentDraftV2=null;
       this._receiptOCR='';
       this._pixProofDraft=null;
       this._welcomeTypingStarted=false;
@@ -6425,7 +6426,7 @@ AlicerceIA.limparConversa=function(){
   this._spendingConversation=null;
   this._pendingFinancialReview=null;
   this._pendingBenefitPurchase=null;
-  this._receiptDraft=null;
+  this._receiptDraft=null;this._documentDraftV2=null;
   this._receiptOCR='';
   this._pixProofDraft=null;
   this._qrConsultaUrl='';
@@ -7922,9 +7923,9 @@ AlicerceIA.revisarProdutosNota=function(){
 };
 // A leitura é uma sugestão. Somente a tela de conferência pode registrar o gasto.
 AlicerceIA._setReceiptDraft=function(receipt,fiscalKey){
-  this._receiptDraft=null;
+  this._receiptDraft=null;this._documentDraftV2=null;
   if(!receipt)return;
-  var value=String(receipt.total||receipt.paid||'');
+  var value=String(receipt.mismatch?'':receipt.total||'');
   var amount=Number(value.replace(/\./g,'').replace(',','.'));
   if(!Number.isFinite(amount)||amount<=0||amount>1000000)return;
   this._receiptDraft={
@@ -8169,8 +8170,85 @@ AlicerceIA._mostrarLeituraCupomMercado=function(text){
   render();
   return true;
 };
+AlicerceIA._mostrarDocumentoV2=function(text,qrRaw){
+  const parser=window.AlicerceDocumentsV2;
+  if(!parser)return false;
+  const doc=parser.parse(text);
+  const qr=this._validarQRNfce(qrRaw||'');
+  if(!doc&&!qr)return false;
+  this._receiptDraft=null;this._pixProofDraft=null;this._documentDraftV2=null;
+  this._qrConsultaUrl=qr?qr.url:'';
+  this._receiptOCR=doc&&doc.kind==='receipt'?String(text||'').slice(0,30000):'';
+  let msg='Documento analisado localmente.';
+  if(!doc){msg='QR fiscal identificado, mas os dados impressos não ficaram legíveis. Consulte a nota no portal oficial ou registre manualmente.';}
+  else{
+    const type={bill:'Conta de consumo',receipt:'Nota de compra',pix:'Comprovante Pix'}[doc.kind];
+    msg=type+' identificado(a).\nValor: '+(doc.amountCents!==null?fmtMoney(doc.amountCents/100):'a conferir');
+    msg+='\n'+(doc.kind==='bill'?'Vencimento: ':'Data: ')+(doc.date?fmtDate(doc.date):'a conferir');
+    if(doc.merchant)msg+='\nEstabelecimento: '+doc.merchant;
+    if(doc.conflict||doc.dateConflict)msg+='\nHá campos conflitantes. Confira diretamente no documento.';
+    if(doc.kind==='pix'&&(doc.direction!=='out'||doc.state==='unconfirmed')){
+      msg+='\nNão confirmei uma saída realizada. Se necessário, confira pelo extrato e registre manualmente.';
+    }else{
+      this._documentDraftV2={ownerId:String(Store.userId||''),kind:doc.kind,amountCents:doc.amountCents,date:doc.date,merchant:doc.merchant,category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,token:Store._uid()};
+      msg+='\nRevise os campos e informe a situação do pagamento antes de registrar.';
+    }
+  }
+  msg+='\nNenhum lançamento foi salvo. A foto não é enviada ao servidor de OCR.';
+  this._photoTextPending=false;
+  if(!Array.isArray(this._messages))this._messages=[];
+  this._messages.push({role:'assistant',text:msg});while(this._messages.length>4)this._messages.shift();
+  this._question='';this._answer=msg;render();return true;
+};
 AlicerceIA._mostrarLeituraDocumento=function(text){
-  return this._mostrarLeituraContaEnergia(text)||this._mostrarLeituraCupomMercado(text);
+  return this._mostrarDocumentoV2(text,'');
+};
+AlicerceIA.renderDocumentoV2=function(){
+  const d=this._documentDraftV2;
+  if(!d||!Store.userId||d.ownerId!==String(Store.userId))return '';
+  const cats=Object.keys(ALICERCE_CATEGORIES),c=cats.includes(d.category)?d.category:'';
+  const options=cats.map(k=>'<option value="'+esc(k)+'"'+(k===c?' selected':'')+'>'+esc(Interpreter.catDisplay(k))+'</option>').join('');
+  const subs=(ALICERCE_CATEGORIES[c]?.subs||[]).map(k=>'<option value="'+esc(k)+'"'+(k===d.subcategory?' selected':'')+'>'+esc(Interpreter.subDisplay(k))+'</option>').join('');
+  const title=d.kind==='bill'?'Conta de consumo':d.kind==='receipt'?'Nota de compra':'Despesa via Pix';
+  let h='<section class="af-card" id="ocr-v2-review" style="margin:12px 0"><h2>Conferir documento</h2><p class="ag-note">A leitura é uma sugestão. Corrija os campos e confirme antes de salvar.</p>';
+  if(d.conflict)h+='<p class="ag-note" style="color:var(--negative)">Leitura conflitante: informe os dados corretos.</p>';
+  h+='<label>Descrição<input id="ocr-v2-description" maxlength="120" value="'+esc(title)+'"></label><label>Estabelecimento (opcional)<input id="ocr-v2-merchant" maxlength="100" value="'+esc(d.merchant||'')+'"></label>';
+  h+='<label>Valor (R$)<input id="ocr-v2-amount" type="number" min="0.01" step="0.01" max="1000000" value="'+(d.amountCents===null?'':(d.amountCents/100).toFixed(2))+'"></label>';
+  h+='<label>'+(d.kind==='bill'?'Vencimento':'Data do documento')+'<input id="ocr-v2-date" type="date" value="'+esc(d.date||'')+'"></label>';
+  h+='<label>Categoria<select id="ocr-v2-category" onchange="AlicerceIA.atualizarSubDocumento(this)"><option value="">Selecione</option>'+options+'</select></label><label>Subcategoria<select id="ocr-v2-subcategory"><option value="">Selecione</option>'+subs+'</select></label>';
+  h+='<label>Situação<select id="ocr-v2-status" onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=this.value!==\'pago\'"><option value="">Selecione</option><option value="pendente">Em aberto</option><option value="pago">Pago</option></select></label>';
+  h+='<div id="ocr-v2-paid-fields" hidden><label>Data do pagamento<input id="ocr-v2-paid-date" type="date" max="'+esc(Clock.today())+'"></label><label>Forma de pagamento<select id="ocr-v2-method"><option value="">Selecione</option><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Débito</option></select></label><p class="ag-note">Para compras no crédito ou benefícios, use o cadastro específico. Não registre novamente uma compra já lançada.</p></div>';
+  h+='<label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="ocr-v2-confirm" style="width:auto"> Conferi os dados no documento.</label><button type="button" class="btn btn-primary btn-block" onclick="AlicerceIA.salvarDocumentoV2(this)">Salvar lançamento</button><button type="button" class="btn btn-secondary btn-block mt-2" onclick="AlicerceIA.descartarDocumentoV2()">Descartar leitura</button></section>';
+  return h;
+};
+AlicerceIA.atualizarSubDocumento=function(select){
+  const sub=document.getElementById('ocr-v2-subcategory');if(!sub)return;
+  sub.replaceChildren(new Option('Selecione',''),...(ALICERCE_CATEGORIES[select.value]?.subs||[]).map(k=>new Option(Interpreter.subDisplay(k),k)));
+};
+AlicerceIA.descartarDocumentoV2=function(){
+  this._documentDraftV2=null;this._receiptOCR='';this._qrConsultaUrl='';render();
+};
+AlicerceIA.salvarDocumentoV2=function(btn){
+  const d=this._documentDraftV2,parser=window.AlicerceDocumentsV2;
+  if(!d||!parser||!Store.userId||d.ownerId!==String(Store.userId)||btn.disabled)return;
+  const read=id=>document.getElementById('ocr-v2-'+id)?.value||'';
+  const status=read('status'),amount=Number(read('amount')),description=read('description').trim(),merchant=read('merchant').trim(),date=read('date'),paidDate=read('paid-date'),category=read('category'),subcategory=read('subcategory'),method=read('method');
+  const validation=parser.validateReview({amount,date,status:d.kind==='bill'?'pendente':status,description,merchant},Clock.today());
+  if(validation||!['pago','pendente'].includes(status)||!alicerClassificationPairIsValid(category,subcategory)||!document.getElementById('ocr-v2-confirm')?.checked){showToast(validation||'Confira categoria, situação e confirmação do documento.');return;}
+  if(status==='pago'&&(!window.AlicerceFinanceV2.date(paidDate)||paidDate>Clock.today()||!['pix','dinheiro','debito'].includes(method))){showToast('Confirme a data real e a forma de pagamento.');return;}
+  if(alicerceDocumentoOCRSuspeito(description)||alicerceDocumentoOCRSuspeito(merchant)){showToast('Use apenas a descrição e o estabelecimento, sem colar a nota.');return;}
+  const same=(Store.movements||[]).filter(r=>r&&(!r.userId||String(r.userId)===String(Store.userId))&&r.tipo==='despesa'&&Math.round(Number(r.valor)*100)===Math.round(amount*100)&&[r.data,r.dataPagamento,r.dataVencimento].some(v=>v===date||status==='pago'&&v===paidDate));
+  if((Store.movements||[]).some(r=>r&&r.userId===Store.userId&&r.documentToken===d.token)){showToast('Documento já registrado.');return;}
+  if(same.length&&!window.confirm('Existe outro gasto desse valor na data informada. Confira se é o mesmo pagamento. Criar um novo lançamento?'))return;
+  btn.disabled=true;
+  const payload={tipo:'despesa',descricao:description,estabelecimento:merchant,valor:amount,data:date,status,categoria:category,subcategoria:subcategory,forma:status==='pago'?method:'',source:'ocr-v2',documentToken:d.token};
+  if(d.kind==='bill')payload.dataVencimento=date;
+  if(status==='pago')payload.dataPagamento=paidDate;
+  const saved=Store.addMovement(payload);
+  if(!saved){btn.disabled=false;return;}
+  this._documentDraftV2=null;this._receiptOCR='';this._qrConsultaUrl='';
+  showToast(status==='pago'?'Despesa paga registrada.':'Conta em aberto registrada.');
+  go('gastos',{month:Number((status==='pago'?paidDate:date).slice(5,7)),year:Number((status==='pago'?paidDate:date).slice(0,4)),movementId:saved.id,obligationSource:'movement'});
 };
 AlicerceIA._responderOcrIndeterminado=function(){
   var msg='Consegui ler alguns caracteres, mas não identifiquei com segurança se é nota de compra ou conta. Não registrei nenhum gasto. Se puder, envie uma foto com o documento inteiro e legível; também é possível inserir manualmente os dados conferidos.';
@@ -8206,7 +8284,7 @@ AlicerceIA.processarFoto=async function(input){
   this._resetUser();
   this._photoTextPending=false;
   if(this._photoBusy)return;
-  this._receiptDraft=null;
+  this._receiptDraft=null;this._documentDraftV2=null;
   this._receiptOCR='';
   this._pixProofDraft=null;
   this._qrConsultaUrl='';
@@ -8272,21 +8350,10 @@ AlicerceIA.processarFoto=async function(input){
     if(status)status.textContent='A conta mudou durante a leitura. O resultado foi descartado.';
     return;
   }
-  if(this._mostrarQRNfce(qrText,extracted)){
-    if(status)status.textContent=extracted?'QR Code e texto da foto analisados. Confira os dados.':'QR Code identificado; dados impressos não ficaram legíveis.';
-    return;
-  }
+  if(this._mostrarDocumentoV2(extracted,qrText))return;
   this._qrConsultaUrl='';
   if(!extracted){
-    if(status)status.textContent='Não consegui identificar QR Code nem texto suficiente. Inclua o QR Code na foto e tente novamente.';
-    return;
-  }
-  // Comprovantes Pix são distintos de notas fiscais e pagamentos de contas.
-  if(this._mostrarComprovantePix(extracted))return;
-  // Para contas de energia, evitar colar o OCR inteiro na conversa ou salvar como descrição.
-  if(this._mostrarLeituraDocumento(extracted)){
-    var recognizedInput=document.getElementById('alicerce-assistant-input');
-    if(recognizedInput)recognizedInput.value='';
+    if(status)status.textContent='Não consegui identificar QR Code nem texto suficiente. Tente outra imagem.';
     return;
   }
   // OCR não classificado: não colocar um documento bruto no campo de conversa.
@@ -8423,6 +8490,7 @@ function renderAssistente(){
 
 
 
+  html+=AlicerceIA.renderDocumentoV2();
   if(AlicerceIA._pixProofDraft&&AlicerceIA._pixProofDraft.ownerId===String(Store.userId||'')){
     if(!AlicerceIA._pixProofDraft.incoming&&AlicerceIA._pixProofDraft.amount)html+='<button type="button" class="btn btn-secondary btn-sm mt-2" onclick="AlicerceIA.conferirPixDespesa()">Conferir Pix como despesa</button>';
   }
