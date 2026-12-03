@@ -2570,6 +2570,8 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 @keyframes alInstallIn{from{transform:translateY(14px);opacity:.5}to{transform:translateY(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.al-install-dialog{animation:none}}
 </style>
+  <script src="/assets/vendor/rrule.min.js"></script>
+  <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
   <script src="/assets/alicia-cashflow.js"></script>
 <script src="/assets/alicia-analitica.js"></script>
@@ -9303,7 +9305,7 @@ function fmtVal(v){return fmtMoney(v)}
 function fmtDate(d){return Store.fmtDate(d)}
 function today(){return Clock.today()}
 function dateShift(iso,n){const p=iso.split('-').map(Number),d=new Date(p[0],p[1]-1,p[2]+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
-function occursOn(c,iso){if(!c||!c.data||iso<c.data)return false;const a=c.data.split('-').map(Number),b=iso.split('-').map(Number),r=c.repeticao||'nenhuma';if(r==='nenhuma')return iso===c.data;if(r==='diaria')return true;if(r==='semanal')return new Date(a[0],a[1]-1,a[2]).getDay()===new Date(b[0],b[1]-1,b[2]).getDay();if(r==='mensal')return b[2]===Math.min(a[2],new Date(b[0],b[1],0).getDate());if(r==='anual')return b[1]===a[1]&&b[2]===Math.min(a[2],new Date(b[0],b[1],0).getDate());return false}
+function occursOn(c,iso){if(!c||!c.data||iso<c.data)return false;if(window.AlicerceRecurrence)return window.AlicerceRecurrence.occurs(c.data,c.repeticao||'nenhuma',iso);const a=c.data.split('-').map(Number),b=iso.split('-').map(Number),r=c.repeticao||'nenhuma';if(r==='nenhuma')return iso===c.data;if(r==='diaria')return true;if(r==='semanal')return new Date(a[0],a[1]-1,a[2]).getDay()===new Date(b[0],b[1]-1,b[2]).getDay();if(r==='mensal')return b[2]===Math.min(a[2],new Date(b[0],b[1],0).getDate());if(r==='anual')return b[1]===a[1]&&b[2]===Math.min(a[2],new Date(b[0],b[1],0).getDate());return false}
 function reminderDone(c,d){return (c.feitos||[]).indexOf(d)>-1}
 function esc(s){return s?s.toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'):''}
 
@@ -17103,10 +17105,28 @@ function renderAddCompromisso(){
   let html='<div class="content al-add-premium al-add-form">'+alAddPremiumHead(t('compromisso'),'calendario','add','')+'<section class="al-add-fields">';
   html+='<div class="form-group mt-4"><label class="form-label" for="ac-desc">'+t('descricao')+'</label><input id="ac-desc"></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="ac-val">'+t('valor')+'</label><input id="ac-val" type="number" step="0.01" inputmode="decimal"></div><div class="form-group"><label class="form-label" for="ac-date">'+t('data')+'</label><input id="ac-date" type="date"></div></div>';
+  if(window.AlicerceRecurrence)html+='<div class="form-row"><div class="form-group"><label class="form-label" for="ac-repeat">Repetição</label><select id="ac-repeat" onchange="document.getElementById(\'ac-repeat-count\').disabled=this.value===\'nenhuma\'"><option value="nenhuma">Uma vez</option><option value="mensal">Mensal</option><option value="semanal">Semanal</option><option value="anual">Anual</option></select></div><div class="form-group"><label class="form-label" for="ac-repeat-count">Quantidade de vencimentos</label><input id="ac-repeat-count" type="number" min="2" max="24" value="12" disabled></div></div><p class="ag-note">Cada vencimento será uma obrigação independente, com pagamento próprio. Nenhuma parcela será marcada como paga automaticamente.</p>';
   html+='<button class="btn btn-primary btn-block" id="ac-save" onclick="saveCompromisso()">'+t('salvar')+'</button></section></div>';
   return html;
 }
-function saveCompromisso(){const desc=document.getElementById('ac-desc').value.trim();const val=parseFloat(document.getElementById('ac-val').value)||null;const date=document.getElementById('ac-date').value||today();if(!desc)return;if(!travarSalvar('novoCompromisso',desc+'|'+val+'|'+date,'ac-save'))return;Store.addCommitment({tipo:'compromisso',descricao:desc,valor:val,data:date,status:'pendente'});showToast(t('salvoDireto'));go('home')}
+function saveCompromisso(){
+  if(!Store.userId)return;
+  const desc=document.getElementById('ac-desc').value.trim(),raw=document.getElementById('ac-val').value,day=document.getElementById('ac-date').value||today();
+  const val=raw===''?null:Number(raw),repeat=document.getElementById('ac-repeat')?.value||'nenhuma';
+  const count=repeat==='nenhuma'?1:Number(document.getElementById('ac-repeat-count')?.value);
+  if(!desc||val!==null&&(!Number.isFinite(val)||val<=0)||!window.AlicerceFinanceV2?.date(day)){showToast('Confira a descrição, valor e data.');return;}
+  if(!Number.isInteger(count)||count<1||count>24||repeat!=='nenhuma'&&count<2){showToast('Informe de 2 a 24 vencimentos.');return;}
+  const dates=repeat==='nenhuma'?[day]:window.AlicerceRecurrence?.dates(day,repeat,count);
+  if(!dates||dates.length!==count){showToast('Não foi possível calcular os vencimentos.');return;}
+  if(repeat!=='nenhuma'&&(!val||!window.confirm('Criar '+count+' compromissos de '+fmtMoney(val)+' cada, de '+fmtDate(dates[0])+' até '+fmtDate(dates[dates.length-1])+'?')))return;
+  if(!travarSalvar('novoCompromisso',desc+'|'+val+'|'+day+'|'+repeat+'|'+count,'ac-save'))return;
+  if(count===1){if(!Store.addCommitment({tipo:'compromisso',descricao:desc,valor:val,data:day,status:'pendente'}))return;}
+  else{
+    const seriesId=Store._uid(),rows=dates.map((data,i)=>({id:Store._uid(),userId:Store.userId,tipo:'compromisso',descricao:desc,valor:val,data,status:'pendente',recurrenceSeriesId:seriesId,recurrenceFrequency:repeat,recurrenceIndex:i+1,recurrenceCount:count}));
+    Store.commitments.push(...rows);Store.save();
+  }
+  showToast(count>1?count+' vencimentos registrados.':t('salvoDireto'));go('home');
+}
 
 function renderAddLembrete(){
   reminderSaving=false;
