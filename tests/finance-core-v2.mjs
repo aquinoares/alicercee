@@ -24,3 +24,34 @@ for(let i=1;i<=300;i++){
  assert.equal(snapshot.paidCents,reversed.paidCents);assert.equal(snapshot.pendingCents,reversed.pendingCents);
 }
 console.log('Finance V2: deterministic fixtures + 300 generated scenarios passed.');
+
+const cashStore={userId:'u',movements:[
+ m('income',250,'pago',{tipo:'receita',data:day}),
+ m('late-paid',60,'pago',{data:'2026-11-15',dataPagamento:day}),
+ m('open-bill',50,'pendente',{data:day}),
+ m('future-paid',500,'pago',{data:'2026-12-20'}),
+ m('foreign',900,'pago',{userId:'v',data:day}),
+ m('income',250,'pago',{tipo:'receita',data:day}),
+ m('transfer-in',10,'recebido',{tipo:'transferencia',direction:'entrada',data:day}),
+ m('conflict',99,'pago',{paymentStatus:'pendente',data:day})
+],installments:[{id:'card-paid',tipo:'cartao',valor:30,status:'pago',data:day},{id:'receivable',tipo:'receber',valor:15,status:'pendente',data:day}],commitments:[{id:'appointment',tipo:'compromisso',status:'pendente',data:day}]};
+const balance=F.cash(cashStore,day);
+assert.equal(balance.inCents,26000);assert.equal(balance.outCents,6000);assert.equal(balance.netCents,20000);
+const calendar=F.calendar(cashStore,day,day);
+assert.equal(calendar.entradas,260);assert.equal(calendar.saidas,60);assert.equal(calendar.resultado,200);
+assert.equal(calendar.events.filter(r=>r.tipo==='quitacao').length,1);
+assert.equal(calendar.events.filter(r=>r.tipo==='receber').length,1);
+assert.equal(calendar.events.filter(r=>r.tipo==='confirmar').length,1);
+assert.equal(calendar.events.filter(r=>r.id==='open-bill'&&r.status==='pendente').length,1);
+assert.equal(calendar.events.filter(r=>r.id==='foreign'||r.id==='future-paid').length,0);
+assert.equal(F.calendar(cashStore,day,'2026-11-15').saidas,0);
+const projection=F.monthlyProjection(cashStore,2026,12,day);
+assert.equal(projection.total,50);assert.equal(projection.pago,90);assert.equal(projection.aConfirmar,599);
+for(let i=1;i<=300;i++){
+ const data={userId:'u',movements:Array.from({length:20},(_,j)=>m('cash-'+j,((i*31+j*19)%5000)/100,j%3===0?'pendente':'pago',{tipo:j%2===0?'receita':'despesa',data:day}))};
+ const b=F.cash(data,day),c=F.calendar(data,day,day);
+ assert.equal(b.inCents-b.outCents,b.netCents);
+ assert.equal(Math.round(c.resultado*100),b.netCents);
+ assert.equal(F.monthlyProjection(data,2026,12,day).total,F.month(data,'2026-12',day).pendingCents/100);
+}
+console.log('Cash and calendar: fixtures + 300 generated integration scenarios passed.');
