@@ -15,6 +15,17 @@
     const c=Math.round(shifted);
     return Number.isSafeInteger(c)?c:null;
   }
+  // Dinero v2: BRL minor-unit arithmetic, with integer overflow checked before every operation.
+  const D=root.dinerojs;
+  function checked(n){if(!Number.isSafeInteger(n))throw new RangeError('Total monetário fora do limite seguro');return n;}
+  function moneyObject(n){return D.dinero({amount:checked(n),currency:D.BRL});}
+  function addCents(a,b){checked(a);checked(b);const expected=checked(a+b);return D?checked(D.toSnapshot(D.add(moneyObject(a),moneyObject(b))).amount):expected;}
+  function subtractCents(a,b){checked(a);checked(b);const expected=checked(a-b);return D?checked(D.toSnapshot(D.subtract(moneyObject(a),moneyObject(b))).amount):expected;}
+  function allocateCents(total,count){
+    if(!Number.isSafeInteger(total)||total<=0||!Number.isInteger(count)||count<1||count>120||count>total)return [];
+    if(!D)return Array.from({length:count},(_,i)=>Math.floor(total/count)+(i<total%count?1:0));
+    return D.allocate(moneyObject(total),Array(count).fill(1)).map(v=>checked(D.toSnapshot(v).amount));
+  }
   function date(v){
     const d=String(v||'').slice(0,10);
     if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return '';
@@ -51,7 +62,7 @@
       for(const [source,field] of refs){
         if(!m[field])continue;
         const k=String(m[field]),p=paidLinks[source].get(k)||{cents:0,expense:false};
-        p.cents+=amount;p.expense=p.expense||m.tipo==='despesa';paidLinks[source].set(k,p);
+        p.cents=addCents(p.cents,amount);p.expense=p.expense||m.tipo==='despesa';paidLinks[source].set(k,p);
       }
     });
     function add(r,source){
@@ -71,7 +82,7 @@
       }
       if(link&&link.cents>0){
         issues.push({code:'partial-linked-payment',source,id:r.id});
-        remaining=amount-link.cents;
+        remaining=subtractCents(amount,link.cents);
         if(state==='pago')state='indefinido';
       }
       if(state==='indefinido')issues.push({code:'unconfirmed-status',source,id:r.id});
@@ -104,7 +115,7 @@
     rows.sort((a,b)=>(a.periodDate||'9999').localeCompare(b.periodDate||'9999')||a.ledgerKey.localeCompare(b.ledgerKey));
     return {version:2,asOf:today,rows,issues};
   }
-  function sum(rows){return rows.reduce((n,r)=>{const total=n+r.amountCents;if(!Number.isSafeInteger(total))throw new RangeError('Total monetário fora do limite seguro');return total;},0);}
+  function sum(rows){return rows.reduce((n,r)=>addCents(n,r.amountCents),0);}
   function summarize(rows){
     const paid=rows.filter(r=>r.status==='pago'),pending=rows.filter(r=>r.status==='pendente'),unknown=rows.filter(r=>r.status==='indefinido');
     return {paid,pending,unknown,paidCents:sum(paid),pendingCents:sum(pending),unknownCents:sum(unknown),overdueCents:sum(pending.filter(r=>r.overdue))};
@@ -138,7 +149,7 @@
       rows.push(Object.assign({},r,{cashDirection:direction,cashDate:when,amountCents:amount}));
     }
     const inCents=sum(rows.filter(r=>r.cashDirection==='in')),outCents=sum(rows.filter(r=>r.cashDirection==='out'));
-    return {rows,inCents,outCents,netCents:inCents-outCents};
+    return {rows,inCents,outCents,netCents:subtractCents(inCents,outCents)};
   }
   function calendar(store,asOf,selectedDate,snap){
     const selected=date(selectedDate),book=cash(store,asOf,selected),ledger=snap||snapshot(store,asOf),events=[];
@@ -212,19 +223,19 @@
       const m=matches[0],amount=cents(m.valor),when=date(m.dataPagamento||m.data);
       if(m.tipo!=='despesa'||status(m)!=='pago'||refs(m).length||m.loanId||!amount||!when||when>today||req.source==='movement'&&String(m.id)===String(req.id))return {ok:false,error:'payment-unavailable'};
       if(amount>row.amountCents)return {ok:false,error:'overpayment'};
-      return {ok:true,kind:'link',movementId:String(m.id),patch:{[field]:raw.id,reconciliationV2:true},amountCents:amount,remainingCents:row.amountCents-amount};
+      return {ok:true,kind:'link',movementId:String(m.id),patch:{[field]:raw.id,reconciliationV2:true},amountCents:amount,remainingCents:subtractCents(row.amountCents,amount)};
     }
     const amount=cents(req.amount),when=date(req.date);
     if(!amount||!when||when>today)return {ok:false,error:'invalid-payment'};
     if(amount>row.amountCents)return {ok:false,error:'overpayment'};
     if(typeof req.token!=='string'||!req.token.trim())return {ok:false,error:'missing-token'};
     if(list(store,'movements').some(r=>owner(store,r)&&r.reconciliationToken===req.token))return {ok:false,error:'duplicate-payment'};
-    return {ok:true,kind:'create',amountCents:amount,remainingCents:row.amountCents-amount,movement:{tipo:'despesa',descricao:'Pagamento: '+row.descricao,categoria:row.categoria,subcategoria:row.subcategoria,valor:amount/100,data:when,dataPagamento:when,status:'pago',userId:store.userId,[field]:raw.id,reconciliationV2:true,reconciliationToken:req.token}};
+    return {ok:true,kind:'create',amountCents:amount,remainingCents:subtractCents(row.amountCents,amount),movement:{tipo:'despesa',descricao:'Pagamento: '+row.descricao,categoria:row.categoria,subcategoria:row.subcategoria,valor:amount/100,data:when,dataPagamento:when,status:'pago',userId:store.userId,[field]:raw.id,reconciliationV2:true,reconciliationToken:req.token}};
   }
   function planUnlink(store,id){
     const matches=list(store,'movements').filter(r=>owner(store,r)&&String(r.id)===String(id));
     if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
     return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,cents,date,status,snapshot,summarize,month,projection,cash,calendar,monthlyProjection,paymentTarget,paymentCandidates,planPayment,planUnlink});
+  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,monthlyProjection,paymentTarget,paymentCandidates,planPayment,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);
