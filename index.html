@@ -2572,6 +2572,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 </style>
   <script src="/assets/vendor/rrule.min.js"></script>
   <script src="/assets/alicerce-recurrence.js"></script>
+  <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
   <script src="/assets/alicia-cashflow.js"></script>
 <script src="/assets/alicia-analitica.js"></script>
@@ -16736,14 +16737,13 @@ function salvarGastoCreditoCartao(data,interp){
   if(!Number.isFinite(new Date(dataCompra+'T00:00:00').getTime()))return false;
   const compraId='compra-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
   const ids=[];
-  const valorParcela=Math.round((valor/parcelas)*100)/100;
-  let acumulado=0;
+  const financeiro=window.AlicerceFinanceV2;
+  const rateio=financeiro?.allocateCents(financeiro.cents(valor),parcelas)||[];
+  if(rateio.length!==parcelas){showToast('Confira o valor e o número de parcelas (máximo 120).');return false;}
+  const valorParcela=rateio[0]/100;
 
   for(let i=0;i<parcelas;i++){
-    const parcelaValor=i===parcelas-1
-      ?Math.round((valor-acumulado)*100)/100
-      :valorParcela;
-    acumulado+=parcelaValor;
+    const parcelaValor=rateio[i]/100;
 
     const dataVencimento=vencimentoCompraCartao(card,dataCompra,i);
     const item=Store.addInstallment({
