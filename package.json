@@ -21,6 +21,8 @@
   },
   "dependencies": {
     "rrule": "2.8.1",
-    "dinero.js": "2.0.2"
+    "dinero.js": "2.0.2",
+    "tesseract.js": "7.0.0",
+    "@tesseract.js-data/por": "1.0.0"
   }
 }
