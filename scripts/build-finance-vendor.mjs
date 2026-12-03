@@ -1,4 +1,4 @@
-import { mkdirSync, copyFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdirSync, copyFileSync, existsSync, readdirSync, cpSync } from 'node:fs';
 import { join } from 'node:path';
 const source='node_modules/rrule';
 const output='assets/vendor';
@@ -10,3 +10,11 @@ const license=readdirSync(source).find(n=>/^licen[cs]e(?:\..*)?$/i.test(n));
 if(!license)throw new Error('RRule license missing');
 copyFileSync(join(source,license),join(output,'rrule-LICENSE.txt'));
 console.log('RRule browser bundle and license copied to local assets.');
+
+// Only publish the application's static files, never source tests or database scripts.
+const tslibLicense=readdirSync('node_modules/tslib').find(n=>/^license(?:\..*)?$/i.test(n));
+if(tslibLicense)copyFileSync(join('node_modules/tslib',tslibLicense),join(output,'tslib-LICENSE.txt'));
+mkdirSync('public',{recursive:true});
+for(const file of ['index.html','manifest.webmanifest'])copyFileSync(file,join('public',file));
+for(const dir of ['assets','icons','videos'])cpSync(dir,join('public',dir),{recursive:true});
+console.log('Static public directory generated with application assets and bundled dependencies.');
