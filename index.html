@@ -8051,7 +8051,7 @@ AlicerceIA._loadPhotoOcr=function(){
   if(this._ocrScriptPromise)return this._ocrScriptPromise;
   this._ocrScriptPromise=new Promise(function(resolve,reject){
     var script=document.createElement('script');
-    script.src='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
+    script.src='/assets/vendor/ocr/tesseract.min.js';
     script.async=true;
     script.onload=function(){
       if(window.Tesseract&&typeof window.Tesseract.createWorker==='function')resolve(window.Tesseract);
@@ -8320,6 +8320,7 @@ AlicerceIA.processarFoto=async function(input){
   try{
     var ocr=await this._loadPhotoOcr();
     worker=await ocr.createWorker('por',1,{
+      workerPath:'/assets/vendor/ocr/worker.min.js',corePath:'/assets/vendor/ocr/core',langPath:'/assets/vendor/ocr/lang',
       logger:function(info){
         if(!status)return;
         if(info&&info.status==='recognizing text'){
