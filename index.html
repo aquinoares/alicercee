@@ -7915,10 +7915,11 @@ AlicerceIA._qrConsultaUrl='';
 AlicerceIA._receiptDraft=null;
 AlicerceIA._receiptOCR='';
 AlicerceIA.revisarProdutosNota=function(){
-  if(!window.AlicerceConsumo||!this._receiptOCR)return;
-  var receipt=this._lerCupomMercado(this._receiptOCR)||{};
-  var qr=this._validarQRNfce(this._qrConsultaUrl);
-  receipt.fiscalKey=qr&&qr.key||'';
+  const d=this._documentDraftV2,parser=window.AlicerceDocumentsV2;
+  if(!window.AlicerceConsumo||!this._receiptOCR||!d||d.ownerId!==String(Store.userId||'')||d.kind!=='receipt'||!parser)return;
+  const parsed=parser.parse(this._receiptOCR);
+  if(!parsed||parsed.kind!=='receipt')return;
+  const receipt={date:parsed.date||'',merchant:parsed.merchant||'',total:parsed.amountCents===null?'':(parsed.amountCents/100).toFixed(2).replace('.',','),fiscalKey:''};
   window.AlicerceConsumo.review(this._receiptOCR,receipt);
 };
 // A leitura é uma sugestão. Somente a tela de conferência pode registrar o gasto.
