@@ -3,7 +3,9 @@ import fc from 'fast-check';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import '../assets/alicerce-finance-v2.js';
+import * as dinero from 'dinero.js';
+globalThis.dinerojs=dinero;
+await import('../assets/alicerce-finance-v2.js');
 const F=globalThis.AlicerceFinanceV2;
 const require=createRequire(import.meta.url);
 const sandbox={};
@@ -46,3 +48,27 @@ fc.assert(fc.property(fc.integer({min:2020,max:2040}),fc.integer({min:1,max:12})
   }
 }),{numRuns:500,seed:20261205});
 console.log('Fast-check: 2500 property-based scenarios and RRule calendar fixtures passed.');
+
+assert.equal(F.moneyLibrary,'dinero.js@2.0.2');
+assert.deepEqual(F.allocateCents(10000,3),[3334,3333,3333]);
+assert.deepEqual(F.allocateCents(2,3),[]);
+assert.deepEqual(F.allocateCents(5,5),[1,1,1,1,1]);
+assert.throws(()=>F.addCents(Number.MAX_SAFE_INTEGER,1),RangeError);
+assert.equal(F.subtractCents(100,250),-150);
+// Verify the same browser bundle shipped with the app, not just Node imports.
+const moneySandbox={};
+runInNewContext(readFileSync(new URL('../assets/vendor/dinero.min.js',import.meta.url),'utf8'),moneySandbox);
+runInNewContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),moneySandbox);
+const browserMoney=moneySandbox.AlicerceFinanceV2;
+assert.equal(browserMoney.moneyLibrary,'dinero.js@2.0.2');
+assert.deepEqual(Array.from(browserMoney.allocateCents(10000,3)),[3334,3333,3333]);
+fc.assert(fc.property(fc.integer({min:1,max:100000000}),fc.integer({min:1,max:120}),(value,n)=>{
+  const count=Math.min(value,n),parts=F.allocateCents(value,count);
+  assert.equal(parts.length,count);
+  assert.equal(parts.reduce((s,x)=>s+x,0),value);
+  assert.ok(parts.every(x=>Number.isSafeInteger(x)&&x>0));
+  assert.ok(Math.max(...parts)-Math.min(...parts)<=1);
+  assert.equal(F.subtractCents(value,parts[0]),value-parts[0]);
+  assert.deepEqual(Array.from(browserMoney.allocateCents(value,count)),parts);
+}),{numRuns:1000,seed:20261206});
+console.log('Dinero.js 2.0.2: 1000 generated monetary allocation scenarios and browser integration passed.');
