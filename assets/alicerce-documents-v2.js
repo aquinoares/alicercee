@@ -44,7 +44,13 @@
     let total,when,paid={value:null,conflict:false},merchant='',direction='unknown',state='unknown';
     if(kind==='pix'){
       total=labeled(lines,/^(?:valor\s+(?:d[oa]\s+(?:pix|pagamento|transferencia|transacao)|enviado|transferido|recebido|pago)|total\s+(?:enviado|transferido|recebido|pago)|valor|total)\s*[:\-]?\s*/,money,excluded);
-      when=labeled(lines,/^(?:data(?:\s+d[ao]\s+(?:pix|pagamento|transferencia|transacao))?|realizado em|pago em)\s*[:\-]?\s*/,dates);
+      const headerAmounts=lines.flatMap((line,i)=>{
+        if(!/^comprovante (?:de )?pix(?: enviado| recebido)?$/i.test(norm(line)))return [];
+        const next=lines[i+1]||'';
+        return /^R\$\s*(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}$/i.test(next)?money(next):[];
+      });
+      if(!total.conflict)total=unique([...headerAmounts,...(total.value===null?[]:[total.value])]);
+      when=labeled(lines,/^(?:data(?:\s+d[ao]\s+(?:pix|pagamento|transferencia|transacao))?|(?:[o0✓✔]\s+)?realizado em|pago em)\s*[:\-]?\s*/,dates);
       const incoming=/pix recebido|voce recebeu|transferencia recebida|valor recebido/.test(n),outgoing=/pix enviado|voce enviou|transferencia enviada|valor enviado|valor transferido|pix realizado/.test(n);
       direction=incoming===outgoing?'unknown':incoming?'in':'out';
       state=/agendad|pendente|em processamento|nao realizado|cancelad|falh[ao]/.test(n)?'unconfirmed':/concluid|efetivad|realizad|sucesso/.test(n)?'completed':'unknown';

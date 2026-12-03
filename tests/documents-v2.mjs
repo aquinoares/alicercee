@@ -27,3 +27,7 @@ fc.assert(fc.property(fc.integer({min:1,max:10000000}),fc.integer({min:1,max:100
  assert.equal(D.parse(raw.replace('Total a pagar R$ ','Tributos R$ ')).amountCents,null);
 }),{numRuns:1000,seed:20261208});
 console.log('Documents V2: 1000 generated labeled-amount cases and Brazilian document fixtures passed.');
+const headerPix='Comprovante de Pix\nR$ 19,90\nO Realizado em 07/05/2026 às 12:00:00';
+const parsedHeader=D.parse(headerPix);
+assert.deepEqual([parsedHeader.amountCents,parsedHeader.date,parsedHeader.state,parsedHeader.direction],[1990,'2026-05-07','completed','unknown']);
+assert.equal(D.parse(headerPix+'\nValor do Pix: R$ 15,00').conflict,true);
