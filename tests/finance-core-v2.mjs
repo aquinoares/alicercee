@@ -7,7 +7,7 @@ const store={userId:'u',movements:[m('paid',100,'pago'),m('open',80,'pendente'),
 const before=JSON.stringify(store);
 const a=F.month(store,'2026-12',day);
 assert.equal(a.paidCents,10000);assert.equal(a.pendingCents,53000);assert.equal(a.unknownCents,2000);assert.equal(a.overdueCents,8000);assert.equal(JSON.stringify(store),before);
-assert.equal(F.cents(1.005),101);assert.equal(F.cents(0.1+0.2),30);assert.equal(F.cents(-1),null);assert.equal(F.date('2026-02-30'),'');
+assert.equal(F.cents(1.005),101);assert.equal(F.cents(10.075),1008);assert.equal(F.cents(0.1+0.2),30);assert.equal(F.cents(-1),null);assert.equal(F.date('2026-02-30'),'');
 assert.equal(F.status({status:'pago',paymentStatus:'pendente'}),'indefinido');
 const link={userId:'u',movements:[m('part',30,'pago',{installmentId:'c'})],installments:[{id:'c',tipo:'cartao',valor:100,status:'pendente',data:day}]};
 assert.equal(F.month(link,'2026-12',day).pendingCents,7000);
