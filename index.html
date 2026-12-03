@@ -4284,6 +4284,7 @@ const Store={
      ========================================================= */
 
   getMonthlyProjection(year,month){
+    if(window.AlicerceFinanceV2)return window.AlicerceFinanceV2.monthlyProjection(this,year,month,Clock.today());
   const money=v=>Number(v)||0;
   const pendente=s=>s!=='pago'&&s!=='recebido';
   const key=String(year)+'-'+String(month).padStart(2,'0');
@@ -4819,7 +4820,8 @@ getCashBalanceReference(){
   const ref=this.settings&&this.settings.cashBalanceReferenceV1;
   return ref&&typeof ref.amountCents==='number'&&Number.isSafeInteger(ref.amountCents)&&Number.isSafeInteger(ref.baselineCents)&&/^\d{4}-\d{2}-\d{2}$/.test(String(ref.date||''))?ref:null;
 },
-getCashNetCents(){
+getCashNetCents(version){
+  if(window.AlicerceFinanceV2&&version!==1)return window.AlicerceFinanceV2.cash(this,Clock.today()).netCents;
   const today=Clock.today();
   return (this.movements||[]).reduce(function(sum,m){
     if(!m||(m.status!=='pago'&&m.status!=='recebido')||(m.data&&String(m.data).slice(0,10)>today))return sum;
@@ -4837,7 +4839,7 @@ setCashBalanceReference(value){
   const cents=Math.round(Number(raw.replace(',','.'))*100);
   if(!Number.isSafeInteger(cents))return false;
   if(!this.settings)this.settings={};
-  this.settings.cashBalanceReferenceV1={amountCents:cents,baselineCents:this.getCashNetCents(),date:Clock.today(),updatedAt:new Date().toISOString()};
+  this.settings.cashBalanceReferenceV1={amountCents:cents,baselineCents:this.getCashNetCents(),motorVersion:window.AlicerceFinanceV2?2:1,date:Clock.today(),updatedAt:new Date().toISOString()};
   this.save();return true;
 },
 getMotorFinanceiro(){
@@ -4867,10 +4869,11 @@ getMotorFinanceiro(){
     }
   });
 
+  if(window.AlicerceFinanceV2)disponivel=this.getCashNetCents()/100;
   const resultadoMovimentacoes=disponivel;
   const referenciaSaldo=this.getCashBalanceReference();
   const saldoInformado=!!referenciaSaldo;
-  if(saldoInformado)disponivel=(referenciaSaldo.amountCents+this.getCashNetCents()-referenciaSaldo.baselineCents)/100;
+  if(saldoInformado)disponivel=(referenciaSaldo.amountCents+this.getCashNetCents(referenciaSaldo.motorVersion===2?2:1)-referenciaSaldo.baselineCents)/100;
 
   /*
    * 2. RECEITAS PENDENTES
@@ -5566,7 +5569,17 @@ const detalhes={
    * - parcelas futuras e compromissos aparecem como eventos,
    *   mas nao alteram o caixa realizado.
    */
-  getCalendarData(dateStr){
+  getCalendarData(dateStr,ledgerSnapshot){
+    if(window.AlicerceFinanceV2){
+      const result=window.AlicerceFinanceV2.calendar(this,Clock.today(),dateStr,ledgerSnapshot);
+      const seen=new Set();
+      (this.commitments||[]).forEach(c=>{
+        if(!c||c.personId||c.userId&&String(c.userId)!==String(this.userId)||c.tipo!=='lembrete'||!occursOn(c,dateStr)||c.id&&seen.has(String(c.id)))return;
+        if(c.id)seen.add(String(c.id));
+        result.events.push({tipo:'lembrete',id:c.id,descricao:c.descricao,valor:0,data:dateStr,concluido:reminderDone(c,dateStr)});
+      });
+      return result;
+    }
     const events=[];
     let entradas=0;
     let saidas=0;
@@ -5690,8 +5703,8 @@ const detalhes={
     };
   },
 
-  getDayEvents(dateStr){
-    return this.getCalendarData(dateStr).events;
+  getDayEvents(dateStr,ledgerSnapshot){
+    return this.getCalendarData(dateStr,ledgerSnapshot).events;
   },
 
   processInstallmentPayment(instId){
@@ -11650,7 +11663,8 @@ function cashBalanceCopy(){
 }
 function cashBalanceSummary(motor){
   const c=cashBalanceCopy();
-  return '<div class="al-cash-note">'+esc(motor.saldoInformado?c.date+' '+fmtDate(motor.referenciaSaldo.date):c.net+': '+fmtMoney(motor.resultadoMovimentacoes))+'</div><button type="button" class="al-cash-action" onclick="go(\'cashBalance\',{back:Store.screen===\'visao\'?\'visao\':\'home\'})">'+icon('wallet','ico-sm')+' '+esc(motor.saldoInformado?c.edit:c.inform)+'</button>';
+  const legacy=window.AlicerceFinanceV2&&motor.saldoInformado&&motor.referenciaSaldo&&motor.referenciaSaldo.motorVersion!==2;
+  return (legacy?'<div class="al-cash-note">Confirme seu saldo real para atualizar a referência ao novo motor.</div>':'')+'<div class="al-cash-note">'+esc(motor.saldoInformado?c.date+' '+fmtDate(motor.referenciaSaldo.date):c.net+': '+fmtMoney(motor.resultadoMovimentacoes))+'</div><button type="button" class="al-cash-action" onclick="go(\'cashBalance\',{back:Store.screen===\'visao\'?\'visao\':\'home\'})">'+icon('wallet','ico-sm')+' '+esc(motor.saldoInformado?c.edit:c.inform)+'</button>';
 }
 function renderCashBalance(){
   const c=cashBalanceCopy(),m=Store.getMotorFinanceiro(),back=Store.screenData&&Store.screenData.back==='visao'?'visao':'home';
@@ -11775,9 +11789,9 @@ function renderHome(){
   const _miniMotor =
     Store.getMotorFinanceiro();
 
-  const _miniCurrentDebts = window.AlicerceFinanceV2 ? window.AlicerceFinanceV2.month(Store,_miniYear+'-'+String(_miniMonth).padStart(2,'0'),Clock.today()).pendingCents/100 : _miniCurrentProjection.total;
+  const _miniCurrentDebts = _miniCurrentProjection.total;
 
-  const _miniNextCommitted = window.AlicerceFinanceV2 ? window.AlicerceFinanceV2.month(Store,_miniNextYear+'-'+String(_miniNextMonth).padStart(2,'0'),Clock.today()).pendingCents/100 : _miniNextProjection.total;
+  const _miniNextCommitted = _miniNextProjection.total;
 
   const _miniSaldo =
     _miniMotor.disponivel;
@@ -14780,7 +14794,8 @@ function renderCalendario(){
   const daysInMonth=new Date(year,month,0).getDate(),firstDay=new Date(year,month-1,1).getDay();
   const todayStr=today(),prefix=year+'-'+String(month).padStart(2,'0');
   const dates=Array.from({length:daysInMonth},(_,i)=>prefix+'-'+String(i+1).padStart(2,'0'));
-  const byDate=Object.fromEntries(dates.map(date=>[date,Store.getDayEvents(date)]));
+  const ledgerSnapshot=window.AlicerceFinanceV2?window.AlicerceFinanceV2.snapshot(Store,todayStr):null;
+  const byDate=Object.fromEntries(dates.map(date=>[date,Store.getDayEvents(date,ledgerSnapshot)]));
   const eventDays=dates.filter(date=>byDate[date].length>0);
   const wanted=Store.screenData&&Store.screenData.selectedDate;
   const selectedDate=dates.includes(wanted)?wanted:dates.includes(todayStr)?todayStr:eventDays[0]||dates[0];
@@ -14799,7 +14814,7 @@ function renderCalendario(){
   if(!events.length)html+='<p class="af-note">Nenhum compromisso ou lançamento neste dia.</p>';
   events.forEach(function(e){
     const reminder=e.tipo==='lembrete';
-    const labels={entrada:'Entrada registrada',gasto:'Saída registrada',parcela:'Parcela pendente',compromisso:'Compromisso',lembrete:e.concluido?t('feito'):'Lembrete'};
+    const labels={entrada:'Entrada registrada',gasto:'Saída registrada',parcela:'Parcela em aberto',compromisso:e.status==='pendente'?'Em aberto':'Compromisso',quitacao:'Quitado · sem movimento de caixa vinculado',confirmar:'A confirmar',receber:'A receber',lembrete:e.concluido?t('feito'):'Lembrete'};
     const action=reminder?'button':'div';
     html+='<'+action+' class="af-row"'+(reminder?' type="button" data-event-id="'+esc(e.id)+'" data-date="'+selectedDate+'" onclick="go(\'lembreteDetail\',{id:this.dataset.eventId,date:this.dataset.date})"':'')+'><span class="af-row-icon">'+icon(e.tipo==='entrada'?'arrowLeft':e.tipo==='gasto'?'arrowRight':'calendario','ico-sm')+'</span><span class="af-row-copy"><strong>'+esc(e.descricao||labels[e.tipo]||'Registro')+'</strong><small>'+esc(labels[e.tipo]||'Registro')+'</small></span>'+(Number(e.valor)?'<strong class="af-row-value">'+fmtMoney(Number(e.valor))+'</strong>':'')+(reminder?'<span class="af-chevron" aria-hidden="true">›</span>':'')+'</'+action+'>';
   });
@@ -15203,7 +15218,7 @@ function renderVisao(){
     es:{title:'Visión financiera',available:'Disponible ahora',updated:'Actualizado hoy, ',ask:'Conversar con Alicia',areas:'Explora tus finanzas',analytics:'Análisis de gastos',analyticsSub:'Categorías, comparaciones y realidad financiera',commitments:'Compromisos y proyecciones',commitmentsSub:'Tarjetas, costes fijos y financiación',report:'Informe financiero',reportSub:'Generar el PDF mensual'}
   })[lang]||{title:'Visão financeira',available:'Disponível agora',updated:'Atualizado hoje, ',ask:'Conversar com Alicia',areas:'Explore suas finanças',analytics:'Análise de gastos',analyticsSub:'Categorias, comparações e realidade financeira',commitments:'Compromissos e projeções',commitmentsSub:'Cartão, custos fixos e financiamentos',report:'Relatório financeiro',reportSub:'Gerar o PDF mensal'};
   const itens=[
-    {nome:'Mês atual',valor:v.mesAtual,icone:'clock'},
+    {nome:'A pagar neste mês',valor:v.mesAtual,icone:'clock'},
     {nome:'Custos fixos',valor:v.custosFixos,icone:'refresh'},
     {nome:'Cartão',valor:v.cartao,icone:'card'},
     {nome:'Consórcio',valor:v.consorcio,icone:'wallet'},
