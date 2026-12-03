@@ -636,3 +636,25 @@ testCase('consulta mensal vazia explica o limite dos registros cadastrados', () 
   assert.match(reply,/Não encontrei obrigações financeiras cadastradas/);
   assert.match(reply,/sincronizada/);
 });
+
+testCase('orientação preventiva usa o saldo em aberto após conciliação e preserva o cadastro', () => {
+  const {sandbox, Store, api, AlicerceIA} = createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js', import.meta.url), 'utf8'), sandbox);
+  Store.commitments.push({id:'luz', descricao:'Energia', valor:145.90, data:'2026-11-03', status:'pendente'},
+    {id:'gas', descricao:'Gás', valor:90, data:'2026-11-11', status:'pendente'},
+    {id:'paid', descricao:'Telefone', valor:70, data:'2026-11-02', status:'pago'},
+    {id:'unknown', descricao:'Internet', valor:50, data:'2026-11-04'},
+    {id:'other', userId:'outro', valor:900, data:'2026-11-02', status:'pendente'});
+  Store.movements.push({id:'part', tipo:'despesa', commitmentId:'luz', valor:45.90, data:'2026-11-02', status:'pago'});
+  Store.getMotorFinanceiro = () => ({saldoInformado:false});
+  const before = JSON.stringify(Store);
+  const result = api.handleMessage(AlicerceIA, 'Se eu conseguir 150 reais, qual conta pagar?');
+  assert.match(result, /Energia.*100,00/i);
+  assert.match(result, /Restariam R\$ 50,00/);
+  assert.match(result, /faltam R\$ 40,00/);
+  assert.match(result, /1 registro/);
+  assert.match(api.handleMessage(AlicerceIA, 'Qual conta pagar primeiro?'), /Para simular/);
+  Store.getMotorFinanceiro = () => ({saldoInformado:true, referenciaSaldo:{motorVersion:2}, disponivel:300});
+  assert.match(api.handleMessage(AlicerceIA, 'Qual conta pagar primeiro?'), /Restariam R\$ 110,00/);
+  assert.equal(JSON.stringify(Store), before);
+});

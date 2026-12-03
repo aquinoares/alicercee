@@ -946,6 +946,65 @@
     });
     return {covered:covered, blocked:blocked, remaining:remaining/100};
   }
+  function preventiveAnswer(message, hypothetical) {
+    var core = window.AlicerceFinanceV2;
+    if (!core || !Store.userId) return null;
+    var query = normalize(message);
+    var priority = /\b(qual|quais|que) (?:as? )?(contas?|dividas?|boletos?) (?:eu |devo |posso |consigo |eu devo )*(pagar|quitar|priorizar)\b/.test(query) ||
+      (/\b(priorizar|prioridade)\b/.test(query) && /\b(contas?|dividas?|boletos?)\b/.test(query)) ||
+      /\b(risco de atraso|risco de faltar dinheiro)\b/.test(query);
+    if (!priority && !hypothetical) return null;
+
+    var asOf = today();
+    var horizon = new Date(asOf + 'T00:00:00Z');
+    horizon.setUTCDate(horizon.getUTCDate() + 7);
+    var end = horizon.toISOString().slice(0, 10);
+    var ledger = core.snapshot(Store, asOf);
+    var pending = ledger.rows.filter(r => r.status === 'pendente' && r.dueDate);
+    var reviewCount = ledger.rows.filter(r => r.status === 'indefinido' || r.status === 'pendente' && !r.dueDate).length;
+    var note = reviewCount ? '\nConfira a situação ou o vencimento de ' + reviewCount + ' registro(s) fora do cálculo.' : '';
+    if (!pending.length) return 'Nenhuma conta com pagamento em aberto e vencimento confirmado.' + note;
+    pending.sort((a, b) => a.dueDate.localeCompare(b.dueDate) ||
+      Number(essential({record:b, description:b.descricao})) - Number(essential({record:a, description:a.descricao})) ||
+      a.ledgerKey.localeCompare(b.ledgerKey));
+    var first = pending[0];
+    var due = first.overdue ? 'venceu em ' : 'vence em ';
+    var lines = ['Por vencimento, a primeira conta é ' + billLabel(first.descricao) + ' (' + formatMoney(first.valor) + '), que ' + due + formatDate(first.dueDate) + '.'];
+    var amount = parseMoney(message);
+    if (amount === null) {
+      var match = String(message).match(/(?:tenho|com|conseguir|tiver|receber|ganhar|consegui|ganhei|recebi)\s+(\d+(?:[.,]\d{1,2})?)(?![\d.,])/i);
+      if (match) amount = Number(match[1].replace(',', '.'));
+    }
+    if (/[-−]\s*(?:R\$\s*)?\d/i.test(message) || (String(message).match(/\d[\d.,]*/g) || []).length > 1) {
+      return lines.join('\n') + '\nInforme um único valor disponível, a partir de zero, para simular.' + note;
+    }
+    if (amount === null && /(?:R\$\s*0(?:,00)?|\b0(?:,00)?\s+reais)\b/i.test(message)) amount = 0;
+    var budget = core.cents(amount);
+    if (budget === null && !hypothetical && !/\d/.test(message)) {
+      var balance = Store.getMotorFinanceiro();
+      if (balance.saldoInformado && balance.referenciaSaldo?.motorVersion === 2) {
+        budget = core.cents(Math.max(0, balance.disponivel));
+        lines.push('Saldo disponível estimado: ' + formatMoney(balance.disponivel) + '.');
+      }
+    } else if (budget !== null) lines.push('Valor da simulação: ' + formatMoney(budget / 100) + '.');
+    var week = pending.filter(r => r.dueDate <= end);
+    var needed = week.reduce((sum, r) => core.addCents(sum, r.amountCents), 0);
+    lines.push('Até ' + formatDate(end) + ', incluindo atrasos: ' + formatMoney(needed / 100) + ' em aberto.');
+    if (budget === null) lines.push('Para simular, pergunte “Com R$ 300, qual conta pagar primeiro?” e use o valor que você tem disponível.');
+    else {
+      var remaining = budget;
+      for (var row of (week.length ? week : [first])) {
+        if (row.amountCents > remaining) {
+          lines.push('Para quitar ' + billLabel(row.descricao) + ', faltam ' + formatMoney((row.amountCents - remaining) / 100) + '.');
+          break;
+        }
+        remaining -= row.amountCents;
+        lines.push('Cobre ' + billLabel(row.descricao) + ' · ' + formatMoney(row.valor) + '. Restariam ' + formatMoney(remaining / 100) + '.');
+      }
+      if (needed > budget) lines.push('Para cobrir todas as contas até essa data, faltam ' + formatMoney((needed - budget) / 100) + '.');
+    }
+    return lines.join('\n') + note;
+  }
   function planningAnswer(message) {
     var n = normalize(stripWakeWord(message)), view, result;
     var hypothetical = /\b(se eu (conseguir|ganhar|receber|tiver)|consegui|recebi|ganhei|tenho (?:r )?\d+)\b/.test(n) &&
@@ -957,6 +1016,8 @@
     if (/\b(quanto tempo|melhor mes)\b/.test(n) && !/\b(contas|obrigacoes|pagar|quitar|financeir[oa]|mes)\b/.test(n)) evolution=false;
     if (/\b(todo mes|todos os meses|mensalmente|recorrente|se repetem)\b/.test(n) && /\b(conta|contas|aluguel|obrigacoes|feira|energia|dividas)\b/.test(n))
       return 'Para cadastrar uma obrigação recorrente com valor e vencimento, abra Minha evolução > Meu mês > Adicionar obrigação. Você pode programar até 12 ocorrências sem lançar pagamentos.';
+    var prevention = preventiveAnswer(message, hypothetical);
+    if (prevention !== null) return prevention;
     if (!hypothetical && !evolution && !future && !monthly) return null;
     view = planningSnapshot();
     if (hypothetical) {
