@@ -74,6 +74,7 @@ document.body.appendChild(el);el.querySelector('#al-consumo-close').onclick=func
 return el;
 }
 function review(raw,receipt){
+var ownerId=String(Store.userId||'');if(!ownerId)return;
 var parsed=parse(raw);
 var body='<p class="text-muted text-sm">Revise produto, quantidade, valor total e pasta. Nada será lançado no banco ou no saldo.</p>';
 body+='<p class="text-sm">Itens reconhecidos: <strong>'+parsed.length+'</strong> · Soma dos itens: <strong>'+money(parsed.reduce(function(sum,item){return sum+item.total},0))+'</strong>. Você pode corrigir as linhas antes de arquivar.</p>';
@@ -83,13 +84,13 @@ body+='<p class="text-muted text-sm">Se nenhum item foi lido, a nota pode ser ar
 body+='<button type="button" class="btn btn-primary btn-block mt-3" id="al-consumo-save">Confirmar e arquivar nota</button>';
 var el=dialog('Produtos da nota · revisão',body);
 el.querySelector('#al-consumo-save').onclick=function(){
-if(!Store.userId){alert('Entre na conta para arquivar.');return}
+if(!Store.userId||String(Store.userId)!==ownerId){el.remove();alert('A conta mudou. Leia o documento novamente.');return}
 var lines=el.querySelector('#al-consumo-lines').value.split('\n').map(function(x){return x.trim()}).filter(Boolean);
 var list=[],bad=0;
 lines.forEach(function(line){
 var parts=line.split('|').map(function(x){return x.trim()});
 var q=Number((parts[1]||'').replace(',','.')),value=num(parts[2]||'');
-if(parts.length!==3||!parts[0]||parts[0].length>120||!Number.isFinite(q)||q<=0||!value||value<=0){bad++;return}
+if(parts.length!==3||!parts[0]||parts[0].length>120||/\b(?:cpf|cnpj|chave de acesso|endereco|telefone|consumidor)\b/i.test(norm(parts[0]))||/\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11,}/.test(parts[0])||!Number.isFinite(q)||q<=0||!value||value<=0){bad++;return}
 list.push({name:clean(parts[0]),quantity:q,total:value,folder:folder(parts[0])});
 });
 if(bad){alert('Corrija as linhas inválidas antes de arquivar.');return}
@@ -97,7 +98,7 @@ if(!list.length&&!confirm('Arquivar somente os dados gerais da nota, sem produto
 var keyFiscal=String(receipt&&receipt.fiscalKey||'');
 var prev=records();
 if(keyFiscal&&prev.some(function(x){return x.fiscalKey===keyFiscal})){alert('Esta chave fiscal já foi arquivada nesta conta.');return}
-var total=num(receipt&&receipt.total)||num(receipt&&receipt.paid)||null;
+var total=num(receipt&&receipt.total)||null;
 var note={id:'nota-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),ownerId:String(Store.userId),createdAt:new Date().toISOString(),date:clean(receipt&&receipt.date),merchant:clean(receipt&&receipt.merchant),fiscalKey:keyFiscal,total:total,items:list,ledgerMovementId:null};
 Store.settings=Store.settings||{};
 Store.settings[key()]=prev.concat(note);
@@ -107,6 +108,7 @@ if(window.AlicerceIA&&Array.isArray(AlicerceIA._messages)){
 var answer='Arquivei a nota com '+list.length+' produtos organizados em pastas. O arquivo de consumo não altera seu saldo nem cria despesa. Posso analisar seus preços por produto.';
 AlicerceIA._messages.push({role:'assistant',text:answer});
 AlicerceIA._answer=answer;
+AlicerceIA._receiptOCR='';
 if(typeof render==='function')render();
 }
 };
