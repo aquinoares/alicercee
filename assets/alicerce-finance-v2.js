@@ -121,5 +121,51 @@
     }
     return out;
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,cents,date,status,snapshot,summarize,month,projection});
+  // Caixa: apenas movimentações efetivas. Quitação de parcela sem movimento não é extrato bancário.
+  function cash(store,asOf,exactDate){
+    const today=date(asOf),selected=exactDate?date(exactDate):'',seen=new Set(),rows=[];
+    if(!today||exactDate&&!selected)return {rows,inCents:0,outCents:0,netCents:0};
+    for(const r of list(store,'movements')){
+      if(!owner(store,r)||status(r)!=='pago')continue;
+      const when=date(r.dataPagamento||r.data), amount=cents(r.valor);
+      if(!when||when>today||selected&&when!==selected||!amount)continue;
+      const direction=r.tipo==='receita'||r.tipo==='transferencia'&&r.direction==='entrada'?'in':r.tipo==='despesa'||r.tipo==='transferencia'&&r.direction==='saida'?'out':'';
+      if(!direction)continue;
+      if(r.id&&seen.has(String(r.id)))continue;
+      if(r.id)seen.add(String(r.id));
+      rows.push(Object.assign({},r,{cashDirection:direction,cashDate:when,amountCents:amount}));
+    }
+    const inCents=sum(rows.filter(r=>r.cashDirection==='in')),outCents=sum(rows.filter(r=>r.cashDirection==='out'));
+    return {rows,inCents,outCents,netCents:inCents-outCents};
+  }
+  function calendar(store,asOf,selectedDate,snap){
+    const selected=date(selectedDate),book=cash(store,asOf,selected),ledger=snap||snapshot(store,asOf),events=[];
+    const cashIds=new Set(book.rows.filter(r=>r.id).map(r=>String(r.id)));
+    book.rows.forEach(r=>events.push({id:r.id,tipo:r.cashDirection==='in'?'entrada':'gasto',status:'pago',descricao:r.descricao||r.estabelecimento||'Movimentação',valor:r.amountCents/100,data:selected}));
+    ledger.rows.filter(r=>r.periodDate===selected).forEach(r=>{
+      if(r.obligationSource==='movement'&&r.status==='pago'&&r.id&&cashIds.has(String(r.id)))return;
+      if(r.obligationSource==='movement'&&r.status==='pago'&&!r.id&&book.rows.some(m=>!m.id&&m.cashDate===r.paidDate&&m.amountCents===r.amountCents&&m.descricao===r.descricao))return;
+      events.push({id:r.id,tipo:r.status==='pago'?'quitacao':r.status==='indefinido'?'confirmar':r.obligationSource==='installment'?'parcela':'compromisso',status:r.status,descricao:r.descricao,valor:r.valor,data:selected,obligationSource:r.obligationSource});
+    });
+    const seen=new Set();
+    function once(source,r){if(!owner(store,r))return false;if(!r.id)return true;const k=source+':'+r.id;if(seen.has(k))return false;seen.add(k);return true;}
+    list(store,'movements').forEach(r=>{
+      if(!once('movement',r)||r.tipo!=='receita'||status(r)!=='pendente'||date(r.data)!==selected||!cents(r.valor))return;
+      events.push({id:r.id,tipo:'receber',status:'pendente',descricao:r.descricao||'Receita prevista',valor:cents(r.valor)/100,data:selected});
+    });
+    list(store,'installments').forEach(r=>{
+      if(!once('installment',r)||r.tipo!=='receber'||status(r)!=='pendente'||date(r.data)!==selected||!cents(r.valor))return;
+      events.push({id:r.id,tipo:'receber',status:'pendente',descricao:r.descricao||'Valor a receber',valor:cents(r.valor)/100,data:selected});
+    });
+    list(store,'commitments').forEach(r=>{
+      if(!once('commitment',r)||r.personId||r.tipo==='lembrete'||Number(r.valor)>0||date(r.data)!==selected||status(r)==='encerrado'||status(r)==='pago')return;
+      events.push({id:r.id,tipo:'compromisso',descricao:r.descricao||'Compromisso',valor:0,data:selected});
+    });
+    return {date:selected,entradas:book.inCents/100,saidas:book.outCents/100,resultado:book.netCents/100,events};
+  }
+  function monthlyProjection(store,year,monthNumber,asOf){
+    const key=String(year)+'-'+String(monthNumber).padStart(2,'0'),p=month(store,key,asOf);
+    return {year,month:monthNumber,key,total:p.pendingCents/100,cartao:sum(p.pending.filter(r=>r.tipo==='cartao'))/100,aPagar:sum(p.pending.filter(r=>r.tipo==='pagar'))/100,pago:p.paidCents/100,aConfirmar:p.unknownCents/100,vencido:p.overdueCents/100};
+  }
+  root.AlicerceFinanceV2=Object.freeze({version:2,cents,date,status,snapshot,summarize,month,projection,cash,calendar,monthlyProjection});
 })(typeof window!=='undefined'?window:globalThis);
