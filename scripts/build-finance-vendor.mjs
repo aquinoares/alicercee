@@ -1,0 +1,12 @@
+import { mkdirSync, copyFileSync, existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+const source='node_modules/rrule';
+const output='assets/vendor';
+mkdirSync(output,{recursive:true});
+const bundle=join(source,'dist/es5/rrule.min.js');
+if(!existsSync(bundle))throw new Error('Pinned RRule browser bundle not found');
+copyFileSync(bundle,join(output,'rrule.min.js'));
+const license=readdirSync(source).find(n=>/^licen[cs]e(?:\..*)?$/i.test(n));
+if(!license)throw new Error('RRule license missing');
+copyFileSync(join(source,license),join(output,'rrule-LICENSE.txt'));
+console.log('RRule browser bundle and license copied to local assets.');
