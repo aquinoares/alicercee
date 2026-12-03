@@ -7,8 +7,13 @@
   const owner=(s,r)=>!!r&&(!r.userId||String(r.userId)===String(s.userId));
   function cents(v){
     if(typeof v!=='number'&&typeof v!=='string'||String(v).trim()==='')return null;
-    const n=Number(v), c=Math.round((n+Number.EPSILON)*100);
-    return Number.isFinite(n)&&n>=0&&Number.isSafeInteger(c)?c:null;
+    const n=Number(v);
+    if(!Number.isFinite(n)||n<0)return null;
+    // Shift the shortest decimal representation without binary multiplication at the rounding boundary.
+    const parts=String(n).split('e');
+    const shifted=Number(parts[0]+'e'+(Number(parts[1]||0)+2));
+    const c=Math.round(shifted);
+    return Number.isSafeInteger(c)?c:null;
   }
   function date(v){
     const d=String(v||'').slice(0,10);
@@ -37,6 +42,8 @@
     const paidLinks={installment:new Map(),commitment:new Map()};
     moves.forEach(m=>{
       if(status(m)!=='pago'||!(m.tipo==='despesa'||m.tipo==='transferencia'&&m.direction==='saida'))return;
+      const settled=date(m.dataPagamento||m.data);
+      if(!settled||(today&&settled>today))return;
       const amount=cents(m.valor);
       if(!amount)return;
       for(const [source,field] of [['installment','installmentId'],['commitment','commitmentId']]){
