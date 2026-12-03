@@ -18,6 +18,7 @@
     "fast-check": "4.9.0"
   },
   "dependencies": {
-    "rrule": "2.8.1"
+    "rrule": "2.8.1",
+    "dinero.js": "2.0.2"
   }
 }
