@@ -11832,6 +11832,37 @@ function alicerceDocumentoOCRSuspeito(value){
   return markers>=2;
 }
 
+/* ALICERCE_GASTOS_STATUS_V1: status compartilhado com o motor financeiro e a Alicia. */
+function alicerceGastoStatus(row){
+  if(row&&(row.status==='pago'||row.status==='recebido'))return 'pago';
+  if(row&&row.status==='pendente')return 'pendente';
+  return 'indefinido';
+}
+function alicerceGastoStatusHTML(row){
+  const state=alicerceGastoStatus(row);
+  const color=state==='pago'?'#166534':state==='pendente'?'#854d0e':'#475569';
+  const bg=state==='pago'?'#dcfce7':state==='pendente'?'#fef3c7':'#e2e8f0';
+  const label=state==='pago'?'PAGO':state==='pendente'?'EM ABERTO':'A CONFIRMAR';
+  return '<span style="display:inline-flex;align-self:flex-start;width:max-content;max-width:100%;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;line-height:1.3;letter-spacing:.04em;color:'+color+';background:'+bg+';margin-bottom:4px">'+label+'</span>';
+}
+function alicerceGastoStatusEditavel(row){
+  return !!(row&&row.id&&!row.loanId&&!row.fromCard&&!row.installmentId&&!row.commitmentId&&!row.cashMovementId&&row.status!=='recebido'&&(!row.userId||String(row.userId)===String(Store.userId)));
+}
+function alicerceAlterarStatusGasto(id,source,next){
+  if(!Store.userId||!id||!['movement','card'].includes(source)||!['pago','pendente'].includes(next))return;
+  const rows=source==='card'?(Store.installments||[]):(Store.movements||[]);
+  const row=rows.find(x=>x&&String(x.id)===String(id)&&(source==='card'?x.tipo==='cartao'&&x.compraId:x.tipo==='despesa'));
+  if(!alicerceGastoStatusEditavel(row)){showToast('Não foi possível alterar este registro por aqui.');return;}
+  if(row.status===next)return;
+  if(!window.confirm(next==='pago'?'Confirmar que este valor já foi pago?':'Reabrir este pagamento?'))return;
+  row.status=next;
+  if(Object.prototype.hasOwnProperty.call(row,'paymentStatus'))row.paymentStatus=next;
+  if(next==='pago')row.dataPagamento=Clock.today();
+  else delete row.dataPagamento;
+  Store.save();
+  showToast(next==='pago'?'Pagamento confirmado.':'Pagamento em aberto.');
+  render();
+}
 function renderGastos(){
   const now=Clock.now();
   const filter=Store.screenData||{};
@@ -11859,7 +11890,7 @@ function renderGastos(){
     local:i.local||'',estabelecimento:i.local||'',data:i.data,
     dataCompra:i.dataCompra||'',valor:Number(i.valor)||0,
     parcelaAtual:i.parcelaAtual||1,parcelas:i.parcelas||1,
-    responsavel:i.responsavel||'',hora:i.hora||i.time||'',tipo:'cartao'
+    responsavel:i.responsavel||'',hora:i.hora||i.time||'',tipo:'cartao',status:i.status,dataPagamento:i.dataPagamento||'',userId:i.userId,cashMovementId:i.cashMovementId
   }));
 
   const spendingItems=movements.concat(cardRows);
@@ -11960,6 +11991,7 @@ function renderGastos(){
     html+='<summary class="gastos-item-summary">';
     html+='<span class="ag-item-icon">'+gastosIconeCategoria(m.categoria||'outros')+'</span>';
     html+='<span class="gastos-item-copy">';
+    html+=alicerceGastoStatusHTML(m);
     html+='<span class="gastos-item-title">'+(documentoSuspeito?'Documento com leitura incorreta':safe(produto))+'</span>';
     html+='<span class="gastos-item-subtitle">'+safe(categoria)+(subcategoria&&subcategoria.toLowerCase()!=='outros'?' · '+safe(subcategoria):'')+' · '+safe(dataLabel)+'</span>';
     html+='</span><span class="gastos-item-side"><span class="gastos-item-amount">'+money(m.valor)+'</span><span class="gastos-item-detail-hint">⌄</span></span>';
@@ -11968,6 +12000,12 @@ function renderGastos(){
     html+='<div><span style="opacity:.65">Categoria:</span> '+safe(categoria)+(subcategoria&&subcategoria.toLowerCase()!=='outros'?' · '+safe(subcategoria):'')+'</div>';
     if(local)html+='<div><span style="opacity:.65">Estabelecimento:</span> '+safe(local)+'</div>';
     if(meio)html+='<div><span style="opacity:.65">Pagamento:</span> '+safe(meio)+'</div>';
+    if(m.dataPagamento&&alicerceGastoStatus(m)==='pago')html+='<div><span style="opacity:.65">Pagamento confirmado em:</span> '+safe(String(m.dataPagamento).slice(0,10).split('-').reverse().join('/'))+'</div>';
+    if(alicerceGastoStatusEditavel(m)){
+      const next=alicerceGastoStatus(m)==='pago'?'pendente':'pago';
+      html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" data-source="'+(isCard?'card':'movement')+'" data-next="'+next+'" onclick="alicerceAlterarStatusGasto(this.dataset.id,this.dataset.source,this.dataset.next)">'+(next==='pago'?'Marcar como pago':'Marcar em aberto')+'</button>';
+      if(alicerceGastoStatus(m)==='indefinido')html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" data-source="'+(isCard?'card':'movement')+'" onclick="alicerceAlterarStatusGasto(this.dataset.id,this.dataset.source,\'pendente\')">Marcar em aberto</button>';
+    }
     if(Number(m.parcelas)>1)html+='<div><span style="opacity:.65">Parcela:</span> '+safe(m.parcelaAtual||1)+' de '+safe(m.parcelas)+'</div>';
     if(m.dataCompra)html+='<div><span style="opacity:.65">Data da compra:</span> '+safe(String(m.dataCompra).slice(0,10).split('-').reverse().join('/'))+'</div>';
     if(m.hora||m.time)html+='<div><span style="opacity:.65">Horário:</span> '+safe(m.hora||m.time)+'</div>';
@@ -12008,13 +12046,13 @@ renderGastos=function(){
       movements.forEach(m=>{
         try{
           if(m&&m.tipo==='despesa'&&String(m.data||'').slice(0,7)===period)
-            rows.push({id:m.id,descricao:m.descricao||m.item||'Despesa',data:m.data,valor:Number(m.valor)||0,cat:m.categoria||'outros'});
+            rows.push({id:m.id,descricao:m.descricao||m.item||'Despesa',data:m.data,valor:Number(m.valor)||0,cat:m.categoria||'outros',status:m.status});
         }catch(e){console.warn('[Alicerce Gastos] Registro ignorado:',e)}
       });
       installments.forEach(i=>{
         try{
           if(i&&i.tipo==='cartao'&&i.compraId&&String(i.data||'').slice(0,7)===period)
-            rows.push({id:i.id,descricao:i.descricao||'Compra no cartão',data:i.data,valor:Number(i.valor)||0,cat:i.categoria||'outros'});
+            rows.push({id:i.id,descricao:i.descricao||'Compra no cartão',data:i.data,valor:Number(i.valor)||0,cat:i.categoria||'outros',status:i.status});
         }catch(e){console.warn('[Alicerce Gastos] Parcela ignorada:',e)}
       });
       rows.sort((a,b)=>String(b.data||'').localeCompare(String(a.data||'')));
@@ -12026,7 +12064,7 @@ renderGastos=function(){
       html+='<div role="status" style="font-size:12px;line-height:1.5;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px">Exibição simplificada temporária. Seus lançamentos não foram alterados. Algumas informações podem não aparecer aqui.</div>';
       if(!rows.length)html+='<p>Nenhum gasto registrado neste mês.</p>';
       rows.forEach(m=>{
-        html+='<div style="padding:14px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:12px"><strong style="overflow-wrap:anywhere">'+safe(m.descricao)+'</strong><strong style="white-space:nowrap">'+money(m.valor)+'</strong></div><div style="font-size:12px;opacity:.68;margin-top:5px">'+safe(String(m.data||'').slice(0,10))+' · '+safe(m.cat)+'</div></div>';
+        html+='<div style="padding:14px 0;border-bottom:1px solid var(--line)">'+alicerceGastoStatusHTML(m)+'<div style="display:flex;justify-content:space-between;gap:12px"><strong style="overflow-wrap:anywhere">'+safe(m.descricao)+'</strong><strong style="white-space:nowrap">'+money(m.valor)+'</strong></div><div style="font-size:12px;opacity:.68;margin-top:5px">'+safe(String(m.data||'').slice(0,10))+' · '+safe(m.cat)+'</div></div>';
       });
       html+='<button type="button" class="btn btn-secondary mt-3" onclick="go(\'home\')">Voltar ao início</button></main>';
       return html;
@@ -16883,6 +16921,7 @@ function renderGastoManual(){
   html+='<div class="form-group"><label class="form-label">'+t('categoria')+'</label><select id="gm-cat" onchange="marcarClassificacaoManual();updateSubcats(this.value)"><option value="">A Alicia vai sugerir ou selecione</option>'+manualCategories.map(c=>'<option value="'+c+'">'+esc(t(c)===c?Interpreter.catDisplay(c):t(c))+'</option>').join('')+'</select></div>';
   html+='<div class="form-group"><label class="form-label">'+t('subcategoria')+'</label><select id="gm-sub" onchange="marcarClassificacaoManual()"><option value="">Selecione uma subcategoria</option></select></div>';
   html+='<div class="form-group"><label class="form-label">'+t('estabelecimento')+'</label><input id="gm-estab" onblur="sugerirClassificacaoGastoManual()"></div>';
+  html+='<div class="form-group"><label class="form-label" for="gm-payment-status">Situação do pagamento</label><select id="gm-payment-status"><option value="pago">Pago</option><option value="pendente">Em aberto</option></select></div>';
   html+='<div id="gm-classification-status" style="font-size:.8rem;color:var(--text2);margin-top:-8px;margin-bottom:14px">A Alicia sugerirá uma classificação depois que você preencher a descrição ou o estabelecimento.</div>';
   html+='<button class="btn btn-primary btn-block" onclick="saveManualGasto()">'+t('salvar')+'</button></div>';
   return html;
@@ -16915,7 +16954,9 @@ async function saveManualGasto(){
     showToast('A Alicia não encontrou uma classificação segura. Selecione uma categoria e subcategoria.');
     return;
   }
-  const mv=Store.addMovement({tipo:'despesa',categoria:cat,subcategoria:sub,estabelecimento:estab,valor:val,data:date,forma:'pix',status:'pago',descricao:desc});
+  const paymentField=document.getElementById('gm-payment-status');
+  const status=paymentField&&paymentField.value==='pendente'?'pendente':'pago';
+  const mv=Store.addMovement({tipo:'despesa',categoria:cat,subcategoria:sub,estabelecimento:estab,valor:val,data:date,forma:'pix',status:status,descricao:desc});
   if(estab&&desc)Store.learnCorrection(estab,cat,sub,desc);
   showToast(t('gastoSalvo',{valor:fmtMoney(mv.valor),cat:Interpreter.catDisplay(cat),sub:Interpreter.subDisplay(sub)}),()=>{Store.removeMovement(mv.id);render()});go('home');
 }
