@@ -176,6 +176,48 @@
     });
     return {date:selected,entradas:book.inCents/100,saidas:book.outCents/100,resultado:book.netCents/100,events};
   }
+  // Project end-of-day balances. Overdue bills are due now; overdue income needs a new date.
+  function forecast(store, asOf, end, openingCents) {
+    if (!store.userId || !date(asOf) || !date(end) || end < asOf || !Number.isSafeInteger(openingCents)) return null;
+    const events = new Map();
+    function day(key) {
+      if (!events.has(key)) events.set(key, {date:key, incomeCents:0, bills:[]});
+      return events.get(key);
+    }
+    day(asOf);
+    for (const bill of snapshot(store,asOf).rows) {
+      if (bill.status === 'pendente' && bill.dueDate && bill.dueDate <= end)
+        day(bill.dueDate < asOf ? asOf : bill.dueDate).bills.push(bill);
+    }
+    const settled = cash(store,asOf).rows.filter(r => r.cashDirection === 'in');
+    const settledIds = new Set(settled.map(r => r.id).filter(Boolean));
+    const settledInstallments = new Set(settled.map(r => r.installmentId).filter(Boolean));
+    function expected(collection, type) {
+      const seen = new Set();
+      for (const r of list(store,collection)) {
+        if (!owner(store,r) || r.tipo !== type || status(r) !== 'pendente') continue;
+        if (r.id && seen.has(r.id)) continue;
+        seen.add(r.id);
+        const when = date(r.data), amount = cents(r.valor);
+        if (!amount || when < asOf || when > end || settledIds.has(r.cashMovementId)) continue;
+        if (collection === 'installments' && (r.recebido || settledInstallments.has(r.id))) continue;
+        if (collection === 'movements' && r.installmentId) continue;
+        const event = day(when);
+        event.incomeCents = addCents(event.incomeCents,amount);
+      }
+    }
+    expected('movements','receita');
+    expected('installments','receber');
+    let balance = openingCents, incomeCents = 0, firstGap = null;
+    for (const event of [...events.values()].sort((a,b) => a.date.localeCompare(b.date))) {
+      balance = addCents(balance,event.incomeCents);
+      incomeCents = addCents(incomeCents,event.incomeCents);
+      const bills = event.bills;
+      for (const bill of bills) balance = subtractCents(balance,bill.amountCents);
+      if (balance < 0 && !firstGap) firstGap = {date:event.date, missingCents:-balance, bills:bills.map(b => b.descricao)};
+    }
+    return {end, incomeCents, closingCents:balance, firstGap};
+  }
   function monthlyProjection(store,year,monthNumber,asOf){
     const key=String(year)+'-'+String(monthNumber).padStart(2,'0'),p=month(store,key,asOf);
     return {year,month:monthNumber,key,total:p.pendingCents/100,cartao:sum(p.pending.filter(r=>r.tipo==='cartao'))/100,aPagar:sum(p.pending.filter(r=>r.tipo==='pagar'))/100,pago:p.paidCents/100,aConfirmar:p.unknownCents/100,vencido:p.overdueCents/100};
@@ -237,5 +279,5 @@
     if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
     return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,monthlyProjection,paymentTarget,paymentCandidates,planPayment,planUnlink});
+  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);

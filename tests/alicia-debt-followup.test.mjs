@@ -681,3 +681,25 @@ testCase('tela e chat descontam o pagamento parcial e respeitam a data final da 
   assert.match(ask('Tenho R$ 300 até 31\/11. Vai dar?'), /data válida/);
   assert.equal(JSON.stringify(Store), before);
 });
+
+testCase('entrada posterior não oculta falta no vencimento e o contexto fica restrito à conta', () => {
+  const {sandbox, Store, api, AlicerceIA} = createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js', import.meta.url),'utf8'),sandbox);
+  Store.getMotorFinanceiro = () => ({saldoInformado:true,referenciaSaldo:{motorVersion:2},disponivel:300});
+  Store.commitments.push({id:'rent',descricao:'Aluguel',valor:350,data:'2026-11-12',status:'pendente'});
+  Store.movements.push({id:'in',tipo:'receita',valor:200,data:'2026-11-15',status:'pendente'},
+    {id:'past',tipo:'receita',valor:800,data:'2026-11-01',status:'pendente'},
+    {id:'other',tipo:'receita',valor:400,data:'2026-11-05',status:'pendente',userId:'outro'});
+  const before=JSON.stringify(Store);
+  const ask=q=>api.handleMessage(AlicerceIA,q);
+  ask('Tenho R$ 300 até o dia 12. Vai dar?');
+  const result=ask('E até o dia 15?');
+  assert.match(result,/entradas previstas \(R\$ 200,00\)/);
+  assert.match(result,/será R\$ 150,00/);
+  assert.match(result,/Primeira falta em 2026-11-12: R\$ 50,00/);
+  assert.match(ask('Qual a projeção dos próximos 12 meses?'),/Primeira falta em 2026-11-12/);
+  assert.equal(JSON.stringify(Store),before);
+  ask('Tenho R$ 200 até o dia 15. Vai dar?');
+  Store.userId='outra-conta';
+  assert.equal(ask('E até o dia 20?'),null);
+});

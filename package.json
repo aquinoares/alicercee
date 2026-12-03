@@ -21,6 +21,7 @@
     "fast-check": "4.9.0"
   },
   "dependencies": {
+    "jsqr": "1.4.0",
     "rrule": "2.8.1",
     "dinero.js": "2.0.2",
     "tesseract.js": "7.0.0",

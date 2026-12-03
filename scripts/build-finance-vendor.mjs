@@ -3,6 +3,8 @@ import { join } from 'node:path';
 const source='node_modules/rrule';
 const output='assets/vendor';
 mkdirSync(output,{recursive:true});
+copyFileSync('node_modules/jsqr/dist/jsQR.js',join(output,'jsQR.js'));
+copyFileSync('node_modules/jsqr/LICENSE',join(output,'jsQR-LICENSE.txt'));
 const bundle=join(source,'dist/es5/rrule.min.js');
 if(!existsSync(bundle))throw new Error('Pinned RRule browser bundle not found');
 copyFileSync(bundle,join(output,'rrule.min.js'));

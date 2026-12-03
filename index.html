@@ -7964,7 +7964,7 @@ AlicerceIA._loadQRReader=function(){
   if(this._qrScriptPromise)return this._qrScriptPromise;
   this._qrScriptPromise=new Promise(function(resolve,reject){
     var script=document.createElement('script');
-    script.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+    script.src='/assets/vendor/jsQR.js';
     script.async=true;
     script.onload=function(){typeof window.jsQR==='function'?resolve(window.jsQR):reject(new Error('Leitor de QR indisponível'));};
     script.onerror=function(){reject(new Error('Falha no carregamento do leitor de QR'));};

@@ -965,7 +965,26 @@
     });
     return {covered:covered, blocked:blocked, remaining:remaining/100};
   }
-  function preventiveAnswer(message, hypothetical) {
+  function forecastText(forecast) {
+    var gap = forecast.firstGap;
+    var summary = 'Se as entradas previstas (' + formatMoney(forecast.incomeCents / 100) + ') chegarem nas datas cadastradas, o saldo ao fim de ' +
+      formatDate(forecast.end) + ' será ' + formatMoney(forecast.closingCents / 100) + '.';
+    if (!gap) return summary + ' As contas cadastradas ficam cobertas ao fim de cada dia.';
+    var names = gap.bills.slice(0,3).map(billLabel);
+    return summary + ' Primeira falta em ' + formatDate(gap.date) + ': ' + formatMoney(gap.missingCents / 100) +
+      (names.length ? ' após considerar ' + names.join(', ') : '') + '.';
+  }
+  function annualForecast() {
+    var core = window.AlicerceFinanceV2;
+    if (!core || !Store.userId || !Store.getMotorFinanceiro) return null;
+    var balance = Store.getMotorFinanceiro();
+    if (!balance.saldoInformado || balance.referenciaSaldo?.motorVersion !== 2) return 'Informe o saldo real para projetar os próximos 12 meses.';
+    var asOf = today(), end = shiftDate(monthOffset(asOf.slice(0,7),12) + '-01',-1);
+    var opening = core.cents(Math.abs(balance.disponivel));
+    if (opening === null) return 'Confira o saldo real para projetar os próximos 12 meses.';
+    return forecastText(core.forecast(Store,asOf,end,balance.disponivel < 0 ? -opening : opening));
+  }
+  function preventiveAnswer(message, hypothetical, assistant) {
     var core = window.AlicerceFinanceV2;
     if (!core || !Store.userId) return null;
     var query = normalize(message);
@@ -986,14 +1005,14 @@
     var ledger = planningLedger(asOf);
     var view = planningWindow(ledger, end);
     var note = view.reviewCount ? '\nConfira a situação ou o vencimento de ' + view.reviewCount + ' registro(s) fora do cálculo.' : '';
-    if (!view.pending.length) {
+    if (!view.pending.length && !datedQuestion) {
       var next = ledger.pending[0];
       return 'Nenhuma conta em aberto com vencimento confirmado até ' + formatDate(end) + '.' +
         (next ? ' A próxima é ' + next.description + ', de ' + formatMoney(next.amount) + ', em ' + formatDate(next.dueDate) + '.' : '') + note;
     }
     var first = view.pending[0];
-    var due = first.dueDate < asOf ? 'venceu em ' : 'vence em ';
-    var lines = ['Por vencimento, a primeira conta é ' + first.description + ' (' + formatMoney(first.amount) + '), que ' + due + formatDate(first.dueDate) + '.'];
+    var due = first && first.dueDate < asOf ? 'venceu em ' : 'vence em ';
+    var lines = first ? ['Por vencimento, a primeira conta é ' + first.description + ' (' + formatMoney(first.amount) + '), que ' + due + formatDate(first.dueDate) + '.'] : [];
     var amount = parseMoney(message);
     if (amount === null) {
       var match = String(message).match(/(?:tenho|com|conseguir|tiver|receber|ganhar|consegui|ganhei|recebi)\s+(\d+(?:[.,]\d{1,2})?)(?![\d.,])/i);
@@ -1003,11 +1022,12 @@
       return lines.join('\n') + '\nInforme um único valor disponível, a partir de zero, para simular.' + note;
     }
     if (amount === null && /(?:R\$\s*0(?:,00)?|\b0(?:,00)?\s+reais)\b/i.test(message)) amount = 0;
-    var budget = core.cents(amount);
+    var budget = core.cents(amount), opening;
     if (budget === null && !hypothetical && !/\d/.test(message)) {
       var balance = Store.getMotorFinanceiro();
       if (balance.saldoInformado && balance.referenciaSaldo?.motorVersion === 2) {
         budget = core.cents(Math.max(0, balance.disponivel));
+        if (balance.disponivel < 0) opening = -core.cents(-balance.disponivel);
         lines.push('Saldo disponível estimado: ' + formatMoney(balance.disponivel) + '.');
       }
     } else if (budget !== null) lines.push('Valor da simulação: ' + formatMoney(budget / 100) + '.');
@@ -1024,10 +1044,13 @@
       var blocked = plan.blocked[0];
       if (blocked) lines.push('Para quitar ' + blocked.description + ' (vencimento ' + formatDate(blocked.dueDate) + '), faltam ' + formatMoney((blocked.amountCents - remaining) / 100) + '.');
       if (needed > budget) lines.push('Para cobrir todas as contas até essa data, faltam ' + formatMoney((needed - budget) / 100) + '.');
+      var forecast = core.forecast(Store,asOf,end,opening ?? budget);
+      if (forecast.incomeCents || opening < 0) lines.push(forecastText(forecast));
+      if (assistant && amount !== null) assistant._planningTurn = {owner:Store.userId, day:asOf, amount:amount};
     }
     return lines.join('\n') + note;
   }
-  function planningAnswer(message) {
+  function planningAnswer(message, assistant) {
     var n = normalize(stripWakeWord(message)), view, result;
     var hypothetical = /\b(se eu (conseguir|ganhar|receber|tiver)|consegui|recebi|ganhei|tenho (?:r )?\d+)\b/.test(n) &&
       /\b(pagar|quitar|conta|contas|obrigacoes|dividas)\b/.test(n);
@@ -1038,7 +1061,8 @@
     if (/\b(quanto tempo|melhor mes)\b/.test(n) && !/\b(contas|obrigacoes|pagar|quitar|financeir[oa]|mes)\b/.test(n)) evolution=false;
     if (/\b(todo mes|todos os meses|mensalmente|recorrente|se repetem)\b/.test(n) && /\b(conta|contas|aluguel|obrigacoes|feira|energia|dividas)\b/.test(n))
       return 'Para cadastrar uma obrigação recorrente com valor e vencimento, abra Minha evolução > Meu mês > Adicionar obrigação. Você pode programar até 12 ocorrências sem lançar pagamentos.';
-    var prevention = preventiveAnswer(message, hypothetical);
+    if (/(?:\b(?:previsao|projecao|planejamento|saldo|risco)\b.*\b12 meses|\b(?:projecao|planejamento) anual\b|\bproximos 12 meses\b)/.test(n) && !/\b(cadastre|anote|registre|paguei)\b/.test(n)) return annualForecast();
+    var prevention = preventiveAnswer(message, hypothetical, assistant);
     if (prevention !== null) return prevention;
     if (!hypothetical && !evolution && !future && !monthly) return null;
     view = planningSnapshot();
@@ -1109,6 +1133,8 @@
       h+=histRows.length?histRows.slice(0,4).join(''):'<p class="vf-plan-caption">Sem obrigações registradas neste ano.</p>';
       if(histRows.length>4)h+='<details class="vf-plan-more"><summary>Ver histórico completo</summary>'+histRows.slice(4).join('')+'</details>';
     }else{
+      var forecast = annualForecast();
+      if (forecast) h+='<p class="vf-plan-caption">'+escaped(forecast)+'</p>';
       h+=hero('Previsto para o próximo mês',v.future[0].count?formatMoney(v.future[0].pending):'Sem registros');
       h+='<h3 class="vf-plan-title">Próximos meses</h3>';
       var max=Math.max(1,...v.future.map(function(r){return r.pending;}));
@@ -1172,6 +1198,8 @@
     if (!raw) return null;
     var n = normalize(stripWakeWord(raw));
 
+    var prior = assistant._planningTurn;
+    assistant._planningTurn = null;
     var review = reviewBill(assistant, n, raw);
     if (review !== null) return review;
 
@@ -1192,7 +1220,9 @@
       return handleDebt(assistant, raw);
     }
 
-    var planning = planningAnswer(raw);
+    if (prior && prior.owner === Store.userId && prior.day === today() && /^e ate (?:o )?(?:dia )?\d/.test(n))
+      raw = 'Tenho R$ ' + prior.amount.toFixed(2).replace('.',',') + ' ' + raw.replace(/^e\s+/i,'') + '. Vai dar?';
+    var planning = planningAnswer(raw, assistant);
     if (planning !== null) return planning;
 
     var appointmentIntent = /\b(marcar|marca|marque|agendar|agenda|agende|criar|crie|anotar|anote|registrar|registre)\b/.test(n) &&
@@ -1331,6 +1361,7 @@
         var previous = String(this._userId || '');
         var result = originalReset.apply(this, arguments);
         if (previous !== String(this._userId || '')) {
+          this._planningTurn = null;
           this._billReview = null;
           this._pendingPaymentCheck = null;
           this._paymentReview = null;
