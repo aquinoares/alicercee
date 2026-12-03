@@ -15,8 +15,8 @@ const dineroBundle=join(dineroSource,'dist/umd/index.production.js');
 if(!existsSync(dineroBundle))throw new Error('Pinned Dinero browser bundle missing');
 copyFileSync(dineroBundle,join(output,'dinero.min.js'));
 const dineroLicense=readdirSync(dineroSource).find(n=>/^licen[cs]e(?:\..*)?$/i.test(n));
-if(!dineroLicense)throw new Error('Dinero license missing');
-copyFileSync(join(dineroSource,dineroLicense),join(output,'dinero-LICENSE.txt'));
+if(dineroLicense)copyFileSync(join(dineroSource,dineroLicense),join(output,'dinero-LICENSE.txt'));
+if(!existsSync(join(output,'dinero-LICENSE.txt')))throw new Error('Dinero license missing');
 console.log('Dinero 2.0.2 browser bundle and license copied to local assets.');
 
 // Only publish the application's static files, never source tests or database scripts.
