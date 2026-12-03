@@ -69,11 +69,40 @@
     var future=rows.upcoming.filter(function(r){return r.due&&r.due>=current;});
     var late=rows.upcoming.filter(function(r){return r.due&&r.due<current;});
     var noDate=rows.upcoming.filter(function(r){return !r.due;});
+    var recordedPaid=null,unconfirmed=null;
+    if(root.AlicerceFinanceV2){
+      var ledger=root.AlicerceFinanceV2.snapshot(store,current);
+      var monthLedger=root.AlicerceFinanceV2.summarize(ledger.rows.filter(function(r){return r.periodDate.slice(0,7)===month;}));
+      recordedPaid=monthLedger.paidCents/100;
+      unconfirmed=root.AlicerceFinanceV2.summarize(ledger.rows).unknownCents/100;
+      rows.upcoming=ledger.rows.filter(function(r){return r.status==="pendente";}).map(function(r){return {key:r.ledgerKey,source:r.obligationSource,description:r.descricao,amount:r.valor,due:r.dueDate};});
+      rows.paid=monthLedger.paid.filter(function(r){
+        return r.obligationSource==="movement"&&r.tipo==="despesa"&&!excludedExpense(r)&&!(r.loanId&&loans[String(r.loanId)]&&loans[String(r.loanId)].tipo==="emprestei");
+      }).map(function(r){return {description:r.descricao,amount:r.valor,date:r.paidDate,source:"expense"};});
+      rows.unclear=[];
+      var transferSeen=new Set();
+      (store.movements||[]).forEach(function(m){
+        if(!m||m.userId&&String(m.userId)!==String(store.userId)||m.tipo!=="transferencia"||m.direction!=="saida"||root.AlicerceFinanceV2.status(m)!=="pago"||!valid(m.valor))return;
+        var paidDate=root.AlicerceFinanceV2.date(m.dataPagamento||m.data);
+        if(!paidDate||paidDate>current||paidDate.slice(0,7)!==month)return;
+        if(m.id&&transferSeen.has(String(m.id)))return;
+        if(m.id)transferSeen.add(String(m.id));
+        if(m.loanId&&loans[String(m.loanId)]&&loans[String(m.loanId)].tipo==="emprestei")return;
+        var target=definitiveTransfer(m)?rows.paid:rows.unclear;
+        target.push({description:name(m),amount:valid(m.valor),date:paidDate,source:definitiveTransfer(m)?"gift":"transfer"});
+      });
+      rows.upcoming.sort(function(a,b){return (a.due||"9999").localeCompare(b.due||"9999");});
+      future=rows.upcoming.filter(function(r){return r.due&&r.due>=current;});
+      late=rows.upcoming.filter(function(r){return r.due&&r.due<current;});
+      noDate=rows.upcoming.filter(function(r){return !r.due;});
+      out=function(items){return items.reduce(function(total,r){return total+(root.AlicerceFinanceV2.cents(r.amount)||0);},0)/100;};
+    }
     var motor={};
     try{if(typeof store.getMotorFinanceiro==="function")motor=store.getMotorFinanceiro()||{};}catch(ignore){}
     return {
       period:month,asOf:current,
       definitivePaid:out(rows.paid),
+      recordedPaid:recordedPaid,unconfirmed:unconfirmed,
       transferUnconfirmed:out(rows.unclear),
       pendingTotal:out(rows.upcoming),
       dueFuture:out(future),
@@ -99,6 +128,8 @@
     msg+="• Dinheiro que saiu definitivamente neste mês: "+money(s.definitivePaid)+".\n";
     msg+="• Contas, dívidas e parcelas pendentes: "+money(s.pendingTotal)+".";
     if(s.overdue)msg+=" Desse total, "+money(s.overdue)+" já está vencido.";
+    if(s.recordedPaid!==null)msg+="\n• Compras e obrigações marcadas como pagas neste mês: "+money(s.recordedPaid)+" (inclui parcelas quitadas; não é o saldo bancário).";
+    if(s.unconfirmed)msg+="\n• Registros a confirmar: "+money(s.unconfirmed)+"; não incluídos no total pago ou pendente.";
     msg+="\n• Valores a receber: "+money(s.receivable)+".";
     if(s.hasUnknownTransfers)msg+="\n• Transferências sem finalidade confirmada: "+money(s.transferUnconfirmed)+" (fora dos gastos definitivos).";
     if(s.pending.length)msg+="\nPróximos compromissos: "+s.pending.slice(0,3).map(function(p){return p.description+" ("+money(p.amount)+(p.due?", "+p.due.split("-").reverse().join("/"):" sem data")+")";}).join("; ")+".";
