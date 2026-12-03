@@ -658,3 +658,26 @@ testCase('orientação preventiva usa o saldo em aberto após conciliação e pr
   assert.match(api.handleMessage(AlicerceIA, 'Qual conta pagar primeiro?'), /Restariam R\$ 110,00/);
   assert.equal(JSON.stringify(Store), before);
 });
+
+testCase('tela e chat descontam o pagamento parcial e respeitam a data final da simulação', () => {
+  const {sandbox, Store, api, AlicerceIA} = createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js', import.meta.url), 'utf8'), sandbox);
+  Store.commitments.push({id:'luz', descricao:'Energia', valor:145.90, data:'2026-11-04', status:'pendente'},
+    {id:'gas', descricao:'Gás', valor:90, data:'2026-11-11', status:'pendente'},
+    {id:'rent', descricao:'Aluguel', valor:160, data:'2026-11-15', status:'pendente'});
+  Store.movements.push({id:'part', tipo:'despesa', commitmentId:'luz', valor:45.90, data:'2026-11-03', status:'pago'});
+  const before = JSON.stringify(Store);
+  const node = {};
+  sandbox.document = {getElementById: () => node};
+  api.planningSim('300');
+  assert.match(node.innerHTML, /Energia · R\$ 100,00/);
+  assert.match(node.innerHTML, /Restante: R\$ 110,00/);
+  assert.doesNotMatch(node.innerHTML, /Aluguel/);
+  assert.equal(api.planningSnapshot().remaining, 350);
+  const ask = q => api.handleMessage(AlicerceIA, q);
+  assert.match(ask('Com R$ 300, qual conta pagar primeiro?'), /Restariam R\$ 110,00/);
+  const dated = ask('Tenho R$ 300 até o dia 15. Vai dar?');
+  assert.match(dated, /Aluguel .*2026-11-15.*faltam R\$ 50,00/);
+  assert.match(ask('Tenho R$ 300 até 31\/11. Vai dar?'), /data válida/);
+  assert.equal(JSON.stringify(Store), before);
+});
