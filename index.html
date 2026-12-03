@@ -11661,6 +11661,38 @@ function saveCashBalance(){
   go(back);showToast(c.saved);
 }
 
+/* ALICERCE_OBRIGACOES_COMPARTILHADAS_V1 — projeção somente leitura; IDs originais preservados. */
+function alicerceObrigacoesEmAberto(store){
+  const owned=x=>x&&(!x.userId||String(x.userId)===String(store.userId));
+  const valid=x=>owned(x)&&Number.isFinite(Number(x.valor))&&Number(x.valor)>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.data||''));
+  const open=x=>!['pago','recebido','concluido','cancelado'].includes(x.status)&&x.paymentStatus!=='pago';
+  const moves=(store.movements||[]).filter(owned);
+  const rows=[],seen=new Set();
+  const add=(x,source)=>{
+    const key=x.id?source+':'+x.id:null;
+    if(key&&seen.has(key))return;
+    if(key)seen.add(key);
+    rows.push(Object.assign({},x,{obligationSource:source,status:x.status==='pendente'||source!=='movement'?'pendente':x.status,descricao:x.descricao||x.pessoa||'Compromisso',valor:Number(x.valor)}));
+  };
+  moves.forEach(m=>{
+    if(valid(m)&&open(m)&&m.tipo==='despesa'&&!m.installmentId&&!m.commitmentId)add(m,'movement');
+  });
+  (store.installments||[]).forEach(i=>{
+    if(!valid(i)||!open(i)||!['cartao','pagar','financiamento','consorcio'].includes(i.tipo))return;
+    if(moves.some(m=>m.installmentId&&String(m.installmentId)===String(i.id)&&m.status==='pago'))return;
+    add(i,'installment');
+  });
+  (store.commitments||[]).forEach(c=>{
+    if(!valid(c)||!open(c)||c.personId||c.tipo==='lembrete')return;
+    if(moves.some(m=>m.commitmentId&&String(m.commitmentId)===String(c.id)&&m.status==='pago'))return;
+    add(c,'commitment');
+  });
+  return rows.sort((a,b)=>String(a.data).localeCompare(String(b.data)));
+}
+function alicerceAbrirGastoCompromisso(date,id,source){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date)))return;
+  go('gastos',{month:Number(date.slice(5,7)),year:Number(date.slice(0,4)),movementId:id,obligationSource:source});
+}
 function renderHome(){
   const bal=Store.getBalances();
   let smartCards=[];try{smartCards=Store.getSmartCards()||[]}catch(e){}
@@ -11670,25 +11702,8 @@ function renderHome(){
   const hour=Clock.currentHour();
   const greeting=hour<12?t('greeting'):hour<18?t('goodAfternoon'):t('goodEvening');
   const _hojeCompromissos=Clock.today();
-  // Agrupa parcelas recorrentes apenas na apresentação: mantém todos os registros originais.
-  const pendingInstallments=dedupLista(Store.installments.filter(i=>i&&/^\d{4}-\d{2}-\d{2}$/.test(String(i.data||''))&&i.data>=_hojeCompromissos&&i.status!=='pago'&&i.status!=='recebido').sort((a,b)=>String(a.data).localeCompare(String(b.data))));
-  const groupedInstallments=[];
-  const installmentKeys=new Map();
-  pendingInstallments.forEach(function(i){
-    const description=String(i.descricao||i.pessoa||'Compromisso').trim();
-    const amount=Number(i.valor)||0;
-    const key=description.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ')+'|'+amount.toFixed(2);
-    if(installmentKeys.has(key)){
-      installmentKeys.get(key).count++;
-    }else{
-      const group={item:i,count:1};
-      installmentKeys.set(key,group);
-      groupedInstallments.push(group);
-    }
-  });
-  const upcoming=groupedInstallments.slice(0,3);
-  const pendingCommitments=dedupLista(Store.commitments.filter(c=>c&&!c.personId&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.data||''))&&c.data>=_hojeCompromissos&&c.status!=='concluido').sort((a,b)=>String(a.data).localeCompare(String(b.data))));
-  const commitments=pendingCommitments.slice(0,2);
+  const upcoming=alicerceObrigacoesEmAberto(Store).filter(i=>i.data>=_hojeCompromissos).slice(0,5);
+  const commitments=(Store.commitments||[]).filter(c=>c&&!c.personId&&(!c.userId||String(c.userId)===String(Store.userId))&&c.tipo!=='lembrete'&&!(Number(c.valor)>0)&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.data||''))&&c.data>=_hojeCompromissos&&!['concluido','cancelado','pago'].includes(c.status)).sort((a,b)=>String(a.data).localeCompare(String(b.data))).slice(0,2);
   let html='<div class="content al-home-premium" id="alicerce-home-premium">';
   html+='<div class="al-home-top"><div><small>ALICERCE</small><h1>'+esc(greeting)+'</h1></div></div>';
     // ============================================================
@@ -11787,10 +11802,8 @@ function renderHome(){
   if(upcoming.length===0&&commitments.length===0){
     html+='<div class="card"><p class="text-muted">'+t('nenhumCompromisso')+'</p></div>';
   }else{
-    upcoming.forEach(function(group){
-      const i=group.item;
-      const repeat=group.count>1?' · +'+(group.count-1)+' vencimento(s) futuro(s)':'';
-      html+='<div class="list-item"><div class="li-left">'+icon('calendario','ico-sm')+'<div class="li-info"><div class="li-name">'+esc(i.descricao||i.pessoa||'Compromisso')+'</div><div class="li-sub">Próximo: '+fmtDate(i.data)+esc(repeat)+'</div></div></div><div class="li-right"><div class="li-amount text-red">-'+fmtMoney(i.valor)+'</div></div></div>';
+    upcoming.forEach(function(i){
+      html+='<button type="button" class="list-item" style="width:100%;text-align:left;color:inherit;background:transparent" data-date="'+esc(i.data)+'" data-id="'+esc(String(i.id||''))+'" data-source="'+esc(i.obligationSource)+'" onclick="alicerceAbrirGastoCompromisso(this.dataset.date,this.dataset.id,this.dataset.source)"><div class="li-left">'+icon('calendario','ico-sm')+'<div class="li-info"><div class="li-name">'+esc(i.descricao)+'</div><div class="li-sub">'+fmtDate(i.data)+' · Em aberto</div></div></div><div class="li-right"><div class="li-amount text-red">-'+fmtMoney(i.valor)+'</div></div></button>';
     });
     commitments.forEach(c=>{html+='<div class="list-item"><div class="li-left">'+icon('calendario','ico-sm')+'<div class="li-info"><div class="li-name">'+esc(c.descricao)+'</div><div class="li-sub">'+fmtDate(c.data)+'</div></div></div></div>'});
   }
@@ -11876,11 +11889,11 @@ function renderGastos(){
   const safe=v=>esc(String(v===undefined||v===null?'':v));
 
   const movements=(Store.movements||[]).filter(m=>
-    m&&m.tipo==='despesa'&&m.data&&String(m.data).slice(0,7)===monthStr
-  );
+    m&&(!m.userId||String(m.userId)===String(Store.userId))&&m.tipo==='despesa'&&m.data&&String(m.data).slice(0,7)===monthStr
+  ).map(m=>Object.assign({},m,{obligationSource:'movement'}));
 
   const cardRows=(Store.installments||[]).filter(i=>
-    i&&i.tipo==='cartao'&&i.compraId&&i.data&&
+    i&&(!i.userId||String(i.userId)===String(Store.userId))&&i.tipo==='cartao'&&i.compraId&&i.data&&
     String(i.data).slice(0,7)===monthStr&&Number(i.valor)>0
   ).map(i=>({
     id:i.id,compraId:i.compraId,cardId:i.cardId,loanId:i.loanId||'',
@@ -11890,14 +11903,14 @@ function renderGastos(){
     local:i.local||'',estabelecimento:i.local||'',data:i.data,
     dataCompra:i.dataCompra||'',valor:Number(i.valor)||0,
     parcelaAtual:i.parcelaAtual||1,parcelas:i.parcelas||1,
-    responsavel:i.responsavel||'',hora:i.hora||i.time||'',tipo:'cartao',status:i.status,dataPagamento:i.dataPagamento||'',userId:i.userId,cashMovementId:i.cashMovementId
+    responsavel:i.responsavel||'',hora:i.hora||i.time||'',tipo:'cartao',status:i.status,dataPagamento:i.dataPagamento||'',userId:i.userId,cashMovementId:i.cashMovementId,obligationSource:'installment'
   }));
 
-  const spendingItems=movements.concat(cardRows);
-  // Gastos realizados e compromissos futuros são mostrados separadamente.
-  // Um compromisso ainda não pago nunca deve ser somado ao total realizado.
-  const futurePending=(Store.installments||[]).filter(i=>i&&String(i.data||'').slice(0,7)===monthStr&&
-    i.status!=='pago'&&i.status!=='recebido'&&['cartao','pagar','financiamento','consorcio'].includes(i.tipo)&&Number(i.valor)>0&&!(i.loanId&&i.recebido===true));
+  const futurePending=alicerceObrigacoesEmAberto(Store).filter(i=>String(i.data).slice(0,7)===monthStr);
+  const key=x=>x.obligationSource+':'+String(x.id||'');
+  const base=movements.concat(cardRows);
+  const existing=new Set(base.filter(x=>x.id).map(key));
+  const spendingItems=base.concat(futurePending.filter(x=>!x.id||!existing.has(key(x))));
   const futureTotal=futurePending.reduce((total,i)=>total+(Number(i.valor)||0),0);
   const categories={};
   let totalMonth=0;
@@ -11905,6 +11918,7 @@ function renderGastos(){
   spendingItems.forEach(m=>{
     if(!m||!m.data||String(m.data).slice(0,7)!==monthStr)return;
     const value=Number(m.valor)||0;
+    if(alicerceGastoStatus(m)!=='pago')return;
     totalMonth+=value;
     const cat=m.categoria||'outros';
     const sub=m.subcategoria||'outros';
@@ -11929,13 +11943,8 @@ function renderGastos(){
   let html='<div id="alicerce-gastos-screen" class="content al-gastos-premium">';
   html+='<header class="ag-head"><div><small>ALICERCE</small><h1>Meus gastos</h1></div><button type="button" class="ag-orb" aria-label="Conversar com Alicia" onclick="go(\'assistente\')">'+aliciaOrb()+'</button></header>';
   html+='<div class="ag-period"><button type="button" onclick="changeMonth(-1)" aria-label="Mês anterior">‹</button><strong>'+safe(mn[month-1])+' de '+year+'</strong><button type="button" onclick="changeMonth(1)" aria-label="Próximo mês">›</button></div>';
-  html+='<section class="ag-hero"><small>Total registrado no mês</small><strong>'+money(totalMonth)+'</strong><div class="ag-hero-foot"><span>'+allItems.length+' lançamento(s)</span><button type="button" onclick="generateGastosPDF()" aria-label="Exportar extrato em PDF">'+icon('file','ico-sm')+' PDF</button></div></section>';
-  html+='<details class="ag-pending"><summary><span><small>Compromissos previstos neste mês</small><strong>'+money(futureTotal)+'</strong></span><span class="ag-pending-count">'+futurePending.length+' pendência(s) <span aria-hidden="true">⌄</span></span></summary><div class="ag-pending-body"><p class="ag-note">As parcelas pendentes podem também aparecer no total registrado. Não some os dois valores.</p>';
-  futurePending.slice().sort((a,b)=>String(a.data).localeCompare(String(b.data))).slice(0,8).forEach(i=>{
-    html+='<div class="ag-pending-row"><span>'+safe(i.descricao||i.pessoa||'Compromisso')+'<small>'+safe(String(i.data||'').split('-').reverse().join('/'))+'</small></span><strong>'+money(i.valor)+'</strong></div>';
-  });
-  if(futurePending.length>8)html+='<p class="ag-note">Outras '+(futurePending.length-8)+' pendência(s) no calendário.</p>';
-  html+='<button type="button" class="ag-link" onclick="go(\'calendario\')">Abrir calendário '+icon('arrowRight','ico-xs')+'</button></div></details>';
+  html+='<section class="ag-hero"><small>Total pago no mês</small><strong>'+money(totalMonth)+'</strong><div class="ag-hero-foot"><span>'+allItems.length+' lançamento(s)</span><button type="button" onclick="generateGastosPDF()" aria-label="Exportar extrato em PDF">'+icon('file','ico-sm')+' PDF</button></div></section>';
+  html+='<section class="ag-pending" style="padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span><small style="display:block">Em aberto neste mês</small><strong>'+money(futureTotal)+'</strong></span><span class="ag-pending-count">'+futurePending.length+' pendência(s)</span></div><p class="ag-note" style="margin-top:8px">As pendências estão na lista abaixo e não entram no total pago.</p></section>';
   html+='<section class="ag-card" id="ag-categories"><div class="ag-section-head"><h2>Por categoria</h2><span>'+categoryKeys.length+' categorias</span></div>';
   const catEntries=categoryKeys.filter(cat=>categories[cat].total>0);
   const catTotal=catEntries.reduce((sum,cat)=>sum+categories[cat].total,0);
@@ -11955,7 +11964,7 @@ function renderGastos(){
     html+='<button type="button" data-cat="'+safe(cat)+'" aria-pressed="'+(selected===cat)+'" onclick="filtrarGastosCategoria(this.getAttribute(\'data-cat\'))" class="gastos-categoria-chip">'+gastosIconeCategoria(cat)+'<span>'+safe(Interpreter.catDisplay(cat))+'</span></button>';
   });
   html+='</div></section>';
-  html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Lista de compras</h2><span>'+filtered.length+' itens</span></div>';
+  html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Compras e compromissos</h2><span>'+filtered.length+' itens</span></div>';
   if(selected){
     html+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:9px">';
     html+='<span style="font-size:12px;opacity:.75">Categoria: '+safe(Interpreter.catDisplay(selected))+'</span>';
@@ -11986,7 +11995,7 @@ function renderGastos(){
     const dataLabel=parts.length===3?parts[2]+'/'+parts[1]+'/'+parts[0]:String(m.data||'');
     const id='gasto-detalhe-'+index;
 
-    const isSelected=filter.movementId&&String(filter.movementId)===String(m.id);
+    const isSelected=filter.movementId&&String(filter.movementId)===String(m.id)&&(!filter.obligationSource||filter.obligationSource===m.obligationSource);
     html+='<details class="ag-item"'+(isSelected?' open':'')+'>';
     html+='<summary class="gastos-item-summary">';
     html+='<span class="ag-item-icon">'+gastosIconeCategoria(m.categoria||'outros')+'</span>';
@@ -12001,11 +12010,12 @@ function renderGastos(){
     if(local)html+='<div><span style="opacity:.65">Estabelecimento:</span> '+safe(local)+'</div>';
     if(meio)html+='<div><span style="opacity:.65">Pagamento:</span> '+safe(meio)+'</div>';
     if(m.dataPagamento&&alicerceGastoStatus(m)==='pago')html+='<div><span style="opacity:.65">Pagamento confirmado em:</span> '+safe(String(m.dataPagamento).slice(0,10).split('-').reverse().join('/'))+'</div>';
-    if(alicerceGastoStatusEditavel(m)){
+    if((m.obligationSource==='movement'||(isCard&&m.compraId))&&alicerceGastoStatusEditavel(m)){
       const next=alicerceGastoStatus(m)==='pago'?'pendente':'pago';
       html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" data-source="'+(isCard?'card':'movement')+'" data-next="'+next+'" onclick="alicerceAlterarStatusGasto(this.dataset.id,this.dataset.source,this.dataset.next)">'+(next==='pago'?'Marcar como pago':'Marcar em aberto')+'</button>';
       if(alicerceGastoStatus(m)==='indefinido')html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" data-source="'+(isCard?'card':'movement')+'" onclick="alicerceAlterarStatusGasto(this.dataset.id,this.dataset.source,\'pendente\')">Marcar em aberto</button>';
     }
+    if(m.obligationSource==='commitment'||(m.obligationSource==='installment'&&!isCard))html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-date="'+safe(m.data)+'" onclick="go(\'calendario\',{month:Number(this.dataset.date.slice(5,7)),year:Number(this.dataset.date.slice(0,4)),selectedDate:this.dataset.date})">Ver no calendário</button>';
     if(Number(m.parcelas)>1)html+='<div><span style="opacity:.65">Parcela:</span> '+safe(m.parcelaAtual||1)+' de '+safe(m.parcelas)+'</div>';
     if(m.dataCompra)html+='<div><span style="opacity:.65">Data da compra:</span> '+safe(String(m.dataCompra).slice(0,10).split('-').reverse().join('/'))+'</div>';
     if(m.hora||m.time)html+='<div><span style="opacity:.65">Horário:</span> '+safe(m.hora||m.time)+'</div>';
@@ -12056,11 +12066,11 @@ renderGastos=function(){
         }catch(e){console.warn('[Alicerce Gastos] Parcela ignorada:',e)}
       });
       rows.sort((a,b)=>String(b.data||'').localeCompare(String(a.data||'')));
-      const total=rows.reduce((sum,m)=>sum+(Number(m.valor)||0),0);
+      const total=rows.reduce((sum,m)=>sum+(alicerceGastoStatus(m)==='pago'?(Number(m.valor)||0):0),0);
       let html='<main class="content" id="alicerce-gastos-screen" style="padding:18px 16px 110px;max-width:460px;margin:auto">';
       html+='<h2 style="margin-bottom:10px">Meus gastos</h2>';
       html+='<div style="display:flex;gap:10px;align-items:center;margin-bottom:18px"><button class="btn btn-secondary btn-sm" onclick="changeMonth(-1)" aria-label="Mês anterior">‹</button><strong>'+String(month).padStart(2,'0')+'/'+year+'</strong><button class="btn btn-secondary btn-sm" onclick="changeMonth(1)" aria-label="Próximo mês">›</button></div>';
-      html+='<div class="card" style="padding:16px;margin-bottom:16px"><div style="font-size:12px;opacity:.7">Total registrado no mês</div><strong style="font-size:26px">'+money(total)+'</strong><div style="font-size:12px;opacity:.7">'+rows.length+' lançamento(s)</div></div>';
+      html+='<div class="card" style="padding:16px;margin-bottom:16px"><div style="font-size:12px;opacity:.7">Total pago no mês</div><strong style="font-size:26px">'+money(total)+'</strong><div style="font-size:12px;opacity:.7">'+rows.length+' lançamento(s)</div></div>';
       html+='<div role="status" style="font-size:12px;line-height:1.5;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px">Exibição simplificada temporária. Seus lançamentos não foram alterados. Algumas informações podem não aparecer aqui.</div>';
       if(!rows.length)html+='<p>Nenhum gasto registrado neste mês.</p>';
       rows.forEach(m=>{
