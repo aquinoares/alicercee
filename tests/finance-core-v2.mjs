@@ -55,3 +55,46 @@ for(let i=1;i<=300;i++){
  assert.equal(F.monthlyProjection(data,2026,12,day).total,F.month(data,'2026-12',day).pendingCents/100);
 }
 console.log('Cash and calendar: fixtures + 300 generated integration scenarios passed.');
+
+const reconcile={userId:'u',movements:[m('bill',300,'pendente',{descricao:'Aluguel',data:day}),m('existing',100,'pago',{descricao:'Aluguel',data:day})]};
+assert.equal(F.paymentCandidates(reconcile,'movement','bill',day)[0].id,'existing');
+const attach=F.planPayment(reconcile,{source:'movement',id:'bill',existingId:'existing'},day);
+assert.equal(attach.ok,true);assert.equal(attach.remainingCents,20000);
+Object.assign(reconcile.movements[1],attach.patch);
+assert.equal(F.cash(reconcile,day).outCents,10000);
+assert.equal(F.month(reconcile,'2026-12',day).pendingCents,20000);
+assert.equal(F.planPayment(reconcile,{source:'movement',id:'bill',existingId:'existing'},day).ok,false);
+assert.equal(F.planPayment(reconcile,{source:'movement',id:'bill',amount:201,date:day,token:'over'},day).error,'overpayment');
+assert.equal(F.planPayment(reconcile,{source:'movement',id:'bill',amount:20,date:'2026-12-04',token:'future'},day).ok,false);
+const settle=F.planPayment(reconcile,{source:'movement',id:'bill',amount:200,date:day,token:'settle'},day);
+assert.equal(settle.ok,true);
+reconcile.movements.push({...settle.movement,id:'settled'});
+assert.equal(F.month(reconcile,'2026-12',day).pendingCents,0);
+assert.equal(F.cash(reconcile,day).outCents,30000);
+assert.equal(F.month(reconcile,'2026-12',day).paidCents,30000);
+assert.equal(F.planPayment(reconcile,{source:'movement',id:'bill',amount:200,date:day,token:'settle'},day).ok,false);
+const unlink=F.planUnlink(reconcile,'settled');assert.equal(unlink.ok,true);
+delete reconcile.movements[2][unlink.field];delete reconcile.movements[2].reconciliationV2;
+assert.equal(F.month(reconcile,'2026-12',day).pendingCents,20000);assert.equal(F.cash(reconcile,day).outCents,30000);
+assert.equal(F.planUnlink(reconcile,'settled').ok,false);
+const ownCard={userId:'u',movements:[],installments:[{id:'p',tipo:'cartao',compraId:'p1',valor:100,status:'pendente',data:day},{id:'loan',tipo:'cartao',valor:100,status:'pendente',data:day,loanId:'loan'}],commitments:[{id:'bill',tipo:'compromisso',valor:100,status:'pendente',data:day,userId:'v'}]};
+assert.equal(F.planPayment(ownCard,{source:'installment',id:'loan',amount:50,date:day,token:'loan'},day).ok,false);
+assert.equal(F.planPayment(ownCard,{source:'commitment',id:'bill',amount:50,date:day,token:'foreign'},day).ok,false);
+const cardPayment=F.planPayment(ownCard,{source:'installment',id:'p',amount:40,date:day,token:'first'},day);
+assert.equal(cardPayment.ok,true);ownCard.movements.push({...cardPayment.movement,id:'paid'});
+assert.equal(F.planPayment(ownCard,{source:'installment',id:'p',amount:40,date:day,token:'first'},day).error,'duplicate-payment');
+for(let i=1;i<=300;i++){
+ const amount=1000+i,part=1+(i*13)%amount;
+ const st={userId:'u',movements:[m('b',amount/100,'pendente',{data:day})]};
+ const p=F.planPayment(st,{source:'movement',id:'b',amount:part/100,date:day,token:'first'},day);
+ assert.equal(p.ok,true);st.movements.push({...p.movement,id:'a'});
+ const summary=F.month(st,'2026-12',day);
+ assert.equal(summary.paidCents+summary.pendingCents,amount);
+ assert.equal(F.cash(st,day).outCents,part);
+ assert.equal(summary.pendingCents,amount-part);
+ const final=F.planPayment(st,{source:'movement',id:'b',amount:(amount-part)/100,date:day,token:'last'},day);
+ assert.equal(final.ok,true);st.movements.push({...final.movement,id:'z'});
+ assert.equal(F.month(st,'2026-12',day).pendingCents,0);
+ assert.equal(F.cash(st,day).outCents,amount);
+}
+console.log('Reconciliation: fixtures + 300 generated partial/full payment scenarios passed.');
