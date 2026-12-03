@@ -39,14 +39,16 @@
       seen.add(k);return true;
     }
     list(store,'movements').forEach(m=>{if(unique('movement',m))moves.push(m);});
-    const paidLinks={installment:new Map(),commitment:new Map()};
+    const paidLinks={movement:new Map(),installment:new Map(),commitment:new Map()};
     moves.forEach(m=>{
       if(status(m)!=='pago'||!(m.tipo==='despesa'||m.tipo==='transferencia'&&m.direction==='saida'))return;
       const settled=date(m.dataPagamento||m.data);
       if(!settled||(today&&settled>today))return;
       const amount=cents(m.valor);
       if(!amount)return;
-      for(const [source,field] of [['installment','installmentId'],['commitment','commitmentId']]){
+      const refs=[['movement','obligationMovementId'],['installment','installmentId'],['commitment','commitmentId']].filter(([,field])=>m[field]);
+      if(refs.length>1){issues.push({code:'ambiguous-payment-link',source:'movement',id:m.id});return;}
+      for(const [source,field] of refs){
         if(!m[field])continue;
         const k=String(m[field]),p=paidLinks[source].get(k)||{cents:0,expense:false};
         p.cents+=amount;p.expense=p.expense||m.tipo==='despesa';paidLinks[source].set(k,p);
@@ -61,7 +63,7 @@
       if(!originalDate||!due)issues.push({code:'invalid-date',source,id:r.id});
       const paidDate=date(r.dataPagamento)||originalDate;
       let remaining=amount;
-      const link=source==='movement'?null:paidLinks[source].get(String(r.id));
+      const link=paidLinks[source].get(String(r.id));
       if(link&&link.cents>=amount){
         if(state!=='pago')issues.push({code:'linked-payment-status',source,id:r.id});
         if(link.cents>amount)issues.push({code:'linked-overpayment',source,id:r.id});
@@ -88,7 +90,7 @@
     }
     moves.forEach(m=>{
       if(m.tipo!=='despesa')return;
-      if(status(m)!=='pago'&&(m.installmentId||m.commitmentId))return;
+      if(status(m)!=='pago'&&(m.installmentId||m.commitmentId||m.obligationMovementId))return;
       add(m,'movement');
     });
     list(store,'installments').forEach(i=>{
@@ -167,5 +169,62 @@
     const key=String(year)+'-'+String(monthNumber).padStart(2,'0'),p=month(store,key,asOf);
     return {year,month:monthNumber,key,total:p.pendingCents/100,cartao:sum(p.pending.filter(r=>r.tipo==='cartao'))/100,aPagar:sum(p.pending.filter(r=>r.tipo==='pagar'))/100,pago:p.paidCents/100,aConfirmar:p.unknownCents/100,vencido:p.overdueCents/100};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,cents,date,status,snapshot,summarize,month,projection,cash,calendar,monthlyProjection});
+  const linkFields=Object.freeze({movement:'obligationMovementId',installment:'installmentId',commitment:'commitmentId'});
+  const collections=Object.freeze({movement:'movements',installment:'installments',commitment:'commitments'});
+  const refs=r=>Object.values(linkFields).filter(k=>r&&r[k]);
+  function paymentTarget(store,source,id,asOf){
+    if(!store||!store.userId||!Object.hasOwn(collections,source)||!id)return null;
+    const matches=list(store,collections[source]).filter(r=>owner(store,r)&&String(r.id)===String(id));
+    if(matches.length!==1)return null;
+    const raw=matches[0];
+    if(raw.loanId||raw.fromCard||raw.cashMovementId||refs(raw).length||raw.tipo==='lembrete'||raw.personId)return null;
+    if(source==='movement'&&raw.tipo!=='despesa'||source==='installment'&&raw.tipo!=='cartao'||source==='commitment'&&!(cents(raw.valor)>0))return null;
+    const row=snapshot(store,asOf).rows.find(r=>r.obligationSource===source&&String(r.id)===String(id)&&r.status==='pendente');
+    if(!row||!row.dueDate||!row.amountCents)return null;
+    return {row,raw,field:linkFields[source]};
+  }
+  function norm(v){return String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();}
+  function paymentCandidates(store,source,id,asOf){
+    const target=paymentTarget(store,source,id,asOf);
+    if(!target)return [];
+    const description=norm(target.row.descricao);
+    const dayMs=86400000;
+    const seen=new Set(),duplicates=new Set();
+    list(store,'movements').filter(r=>owner(store,r)&&r.id).forEach(r=>{const k=String(r.id);if(seen.has(k))duplicates.add(k);seen.add(k);});
+    return cash(store,asOf).rows.filter(r=>{
+      if(!r.id||duplicates.has(String(r.id))||r.tipo!=='despesa'||r.loanId||refs(r).length||r.cashDirection!=='out'||r.amountCents>target.row.amountCents||source==='movement'&&String(r.id)===String(id))return false;
+      return true;
+    }).map(r=>{
+      const name=norm(r.descricao||r.estabelecimento),sameName=!!name&&!!description&&(name===description||Math.min(name.length,description.length)>=5&&(name.includes(description)||description.includes(name)));
+      const diff=Math.abs(Date.parse(r.cashDate)-Date.parse(target.row.dueDate))/dayMs;
+      const exact=r.amountCents===target.row.amountCents;
+      return {id:String(r.id),description:r.descricao||r.estabelecimento||'Despesa',date:r.cashDate,amountCents:r.amountCents,score:(exact?40:0)+(sameName?45:0)+(diff<=7?15:diff<=31?5:0)};
+    }).filter(r=>r.score>=45).sort((a,b)=>b.score-a.score||b.date.localeCompare(a.date)).slice(0,8);
+  }
+  // Pure plan: never writes data or matches a payment automatically.
+  function planPayment(store,request,asOf){
+    const req=request||{},today=date(asOf),target=paymentTarget(store,req.source,req.id,today);
+    if(!target||!today)return {ok:false,error:'obligation-unavailable'};
+    const {row,raw,field}=target;
+    if(req.existingId){
+      const matches=list(store,'movements').filter(r=>owner(store,r)&&String(r.id)===String(req.existingId));
+      if(matches.length!==1)return {ok:false,error:'payment-unavailable'};
+      const m=matches[0],amount=cents(m.valor),when=date(m.dataPagamento||m.data);
+      if(m.tipo!=='despesa'||status(m)!=='pago'||refs(m).length||m.loanId||!amount||!when||when>today||req.source==='movement'&&String(m.id)===String(req.id))return {ok:false,error:'payment-unavailable'};
+      if(amount>row.amountCents)return {ok:false,error:'overpayment'};
+      return {ok:true,kind:'link',movementId:String(m.id),patch:{[field]:raw.id,reconciliationV2:true},amountCents:amount,remainingCents:row.amountCents-amount};
+    }
+    const amount=cents(req.amount),when=date(req.date);
+    if(!amount||!when||when>today)return {ok:false,error:'invalid-payment'};
+    if(amount>row.amountCents)return {ok:false,error:'overpayment'};
+    if(typeof req.token!=='string'||!req.token.trim())return {ok:false,error:'missing-token'};
+    if(list(store,'movements').some(r=>owner(store,r)&&r.reconciliationToken===req.token))return {ok:false,error:'duplicate-payment'};
+    return {ok:true,kind:'create',amountCents:amount,remainingCents:row.amountCents-amount,movement:{tipo:'despesa',descricao:'Pagamento: '+row.descricao,categoria:row.categoria,subcategoria:row.subcategoria,valor:amount/100,data:when,dataPagamento:when,status:'pago',userId:store.userId,[field]:raw.id,reconciliationV2:true,reconciliationToken:req.token}};
+  }
+  function planUnlink(store,id){
+    const matches=list(store,'movements').filter(r=>owner(store,r)&&String(r.id)===String(id));
+    if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
+    return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
+  }
+  root.AlicerceFinanceV2=Object.freeze({version:2,cents,date,status,snapshot,summarize,month,projection,cash,calendar,monthlyProjection,paymentTarget,paymentCandidates,planPayment,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);
