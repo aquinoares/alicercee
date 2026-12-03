@@ -31,3 +31,8 @@ const headerPix='Comprovante de Pix\nR$ 19,90\nO Realizado em 07/05/2026 às 12:
 const parsedHeader=D.parse(headerPix);
 assert.deepEqual([parsedHeader.amountCents,parsedHeader.date,parsedHeader.state,parsedHeader.direction],[1990,'2026-05-07','completed','unknown']);
 assert.equal(D.parse(headerPix+'\nValor do Pix: R$ 15,00').conflict,true);
+const roles=headerPix+'\nDe\nAna Souza\nPara\nBeto Dias\nIdentificador: Barbearia';
+assert.deepEqual([D.parse(roles,'Ana').direction,D.parse(roles,'Ana Souza').subcategory,D.parse(roles,'Beto').direction],['out','barbearia','in']);
+assert.equal(D.parse(roles.replace('Beto Dias','Ana Dias'),'Ana').direction,'unknown');
+assert.equal(D.parse(roles,'José').direction,'unknown');
+assert.equal(D.parse(roles.replace('Comprovante de Pix','Pix recebido\nComprovante de Pix'),'Ana').direction,'unknown');

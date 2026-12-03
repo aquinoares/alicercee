@@ -8174,7 +8174,7 @@ AlicerceIA._mostrarLeituraCupomMercado=function(text){
 AlicerceIA._mostrarDocumentoV2=function(text,qrRaw){
   const parser=window.AlicerceDocumentsV2;
   if(!parser)return false;
-  const doc=parser.parse(text);
+  const doc=parser.parse(text,Store.userId ? Store.settings?.displayName : '');
   const qr=this._validarQRNfce(qrRaw||'');
   if(!doc&&!qr)return false;
   this._receiptDraft=null;this._pixProofDraft=null;this._documentDraftV2=null;
@@ -8186,12 +8186,17 @@ AlicerceIA._mostrarDocumentoV2=function(text,qrRaw){
     const type={bill:'Conta de consumo',receipt:'Nota de compra',pix:'Comprovante Pix'}[doc.kind];
     msg=type+' identificado(a).\nValor: '+(doc.amountCents!==null?fmtMoney(doc.amountCents/100):'a conferir');
     msg+='\n'+(doc.kind==='bill'?'Vencimento: ':'Data: ')+(doc.date?fmtDate(doc.date):'a conferir');
+    if(doc.kind==='pix'){
+      if(doc.direction==='out')msg+='\nDireção sugerida: Pix enviado.';
+      if(doc.direction==='in')msg+='\nDireção sugerida: Pix recebido.';
+      if(doc.purpose)msg+='\nFinalidade indicada: '+doc.purpose+'.';
+    }
     if(doc.merchant)msg+='\nEstabelecimento: '+doc.merchant;
     if(doc.conflict||doc.dateConflict)msg+='\nHá campos conflitantes. Confira diretamente no documento.';
-    if(doc.kind==='pix'&&(doc.direction!=='out'||doc.state==='unconfirmed')){
-      msg+='\nNão confirmei uma saída realizada. Se necessário, confira pelo extrato e registre manualmente.';
+    if(doc.kind==='pix'&&(doc.direction!=='out'||doc.state!=='completed')){
+      msg+=doc.direction==='in'?'\nConfira o recebimento no extrato.':doc.state!=='completed'?'\nConfira no extrato se o Pix foi concluído.':'\nConfira quem pagou e quem recebeu.';
     }else{
-      this._documentDraftV2={ownerId:String(Store.userId||''),kind:doc.kind,amountCents:doc.amountCents,date:doc.date,merchant:doc.merchant,category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,token:Store._uid()};
+      this._documentDraftV2={ownerId:String(Store.userId||''),kind:doc.kind,purpose:doc.purpose,amountCents:doc.amountCents,date:doc.date,merchant:doc.merchant,category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,token:Store._uid()};
       msg+='\nRevise os campos e informe a situação do pagamento antes de registrar.';
     }
   }
@@ -8210,7 +8215,7 @@ AlicerceIA.renderDocumentoV2=function(){
   const cats=Object.keys(ALICERCE_CATEGORIES),c=cats.includes(d.category)?d.category:'';
   const options=cats.map(k=>'<option value="'+esc(k)+'"'+(k===c?' selected':'')+'>'+esc(Interpreter.catDisplay(k))+'</option>').join('');
   const subs=(ALICERCE_CATEGORIES[c]?.subs||[]).map(k=>'<option value="'+esc(k)+'"'+(k===d.subcategory?' selected':'')+'>'+esc(Interpreter.subDisplay(k))+'</option>').join('');
-  const title=d.kind==='bill'?'Conta de consumo':d.kind==='receipt'?'Nota de compra':'Despesa via Pix';
+  const title=d.kind==='bill'?'Conta de consumo':d.kind==='receipt'?'Nota de compra':d.purpose?'Pagamento via Pix · '+d.purpose:'Despesa via Pix';
   let h='<section class="af-card" id="ocr-v2-review" style="margin:12px 0"><h2>Conferir documento</h2><p class="ag-note">A leitura é uma sugestão. Corrija os campos e confirme antes de salvar.</p>';
   if(d.conflict)h+='<p class="ag-note" style="color:var(--negative)">Leitura conflitante: informe os dados corretos.</p>';
   h+='<label>Descrição<input id="ocr-v2-description" maxlength="120" value="'+esc(title)+'"></label><label>Estabelecimento (opcional)<input id="ocr-v2-merchant" maxlength="100" value="'+esc(d.merchant||'')+'"></label>';

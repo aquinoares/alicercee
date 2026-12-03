@@ -31,7 +31,23 @@
   }
   const providers=['neoenergia','enel','equatorial','cpfl','cemig','energisa','light','edp','copel','celesc','celpe','sabesp','compesa','sanepar','cedae'];
   const excluded=/tribut|impost|icms|pis\b|cofins|troco|desconto|subtotal|quantidade|unitario|tarifa|multa|juros|limite/;
-  function parse(raw){
+  function pixProfileDirection(lines,profileName){
+    const name=norm(profileName);
+    if(!/^[a-z]{2,}(?:[ '-][a-z]+)*$/.test(name))return 'unknown';
+    function party(label){
+      const labels=lines.map(norm);
+      const indices=labels.flatMap((line,i)=>label.test(line)?[i]:[]);
+      if(indices.length!==1)return '';
+      const i=indices[0],line=labels[i],value=line.replace(label,'').trim()||labels[i+1]||'';
+      return /^[a-z]{2,}(?:[ '-][a-z]+)+$/.test(value)?value:'';
+    }
+    const sender=party(/^(?:de|pagador|origem)(?:\s*:\s*|$)/);
+    const recipient=party(/^(?:para|recebedor|destinatario|favorecido)(?:\s*:\s*|$)/);
+    if(!sender||!recipient)return 'unknown';
+    const matches=partyName=>partyName===name||partyName.startsWith(name+' ');
+    return matches(sender)===matches(recipient)?'unknown':matches(sender)?'out':'in';
+  }
+  function parse(raw,profileName){
     const lines=String(raw||'').slice(0,30000).replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
     const n=norm(lines.join(' '));if(n.length<20)return null;
     const fiscal=/nota fiscal|nfce|nfc-e|danfe|cupom fiscal|documento auxiliar/.test(n);
@@ -53,6 +69,8 @@
       when=labeled(lines,/^(?:data(?:\s+d[ao]\s+(?:pix|pagamento|transferencia|transacao))?|(?:[o0✓✔]\s+)?realizado em|pago em)\s*[:\-]?\s*/,dates);
       const incoming=/pix recebido|voce recebeu|transferencia recebida|valor recebido/.test(n),outgoing=/pix enviado|voce enviou|transferencia enviada|valor enviado|valor transferido|pix realizado/.test(n);
       direction=incoming===outgoing?'unknown':incoming?'in':'out';
+      const byProfile=pixProfileDirection(lines,profileName);
+      if(byProfile!=='unknown')direction=(incoming||outgoing)&&direction!==byProfile?'unknown':byProfile;
       state=/agendad|pendente|em processamento|nao realizado|cancelad|falh[ao]/.test(n)?'unconfirmed':/concluid|efetivad|realizad|sucesso/.test(n)?'completed':'unknown';
       // Do not expose account numbers, CPF, personal payee names or transaction IDs in OCR chat.
     }else if(kind==='bill'){
@@ -68,7 +86,8 @@
       merchant=candidate||'';
     }
     const conflict=total.conflict||paid.conflict||!!(total.value&&paid.value&&total.value!==paid.value);
-    return {kind,amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,category:kind==='bill'?'moradia':'',subcategory:kind==='bill'?(water&&!energy?'agua':'energia'):'',direction,state};
+    const barberPix=kind==='pix'&&lines.some(l=>/^identificador\s*:\s*barbearia$/.test(norm(l)));
+    return {kind,purpose:barberPix?'Barbearia':'',amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,category:kind==='bill'?'moradia':barberPix&&direction==='out'?'beleza':'',subcategory:kind==='bill'?(water&&!energy?'agua':'energia'):barberPix&&direction==='out'?'barbearia':'',direction,state};
   }
   function validateReview(input,today){
     const x=input||{},amount=Number(x.amount),date=String(x.date||''),d=new Date(date+'T00:00:00Z');
