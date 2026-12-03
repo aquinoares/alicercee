@@ -22,7 +22,7 @@
       const line=lines[i],n=norm(line),m=n.match(rx);
       if(!m||exclude&&exclude.test(n))continue;
       // Match exact label or remainder of the same line, or a standalone value in the next line.
-      let values=extract(line.slice(m.index+m[0].length));
+      let values=extract(n.slice(m.index+m[0].length));
       const next=lines[i+1]||'';
       if(!values.length&&/^\s*(?:R\$\s*)?[\d.,\/-]+\s*$/i.test(next))values=extract(next);
       candidates.push(...values);
