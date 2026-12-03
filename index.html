@@ -11875,7 +11875,7 @@ function alicerceGastoStatusHTML(row){
   return '<span style="display:inline-flex;align-self:flex-start;width:max-content;max-width:100%;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;line-height:1.3;letter-spacing:.04em;color:'+color+';background:'+bg+';margin-bottom:4px">'+label+'</span>';
 }
 function alicerceGastoStatusEditavel(row){
-  return !!(row&&row.id&&!row.linkedPartial&&!row.loanId&&!row.fromCard&&!row.installmentId&&!row.commitmentId&&!row.cashMovementId&&row.status!=='recebido'&&(!row.userId||String(row.userId)===String(Store.userId)));
+  return !!(row&&row.id&&!row.reconciliationV2&&!row.obligationMovementId&&!row.linkedPartial&&!row.loanId&&!row.fromCard&&!row.installmentId&&!row.commitmentId&&!row.cashMovementId&&row.status!=='recebido'&&(!row.userId||String(row.userId)===String(Store.userId)));
 }
 function alicerceAlterarStatusGasto(id,source,next){
   if(!Store.userId||!id||!['movement','card'].includes(source)||!['pago','pendente'].includes(next))return;
@@ -11891,6 +11891,66 @@ function alicerceAlterarStatusGasto(id,source,next){
   Store.save();
   showToast(next==='pago'?'Pagamento confirmado.':'Pagamento em aberto.');
   render();
+}
+/* V2: pagamentos explícitos, em centavos, com conciliação manual e trilha de vínculo. */
+function alicerceConciliacaoHTML(m,safe,money){
+  const core=window.AlicerceFinanceV2;
+  if(!core||!m||!m.id||alicerceDocumentoOCRSuspeito(m.descricao||''))return '';
+  if(m.obligationSource==='movement'&&m.reconciliationV2){
+    return core.planUnlink(Store,m.id).ok?'<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" onclick="alicerceDesvincularPagamento(this)">Desvincular pagamento</button><p class="ag-note">Desvincular mantém o pagamento no caixa e reabre apenas a obrigação correspondente.</p>':'';
+  }
+  const target=core.paymentTarget(Store,m.obligationSource,m.id,Clock.today());
+  if(!target)return '';
+  const choices=core.paymentCandidates(Store,m.obligationSource,m.id,Clock.today());
+  let html='<details class="ag-reconcile mt-2" style="border:1px solid var(--line);border-radius:12px;padding:12px"><summary style="font-weight:700;cursor:pointer">Registrar ou conciliar pagamento</summary>';
+  html+='<div class="ag-note" style="margin-top:8px">Restante: '+money(target.row.amountCents/100)+' · Confirme apenas pagamentos realizados.</div>';
+  if(choices.length){
+    html+='<div style="margin-top:10px;font-weight:700">Possíveis pagamentos já registrados</div><p class="ag-note">Confira o lançamento antes de vinculá-lo. Nenhum vínculo automático.</p>';
+    choices.forEach(c=>{
+      html+='<button type="button" class="btn btn-secondary btn-sm mt-2" style="display:block;width:100%;white-space:normal;text-align:left" data-source="'+safe(m.obligationSource)+'" data-id="'+safe(m.id)+'" data-existing="'+safe(c.id)+'" onclick="alicerceConfirmarConciliacao(this)">'+safe(c.description)+' · '+money(c.amountCents/100)+' · '+safe(c.date.split('-').reverse().join('/'))+'</button>';
+    });
+  }
+  html+='<div class="ag-reconcile-form" style="margin-top:12px"><div style="font-weight:700">Novo pagamento</div><label style="display:block;margin-top:8px">Valor (R$)<input class="ag-reconcile-value" inputmode="decimal" type="number" min="0.01" step="0.01" max="'+safe((target.row.amountCents/100).toFixed(2))+'" value="'+safe((target.row.amountCents/100).toFixed(2))+'"></label>';
+  html+='<label style="display:block;margin-top:8px">Data do pagamento<input class="ag-reconcile-date" type="date" max="'+safe(Clock.today())+'" value="'+safe(Clock.today())+'"></label>';
+  html+='<button type="button" class="btn btn-primary btn-sm mt-2" data-source="'+safe(m.obligationSource)+'" data-id="'+safe(m.id)+'" data-token="'+safe(Store._uid())+'" onclick="alicerceConfirmarConciliacao(this)">Confirmar pagamento</button></div></details>';
+  return html;
+}
+function alicerceConfirmarConciliacao(btn){
+  const core=window.AlicerceFinanceV2;if(!core||!Store.userId||!btn||btn.disabled)return;
+  const req={source:btn.dataset.source,id:btn.dataset.id};
+  if(btn.dataset.existing)req.existingId=btn.dataset.existing;
+  else{
+    const form=btn.closest('.ag-reconcile-form');if(!form)return;
+    req.amount=form.querySelector('.ag-reconcile-value').value;
+    req.date=form.querySelector('.ag-reconcile-date').value;
+    req.token=btn.dataset.token;
+  }
+  const plan=core.planPayment(Store,req,Clock.today());
+  if(!plan.ok){showToast(plan.error==='overpayment'?'O valor supera a pendência restante.':plan.error==='duplicate-payment'?'Este pagamento já foi registrado.':'Não foi possível validar o pagamento. Confira o valor, a data e a situação do registro.');return;}
+  const message=(plan.kind==='link'?'Vincular o pagamento já existente de ':'Registrar uma nova saída de ')+fmtMoney(plan.amountCents/100)+'? Restante: '+fmtMoney(plan.remainingCents/100)+'.';
+  if(!window.confirm(message))return;
+  btn.disabled=true;
+  const checked=core.planPayment(Store,req,Clock.today());
+  if(!checked.ok){btn.disabled=false;showToast('A obrigação mudou. Confira novamente.');return;}
+  try{
+    if(checked.kind==='link'){
+      const record=Store.movements.find(r=>r&&String(r.id)===checked.movementId&&(!r.userId||String(r.userId)===String(Store.userId)));
+      if(!record){btn.disabled=false;return;}
+      Object.assign(record,checked.patch);Store.save();
+    }else{
+      if(!Store.addMovement(checked.movement)){btn.disabled=false;return;}
+    }
+    showToast(checked.remainingCents?'Pagamento parcial registrado.':'Obrigação quitada no motor financeiro.');
+    render();
+  }catch(e){btn.disabled=false;showToast('Confira o registro antes de tentar novamente.');}
+}
+function alicerceDesvincularPagamento(btn){
+  const core=window.AlicerceFinanceV2;if(!core||!Store.userId||!btn||btn.disabled)return;
+  const p=core.planUnlink(Store,btn.dataset.id);
+  if(!p.ok||!window.confirm('Desvincular este pagamento? O valor continuará registrado como pago no caixa. A obrigação poderá voltar a ficar em aberto.'))return;
+  const record=Store.movements.find(r=>r&&String(r.id)===p.movementId&&(!r.userId||String(r.userId)===String(Store.userId)));
+  if(!record)return;
+  btn.disabled=true;delete record[p.field];delete record.reconciliationV2;Store.save();showToast('Pagamento desvinculado.');render();
 }
 function renderGastos(){
   const now=Clock.now();
@@ -12031,7 +12091,9 @@ function renderGastos(){
     if(m.dueDate&&m.dueDate!==m.data)html+='<div><span style="opacity:.65">Vencimento original:</span> '+safe(m.dueDate.split('-').reverse().join('/'))+'</div>';
     if(m.linkedPartial)html+='<p class="ag-note">Valor restante após pagamento vinculado. Confira o registro de origem.</p>';
     if(m.dataPagamento&&alicerceGastoStatus(m)==='pago')html+='<div><span style="opacity:.65">Pagamento confirmado em:</span> '+safe(String(m.dataPagamento).slice(0,10).split('-').reverse().join('/'))+'</div>';
-    if((m.obligationSource==='movement'||(isCard&&m.compraId))&&alicerceGastoStatusEditavel(m)){
+    html+=alicerceConciliacaoHTML(m,safe,money);
+    const managed=window.AlicerceFinanceV2&&window.AlicerceFinanceV2.paymentTarget(Store,m.obligationSource,m.id,Clock.today());
+    if(!managed&&(m.obligationSource==='movement'||(isCard&&m.compraId))&&alicerceGastoStatusEditavel(m)){
       const next=alicerceGastoStatus(m)==='pago'?'pendente':'pago';
       html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" data-source="'+(isCard?'card':'movement')+'" data-next="'+next+'" onclick="alicerceAlterarStatusGasto(this.dataset.id,this.dataset.source,this.dataset.next)">'+(next==='pago'?'Marcar como pago':'Marcar em aberto')+'</button>';
       if(alicerceGastoStatus(m)==='indefinido')html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" data-source="'+(isCard?'card':'movement')+'" onclick="alicerceAlterarStatusGasto(this.dataset.id,this.dataset.source,\'pendente\')">Marcar em aberto</button>';
