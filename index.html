@@ -2734,6 +2734,35 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 .vf-orb-action .alicia-orb{width:44px;height:44px;flex:0 0 44px}
 .vf-orb-action span{flex:1;min-width:0}.vf-orb-action strong{display:block;font-size:13px}.vf-orb-action small{display:block;color:var(--text2);font-size:11px;line-height:1.4;margin-top:3px}
 .vf-card button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Visão Financeira V3 — compact mobile-first visual ledger */
+.visao-financeira .vf-card.vf-debt-v3{padding:18px 15px;background:linear-gradient(145deg,var(--surface),var(--surface2));border-radius:24px}
+.vf-v3-kicker{font-size:11px;color:var(--text2);letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+.vf-debt-total{font-size:clamp(26px,8vw,38px);letter-spacing:-.055em;line-height:1.15;margin:7px 0 3px;font-weight:780;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.vf-debt-layout{display:grid;grid-template-columns:minmax(104px, .85fr) minmax(0,1.15fr);gap:13px;align-items:center;margin:17px 0}
+.vf-debt-ring{position:relative;aspect-ratio:1;max-width:160px;width:100%;margin:auto;border-radius:50%;display:grid;place-items:center}
+.vf-debt-ring:before{content:"";position:absolute;inset:19%;background:var(--surface);border-radius:50%}
+.vf-debt-ring>span{position:relative;text-align:center;font-size:11px;color:var(--text2);line-height:1.2}
+.vf-debt-ring strong{display:block;color:var(--text);font-size:clamp(17px,5vw,26px);font-variant-numeric:tabular-nums}
+.vf-debt-legend{display:grid;gap:10px;min-width:0}
+.vf-debt-legend>div{display:grid;grid-template-columns:8px minmax(0,1fr);gap:5px 7px;align-items:center;font-size:11px;color:var(--text2)}
+.vf-debt-legend strong{grid-column:2;color:var(--text);font-size:clamp(12px,3.7vw,16px);overflow-wrap:anywhere}
+.vf-debt-legend i{width:8px;height:8px;border-radius:50%}
+.vf-debt-v3 .vf-review{width:100%;display:flex;justify-content:space-between;gap:8px;align-items:center;border:1px solid var(--line);border-radius:13px;background:var(--surface);color:var(--text);padding:11px 10px;text-align:left;min-height:44px;font-size:12px}
+.vf-review strong{overflow-wrap:anywhere;text-align:right}.vf-review span{min-width:0}
+.vf-next{border-top:1px solid var(--line);margin-top:13px;padding-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.vf-next>span{min-width:0;overflow-wrap:anywhere}.vf-next small{display:block;color:var(--text2);margin-bottom:4px}.vf-next strong{white-space:nowrap}
+.vf-proj-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;height:138px;align-items:end;margin-top:17px}
+.vf-proj-col{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.vf-proj-col button{display:flex;flex-direction:column-reverse;justify-content:flex-start;align-items:center;width:100%;height:110px;padding:0 1px;border:0;border-radius:6px;background:transparent;border-bottom:1px solid var(--line);cursor:pointer}
+.vf-proj-col button[aria-pressed=true]{outline:1px solid var(--accent);background:var(--surface2)}
+.vf-proj-col i{display:block;width:70%;max-width:18px;border-radius:4px 4px 0 0;flex-shrink:0}
+.vf-proj-col span{font-size:9px;color:var(--text2)}
+.vf-v3-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--text2);margin-top:12px}
+.vf-v3-legend span{display:flex;gap:5px;align-items:center}.vf-v3-legend i{width:8px;height:8px;border-radius:3px}
+.vf-debt-v3 .vf-action{min-height:44px}.vf-proj-chart button:focus-visible,.vf-review:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:350px){.vf-debt-layout{gap:8px;grid-template-columns:100px minmax(0,1fr)}.vf-proj-col span{font-size:8px}.vf-proj-chart{gap:2px}}
+
 </style>
 
 <style id="visao-refinement-v4">
@@ -15300,6 +15329,14 @@ function visaoCashSeries(store, now, count){
     return {key:key,label:['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][date.getMonth()],incoming:0,outgoing:0,count:0};
   });
   const by=Object.fromEntries(months.map(m=>[m.key,m]));
+  if(window.AlicerceFinanceV2&&store.userId){
+    window.AlicerceFinanceV2.cash(store,today).rows.forEach(function(r){
+      const m=by[r.cashDate.slice(0,7)];if(!m)return;
+      if(r.cashDirection==='in')m.incoming+=r.amountCents;else m.outgoing+=r.amountCents;
+      m.count++;
+    });
+    return months.map(m=>Object.assign(m,{incoming:m.incoming/100,outgoing:m.outgoing/100}));
+  }
   rows.forEach(function(r){
     if(!r||(r.userId&&r.userId!==store.userId)||!['pago','recebido'].includes(r.status))return;
     const date=String(r.data||''); const amount=Number(r.valor);
@@ -15343,6 +15380,41 @@ function visaoOpenArea(id){
   const node=document.getElementById(id);if(!node)return;
   node.open=true;
   if(typeof node.scrollIntoView==='function')node.scrollIntoView({block:'start'});
+}
+function visaoDebtDashboard(){
+  const core=window.AlicerceFinanceV2,d=core&&core.dashboard(Store,Clock.today());
+  if(!d)return '';
+  const money=n=>fmtMoney(n/100),groups=[
+    {label:'Vencidas',value:d.overdueCents,color:'#e18091'},
+    {label:'Até o fim do mês',value:d.currentCents,color:'#81a8f6'},
+    {label:'Meses futuros',value:d.futureCents,color:'#42bfa5'},
+    {label:'Sem vencimento',value:d.undatedCents,color:'#a39bb8'}
+  ];
+  let offset=0;
+  const stops=groups.filter(g=>g.value>0).map(g=>{const start=offset;offset+=100*g.value/d.openCents;return g.color+' '+start+'% '+Math.min(100,offset)+'%';});
+  const ring=stops.length?'conic-gradient('+stops.join(',')+')':'var(--line)';
+  const pct=d.openCents?Math.round(100*d.overdueCents/d.openCents):0;
+  let h='<section class="vf-card vf-debt-v3" id="vf-debt-v3"><div class="vf-v3-kicker">Situação das dívidas</div><div class="vf-debt-total">'+money(d.openCents)+'</div><div class="vf-progress-caption">Total confirmado a pagar · todos os períodos</div>';
+  h+='<div class="vf-debt-layout"><div class="vf-debt-ring" style="background:'+ring+'" role="img" aria-label="'+esc('Vencidas: '+pct+'% do valor em aberto')+'"><span><strong>'+pct+'%</strong>em atraso</span></div><div class="vf-debt-legend">';
+  groups.filter(g=>g.value||g.label!=='Sem vencimento').forEach(g=>{h+='<div><i style="background:'+g.color+'"></i><span>'+g.label+'</span><strong>'+money(g.value)+'</strong></div>';});
+  h+='</div></div><button type="button" class="vf-review" onclick="visaoOpenArea(\'visao-dividas\');AliciaDebtFollowup.setPaymentFilter(\'confirmar\');visaoOpenArea(\'visao-dividas\')"><span>A confirmar · '+d.unknownCount+' registro(s)</span><strong>'+money(d.unknownCents)+'</strong></button>';
+  h+='<p class="vf-progress-caption" style="margin:7px 0 0">Valores sem confirmação não entram no total a pagar.</p>';
+  if(d.next)h+='<div class="vf-next"><span><small>Próximo vencimento · '+esc(fmtDate(d.next.date))+'</small>'+esc(d.next.description)+'</span><strong>'+money(d.next.amountCents)+'</strong></div>';
+  h+='<button type="button" class="vf-action" onclick="visaoOpenArea(\'visao-dividas\')">Conferir contas e pagamentos '+icon('arrowRight','ico-xs')+'</button></section>';
+  const max=Math.max(1,...d.months.map(m=>m.pendingCents+m.unknownCents));
+  const names=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  h+='<section class="vf-card" id="vf-projection-v3"><div class="vf-head"><div><h2>Próximos 12 meses</h2><p>Vencimentos registrados · toque no mês</p></div></div><div class="vf-debt-total">'+money(d.currentCents)+'</div><div class="vf-progress-caption">A vencer neste mês · atrasos separados: '+money(d.overdueCents)+'</div><div class="vf-proj-chart" role="group" aria-label="Projeção mensal de obrigações">';
+  d.months.forEach((m,i)=>{
+    const label=names[Number(m.key.slice(5))-1],desc=m.key+' · A vencer '+money(m.pendingCents)+' · A confirmar '+money(m.unknownCents);
+    h+='<div class="vf-proj-col"><button type="button" aria-pressed="'+(i===0)+'" aria-label="'+esc(desc)+'" data-detail="'+esc(desc)+'" onclick="visaoSelectProjection(this)"><i style="height:'+100*m.pendingCents/max+'%;background:#81a8f6"></i><i style="height:'+100*m.unknownCents/max+'%;background:#a39bb8"></i></button><span>'+label+'</span></div>';
+  });
+  h+='</div><div class="vf-v3-legend"><span><i style="background:#81a8f6"></i>A vencer</span><span><i style="background:#a39bb8"></i>A confirmar</span></div><div class="vf-chart-detail" id="vf-projection-detail" aria-live="polite">'+esc(d.months[0].key+' · A vencer '+money(d.months[0].pendingCents)+' · A confirmar '+money(d.months[0].unknownCents))+'</div><button type="button" class="vf-action" onclick="visaoOpenArea(\'visao-planejamento\')">Planejar pagamentos '+icon('arrowRight','ico-xs')+'</button></section>';
+  return h;
+}
+function visaoSelectProjection(button){
+  const chart=button.closest('.vf-proj-chart');
+  if(chart)chart.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+  const detail=document.getElementById('vf-projection-detail');if(detail)detail.textContent=button.dataset.detail||'';
 }
 function visaoObligationCards(){
   if(!window.AliciaDebtFollowup||typeof AliciaDebtFollowup.planningSnapshot!=='function')return '';
@@ -15392,12 +15464,13 @@ function renderVisao(){
   let html='<div class="content visao-financeira">';
   html+='<div class="visao-topo"><div><div class="visao-logo">Alicerce</div><h1 class="visao-subtitulo">'+esc(labels.title)+'</h1></div><button type="button" id="visao-alicia-open" class="visao-alicia-open" aria-label="'+esc(labels.ask)+'" title="'+esc(labels.ask)+'" onclick="go(\'assistente\')">'+aliciaOrb()+'</button></div>';
   html+='<section class="visao-hero"><div class="visao-pill">'+esc(cashBalanceCopy().known)+'</div><div class="visao-saldo'+(v.saldoInformado?'':' al-cash-unknown')+'">'+(v.saldoInformado?fmtMoney(v.disponivel):esc(cashBalanceCopy().unknown))+'</div>'+cashBalanceSummary(v)+'</section>';
-  if(Store.userId&&lang==='pt'&&window.AlicerceCashflow)html+=window.AlicerceCashflow.renderCards(Store,Clock.today());
   if(lang==='pt'&&Store.userId){
+    html+=visaoDebtDashboard();
     html+=visaoFlowCard(visaoCashSeries(Store,agora,12),6);
     html+=visaoObligationCards();
     html+=visaoCategoryCard();
   }
+  if(Store.userId&&lang==='pt'&&window.AlicerceCashflow)html+=visaoPremiumSection('visao-fluxo-detalhes','Análise do fluxo de caixa','Receitas, despesas e previsões','trend',window.AlicerceCashflow.renderCards(Store,Clock.today()),false);
   html+='<h2 class="visao-section-eyebrow">'+esc(labels.areas)+'</h2><!-- alicia-planning-premium-slot -->';
   html+=visaoPremiumSection('visao-analises',labels.analytics,labels.analyticsSub,'trend',AlicerceIA.renderDashboard(),AlicerceIA._visaoOpenedFor===String(Store.userId||''));
   let list='<div class="visao-lista">';
