@@ -307,6 +307,7 @@
     var result = [];
     var seen = {};
     var todayValue = today();
+    var core = window.AlicerceFinanceV2;
 
     function push(source, record, id, description, amount, dueDate, status) {
       if (!record || (record.userId && record.userId !== Store.userId) || !validIso(String(dueDate || ''))) return;
@@ -318,6 +319,14 @@
         (status === 'concluido' && paymentStatus !== 'pendente');
       var paidDate = isPaid ? paymentDateFor(record, source) : '';
       var due = String(dueDate);
+      var state = isPaid ? 'pago' : 'pendente';
+      var detail = core && core.debtPaymentState ? core.debtPaymentState(Store, source, id || record.id, todayValue) : null;
+      if (detail) {
+        state = detail.status;
+        isPaid = state === 'pago';
+        paidDate = detail.paidDate;
+        amount = (isPaid ? detail.originalCents : detail.remainingCents) / 100;
+      } else if (core && core.status(record) === 'encerrado') return;
       result.push({
         key: key,
         source: source,
@@ -325,11 +334,15 @@
         description: billLabel(description),
         amount: Number(amount) || 0,
         dueDate: due,
-        status: isPaid ? 'pago' : 'pendente',
+        status: state,
         paidDate: paidDate,
+        paymentMethod: detail ? detail.method : (record.paymentMethod || record.formaPagamento || ''),
+        paymentHistory: detail ? detail.payments : [],
+        paidAmount: detail ? detail.paidCents / 100 : (isPaid ? Number(amount) || 0 : 0),
+        originalAmount: detail ? detail.originalCents / 100 : Number(amount) || 0,
         paidLate: !!(isPaid && paidDate && paidDate > due),
-        overdue: !isPaid && due < todayValue,
-        dueToday: !isPaid && due === todayValue,
+        overdue: state === 'pendente' && due < todayValue,
+        dueToday: state === 'pendente' && due === todayValue,
         record: record
       });
     }
@@ -341,7 +354,7 @@
     });
 
     (Array.isArray(Store.movements) ? Store.movements : []).forEach(function (item) {
-      if (!item || item.tipo !== 'despesa' || item.installmentId || item.commitmentId) return;
+      if (!item || item.tipo !== 'despesa' || item.installmentId || item.commitmentId || item.obligationMovementId) return;
       var label = obligationDescription(item) || item.estabelecimento;
       var financial = item.naturezaFinanceira === 'divida' || item.paymentStatus === 'pendente' ||
         (item.status !== 'pago' && item.status !== 'recebido' && DEBT_KEYWORDS.test(normalize(label)));
@@ -371,11 +384,12 @@
 
   function getOverview() {
     var list = getObligations();
-    var output = {overdue: [], dueToday: [], upcoming: [], paid: [], paidLate: [], all: list};
+    var output = {overdue: [], dueToday: [], upcoming: [], paid: [], paidLate: [], unknown: [], all: list};
     list.forEach(function (item) {
       if (item.overdue) output.overdue.push(item);
       if (item.dueToday) output.dueToday.push(item);
       if (item.status === 'pago') output.paid.push(item);
+      if (item.status === 'indefinido') output.unknown.push(item);
       if (item.paidLate) output.paidLate.push(item);
       if (item.status === 'pendente' && item.dueDate > today() && item.dueDate <= shiftDate(today(), 30)) output.upcoming.push(item);
     });
@@ -383,15 +397,19 @@
     output.dueTodayTotal = output.dueToday.reduce(function (sum, item) { return sum + item.amount; }, 0);
     output.paidTotal = output.paid.reduce(function (sum, item) { return sum + item.amount; }, 0);
     output.paidLateTotal = output.paidLate.reduce(function (sum, item) { return sum + item.amount; }, 0);
+    output.pendingTotal = totalRows(list.filter(function (item) { return item.status === 'pendente'; }));
+    output.unknownTotal = totalRows(output.unknown);
+    output.partialPaidTotal = list.filter(function (item) { return item.status !== 'pago'; }).reduce(function (sum, item) { return sum + cents(item.paidAmount || 0); }, 0) / 100;
     return output;
   }
 
   var paymentFilter = 'pendentes';
-  var paymentFilters = {pendentes:'Pendentes', vencidas:'Vencidas', hoje:'Vencem hoje', futuras:'A vencer', pagas:'Pagas'};
+  var paymentFilters = {pendentes:'Pendentes', vencidas:'Vencidas', hoje:'Vencem hoje', futuras:'A vencer', pagas:'Pagas', confirmar:'A confirmar'};
   function filterPayments(filter) {
     var rows = getObligations();
     return rows.filter(function (item) {
       if (filter === 'pagas') return item.status === 'pago';
+      if (filter === 'confirmar') return item.status === 'indefinido';
       if (item.status !== 'pendente' || !(item.amount > 0)) return false;
       if (filter === 'vencidas') return item.overdue;
       if (filter === 'hoje') return item.dueToday;
@@ -401,6 +419,7 @@
   }
   function paymentFilterFromMessage(n) {
     if (!/^(?:verificar|verifique|conferir|confira|revisar|revise|confirmar|confirme|filtrar|filtre)\s+(?:(?:meus|minhas|os|as)\s+)?(?:pagamentos|contas|dividas)\b/.test(n)) return '';
+    if (/\b(a confirmar|sem confirmacao|indefinidas|indefinidos)\b/.test(n)) return 'confirmar';
     if (/\b(vencidas|vencidos|atrasadas|atrasados|em atraso)\b/.test(n)) return 'vencidas';
     if (/\bhoje\b/.test(n)) return 'hoje';
     if (/\b(futuras|futuros|a vencer)\b/.test(n)) return 'futuras';
@@ -411,6 +430,7 @@
     var rows = filterPayments(filter);
     assistant._paymentReview = null;
     if (!rows.length) return 'Não encontrei contas no filtro "' + paymentFilters[filter] + '".';
+    if (filter === 'confirmar') return 'Contas sem confirmação (não somadas às dívidas confirmadas):\n' + rows.map(billSummary).join('\n') + '\nConfira o lançamento original antes de alterar a situação.';
     if (filter === 'pagas') return 'Pagamentos confirmados:\n' + rows.map(function (item) {
       return '- ' + item.description + ' · ' + formatMoney(item.amount) + ' · ' + (item.paidDate ? 'paga em ' + formatDate(item.paidDate) : 'data de pagamento não informada');
     }).join('\n');
@@ -469,6 +489,10 @@
     var record = item.record;
 
     if (item.status === 'pago') return item;
+    if (item.paymentHistory && item.paymentHistory.length) {
+      // Old settlement functions overwrite the original amount or create a duplicate.
+      throw new Error('Use a conciliação V2 para concluir uma dívida parcialmente paga.');
+    }
 
     if (item.source === 'installment') {
       if (typeof Store.processInstallmentPayment !== 'function') {
@@ -801,6 +825,10 @@
       /\b(paguei|pagamos|a casa pagou|conseguimos pagar|consegui pagar|foi pago|foi paga|ja quitamos|ja quitei)\b/.test(n);
     var intent = paymentIntent(message);
     if (partial || intent === 'parcial') {
+      if (window.AlicerceFinanceV2 && window.AlicerceFinanceV2.paymentTarget(Store,item.source,item.id,today())) {
+        assistant._pendingPaymentCheck = null;
+        return 'O motor financeiro já permite pagamento parcial. Na Visão Financeira, abra a conta e use Registrar ou conciliar pagamento para informar o valor e a data ou vincular um pagamento existente. Não alterei seu saldo.';
+      }
       recordPaymentCheck(item, 'parcial');
       assistant._pendingPaymentCheck = null;
       return 'Entendi. Como o Alicerce ainda não controla pagamento parcial dessa conta, mantive o valor total como pendente. Atualize o valor restante no lançamento para não alterar seu saldo incorretamente.';
@@ -833,6 +861,10 @@
       }
       var paidDate = explicitDate || today();
       if (paidDate > today()) return 'Essa data ainda está no futuro. Você já pagou ou pretende pagar nessa data?';
+      if (item.paymentHistory && item.paymentHistory.length) {
+        assistant._pendingPaymentCheck = null;
+        return 'Esta conta já tem pagamento vinculado. Restam ' + formatMoney(item.amount) + '. Use Registrar ou conciliar pagamento na Visão Financeira para quitar somente o restante. Não registrei outra saída.';
+      }
       try {
         markPaid(item, paidDate);
       } catch (error) {
@@ -852,6 +884,11 @@
     if (!/\b(quais|minhas|meus|quantas|quanto|como|mostra|mostre|listar|liste|ver|tem|tenho|estao|esta|foram|pagas|pagos|paguei|atrasad|vencid|vencem|historico|situacao)\b/.test(n)) return null;
     var view = getOverview();
     var lines = [];
+    if (window.AlicerceFinanceV2) {
+      lines.push('Total confirmado a pagar: ' + formatMoney(view.pendingTotal) + '.');
+      if (view.unknown.length) lines.push('Sem confirmação: ' + formatMoney(view.unknownTotal) + ' em ' + view.unknown.length + ' conta(s).');
+      if (view.partialPaidTotal) lines.push('Já pago em contas ainda não quitadas: ' + formatMoney(view.partialPaidTotal) + '.');
+    }
     if (view.overdue.length) {
       lines.push('Em atraso: ' + view.overdue.length + ' conta(s), total de ' + formatMoney(view.overdueTotal) + '.');
       view.overdue.slice(0, 5).forEach(function (x) {
@@ -1231,7 +1268,7 @@
 
     // A question about previous or future payments is read-only, never a new debt.
     if (/^(?:quais?|quanto|quantas?|como|quando|mostra|mostre|listar|liste|ver|me (?:diz|mostra|mostre))\b/.test(n)) return financialAnswer(raw);
-    if (DEBT_KEYWORDS.test(n) && paymentIntent(raw) === 'parcial') return 'Entendi que houve um pagamento parcial. Não vou marcar a conta como quitada. Confira o valor restante no cadastro de origem.';
+    if (DEBT_KEYWORDS.test(n) && paymentIntent(raw) === 'parcial') return window.AlicerceFinanceV2 ? 'Entendi que houve um pagamento parcial. Na Visão Financeira, localize a conta e use Registrar ou conciliar pagamento se disponível. Não vou quitar a dívida integral nem alterar o saldo sem vincular o pagamento correto.' : 'Entendi que houve um pagamento parcial. Não vou marcar a conta como quitada. Confira o valor restante no cadastro de origem.';
     var debtIntent = DEBT_KEYWORDS.test(n) && (paymentIntent(raw) !== '' ||
       /\b(tenho|tem|anota|anote|registre|registra|cadastre|cadastra|inclua|inclui|adicione|adiciona|guarda|guarde|venceu|vencia|vencida|atrasada|atraso|nao paguei|ficou|pendente|antiga|antigo|de antes|ja paguei|paguei)\b/.test(n));
     if (debtIntent) return handleDebt(assistant, raw);
@@ -1245,6 +1282,11 @@
     var view = getOverview();
     var html = '<section class="card mt-3" aria-label="Contas e dívidas acompanhadas pela Alicia">';
     html += '<div style="font-weight:750;margin-bottom:10px">'+planningBrand()+'Contas e dívidas acompanhadas pela Alicia</div>';
+    if (window.AlicerceFinanceV2) {
+      html += '<div class="list-item"><div class="li-info"><div class="li-name">Total confirmado a pagar</div></div><div class="li-amount">'+formatMoney(view.pendingTotal)+'</div></div>';
+      if (view.unknown.length) html += '<div class="list-item"><div class="li-info"><div class="li-name">Sem confirmação</div><div class="li-sub">'+view.unknown.length+' conta(s) · fora do total confirmado</div></div><div class="li-amount">'+formatMoney(view.unknownTotal)+'</div></div>';
+      if (view.partialPaidTotal) html += '<div class="list-item"><div class="li-info"><div class="li-name">Pagamentos parciais realizados</div></div><div class="li-amount">'+formatMoney(view.partialPaidTotal)+'</div></div>';
+    }
     html += '<div class="list-item"><div class="li-info"><div class="li-name">Em atraso</div><div class="li-sub">' + view.overdue.length + ' conta(s)</div></div><div class="li-amount text-red">' + formatMoney(view.overdueTotal) + '</div></div>';
     html += '<div class="list-item"><div class="li-info"><div class="li-name">Vencem hoje</div><div class="li-sub">' + view.dueToday.length + ' conta(s)</div></div><div class="li-amount">' + formatMoney(view.dueTodayTotal) + '</div></div>';
     html += '<div class="list-item"><div class="li-info"><div class="li-name">Quitadas</div><div class="li-sub">' + view.paid.length + ' conta(s)</div></div><div class="li-amount">' + formatMoney(view.paidTotal) + '</div></div>';
@@ -1275,8 +1317,10 @@
     if (!filtered.length) html += '<p class="text-sm">Nenhuma conta neste filtro.</p>';
     filtered.forEach(function (item) {
       var key = encodeURIComponent(item.key).replace(/'/g,'%27');
-      var label = item.status === 'pago' ? (item.paidDate?'Paga em '+formatDate(item.paidDate):'Paga · data não informada') : item.overdue?'Venceu em '+formatDate(item.dueDate):item.dueToday?'Vence hoje':'Vence em '+formatDate(item.dueDate);
+      var label = item.status === 'pago' ? (item.paidDate?'Paga em '+formatDate(item.paidDate):'Paga · data não informada') : item.status==='indefinido'?'Pagamento sem confirmação':item.overdue?'Venceu em '+formatDate(item.dueDate):item.dueToday?'Vence hoje':'Vence em '+formatDate(item.dueDate);
       html += '<div style="padding:12px 0;border-top:1px solid var(--line)"><div class="list-item"><div class="li-info"><div class="li-name">'+escaped(item.description)+'</div><div class="li-sub">'+escaped(label)+'</div></div><div class="li-amount">'+formatMoney(item.amount)+'</div></div>';
+      if (item.status === 'pago' && item.paymentMethod) html += '<div class="text-sm">Forma: '+escaped(item.paymentMethod)+'</div>';
+      if (item.paymentHistory.length) html += '<div class="text-sm">Histórico: '+item.paymentHistory.map(function(p){return escaped(formatDate(p.date))+' · '+formatMoney(p.amountCents/100)+' · '+escaped(p.method||'forma não informada');}).join(' / ')+'</div>';
       if (item.status === 'pendente') html += '<button type="button" class="btn btn-secondary btn-block" onclick="AliciaDebtFollowup.openPaymentCheck(\''+key+'\')">Essa dívida já foi paga? Conferir</button>';
       html += '</div>';
     });

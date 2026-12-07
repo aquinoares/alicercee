@@ -703,3 +703,26 @@ testCase('entrada posterior não oculta falta no vencimento e o contexto fica re
   Store.userId='outra-conta';
   assert.equal(ask('E até o dia 20?'),null);
 });
+
+testCase('V2: Alícia desconta pagamento vinculado e separa situação desconhecida sem alterar registros', () => {
+  const { sandbox, Store, api, AlicerceIA } = createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js', import.meta.url), 'utf8'), sandbox);
+  Store.commitments.push(
+    {id:'rent',tipo:'conta',descricao:'Aluguel',valor:500,data:'2026-11-03',status:'pendente'},
+    {id:'energy',tipo:'conta',descricao:'Energia',valor:100,data:'2026-11-05'},
+    {id:'net',tipo:'conta',descricao:'Internet',valor:80,data:'2026-11-03',status:'concluido',paymentStatus:'pago'});
+  Store.movements.push({id:'part',tipo:'despesa',commitmentId:'rent',valor:200,data:'2026-11-02',status:'pago',paymentMethod:'pix'});
+  const before=JSON.stringify(Store);
+  const overview=api.getOverview();
+  assert.equal(overview.pendingTotal,300);
+  assert.equal(overview.unknownTotal,100);
+  assert.equal(overview.partialPaidTotal,200);
+  assert.equal(overview.paidTotal,80);
+  assert.equal(overview.paid[0].paidDate,'');
+  assert.equal(api.filterPayments('confirmar').length,1);
+  assert.equal(overview.overdue[0].paymentHistory[0].method,'pix');
+  assert.equal(JSON.stringify(Store),before);
+  AlicerceIA._pendingPaymentCheck={key:'commitment:rent',requireDate:true};
+  assert.match(api.handleMessage(AlicerceIA,'Paguei hoje'),/Restam R\$ 300,00/);
+  assert.equal(JSON.stringify(Store),before);
+});

@@ -100,3 +100,15 @@ for(let i=1;i<=300;i++){
  assert.equal(F.cash(st,day).outCents,amount);
 }
 console.log('Reconciliation: fixtures + 300 generated partial/full payment scenarios passed.');
+
+const debts={userId:'u',commitments:[{id:'r',tipo:'conta',valor:100,data:day,status:'pendente'},{id:'old',tipo:'conta',valor:80,data:day,status:'concluido',paymentStatus:'pago'}],movements:[m('part',40,'pago',{commitmentId:'r',paymentMethod:'pix'}),m('foreign',60,'pago',{commitmentId:'r',userId:'v'}),m('future',60,'pago',{commitmentId:'r',data:'2026-12-10'})]};
+const debtBefore=JSON.stringify(debts);
+const debtState=F.debtPaymentState(debts,'commitment','r',day);
+assert.equal(debtState.remainingCents,6000);assert.equal(debtState.paidCents,4000);assert.equal(debtState.payments[0].method,'pix');
+assert.equal(F.debtPaymentState(debts,'commitment','old',day).paidDate,'');
+assert.equal(F.debtPaymentState(debts,'commitment','old',day).status,'pago');
+assert.equal(JSON.stringify(debts),debtBefore);
+debts.movements.push(m('finish',60,'pago',{commitmentId:'r',data:day}));
+assert.equal(F.debtPaymentState(debts,'commitment','r',day).status,'pago');
+assert.equal(F.debtPaymentState(debts,'commitment','r',day).remainingCents,0);
+console.log('Debt lifecycle: linked payments, unknown payment dates and ownership.');
