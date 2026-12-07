@@ -35,6 +35,7 @@
   function status(r){
     if(!r)return 'indefinido';
     const a=String(r.status||''),b=String(r.paymentStatus||'');
+    if(a==='concluido'&&(b==='pago'||b==='recebido'))return 'pago';
     if(CLOSED.has(a)||CLOSED.has(b))return 'encerrado';
     const normalize=v=>v==='pago'||v==='recebido'?'pago':v==='pendente'||v==='aberto'?'pendente':'';
     const x=normalize(a),y=normalize(b);
@@ -274,10 +275,40 @@
     if(list(store,'movements').some(r=>owner(store,r)&&r.reconciliationToken===req.token))return {ok:false,error:'duplicate-payment'};
     return {ok:true,kind:'create',amountCents:amount,remainingCents:subtractCents(row.amountCents,amount),movement:{tipo:'despesa',descricao:'Pagamento: '+row.descricao,categoria:row.categoria,subcategoria:row.subcategoria,valor:amount/100,data:when,dataPagamento:when,status:'pago',userId:store.userId,[field]:raw.id,reconciliationV2:true,reconciliationToken:req.token}};
   }
+  // Debt-specific history: never treat the due date as evidence of payment.
+  // Cash and obligations remain separate; only explicit, unique links count.
+  function debtPaymentState(store,source,id,asOf){
+    if(!store||!store.userId||!Object.hasOwn(collections,source)||!id||!date(asOf))return null;
+    const matches=list(store,collections[source]).filter(r=>owner(store,r)&&String(r.id)===String(id));
+    if(matches.length!==1)return null;
+    const raw=matches[0], original=cents(raw.valor), today=date(asOf);
+    if(!original)return null;
+    const seen=new Set(),field=linkFields[source];
+    const payments=cash(store,today).rows.filter(m=>{
+      if(!m.id||seen.has(String(m.id))||m.cashDirection!=='out'||refs(m).length!==1||String(m[field]||'')!==String(id)||source==='movement'&&String(m.id)===String(id))return false;
+      seen.add(String(m.id));return true;
+    }).map(m=>({id:String(m.id),amountCents:m.amountCents,date:m.cashDate,method:m.paymentMethod||m.formaPagamento||m.pagamento||m.forma||''}));
+    const linkedCents=payments.reduce((n,p)=>addCents(n,p.amountCents),0);
+    const rawState=status(raw), directDate=date(raw.dataPagamento||raw.paidAt||raw.paid_at);
+    let state=rawState, paidDate='',method='',paidCents=0;
+    if(rawState==='encerrado')return null;
+    if(linkedCents>=original){
+      state='pago';paidCents=original;
+      paidDate=payments.map(p=>p.date).sort().pop()||'';
+      method=payments.length===1?payments[0].method:'';
+    }else if(linkedCents>0){
+      paidCents=linkedCents;
+      if(state==='pago')state='indefinido';
+    }else if(rawState==='pago'){
+      if(directDate&&directDate>today)state='indefinido';
+      else {paidCents=original;paidDate=directDate;method=raw.paymentMethod||raw.formaPagamento||raw.pagamento||raw.forma||'';}
+    }
+    return {status:state,originalCents:original,paidCents,remainingCents:subtractCents(original,paidCents),paidDate,method,payments,overpaid:linkedCents>original};
+  }
   function planUnlink(store,id){
     const matches=list(store,'movements').filter(r=>owner(store,r)&&String(r.id)===String(id));
     if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
     return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,planUnlink});
+  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);
