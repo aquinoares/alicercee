@@ -305,10 +305,31 @@
     }
     return {status:state,originalCents:original,paidCents,remainingCents:subtractCents(original,paidCents),paidDate,method,payments,overpaid:linkedCents>original};
   }
+  // Dashboard reads the same ledger and actual cash as the rest of V2.
+  function dashboard(store,asOf){
+    const today=date(asOf);
+    if(!store||!store.userId||!today)return null;
+    const key=today.slice(0,7),snap=snapshot(store,today),totals=summarize(snap.rows);
+    const overdue=totals.overdueCents;
+    const current=sum(totals.pending.filter(r=>r.dueDate>=today&&r.dueDate.slice(0,7)===key));
+    const future=sum(totals.pending.filter(r=>r.dueDate&&r.dueDate.slice(0,7)>key));
+    const undated=sum(totals.pending.filter(r=>!r.dueDate));
+    const cashRows=cash(store,today).rows;
+    const monthlyCash=cashRows.filter(r=>r.cashDate.slice(0,7)===key);
+    const next=totals.pending.find(r=>r.dueDate>=today)||null;
+    const months=projection(store,key,today,12).map(p=>({
+      key:p.ym, pendingCents:sum(totals.pending.filter(r=>r.dueDate>=today&&r.dueDate.slice(0,7)===p.ym)),
+      unknownCents:sum(totals.unknown.filter(r=>r.dueDate&&r.dueDate.slice(0,7)===p.ym))
+    }));
+    return {key,openCents:totals.pendingCents,overdueCents:overdue,currentCents:current,futureCents:future,undatedCents:undated,
+      unknownCents:totals.unknownCents,unknownCount:totals.unknown.length,
+      incomingCents:sum(monthlyCash.filter(r=>r.cashDirection==='in')),outgoingCents:sum(monthlyCash.filter(r=>r.cashDirection==='out')),
+      next:next?{description:next.descricao,date:next.dueDate,amountCents:next.amountCents}:null,months};
+  }
   function planUnlink(store,id){
     const matches=list(store,'movements').filter(r=>owner(store,r)&&String(r.id)===String(id));
     if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
     return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,planUnlink});
+  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);

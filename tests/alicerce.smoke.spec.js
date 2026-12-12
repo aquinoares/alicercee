@@ -4175,3 +4175,20 @@ test('saldo informado não cria receita e não desconta novamente gastos antigos
   });
   expect(result).toEqual({unknown:false,saved:true,after:135.55,next:115.55,count:2,reset:100,receitas:0});
 });
+
+test('Visão Financeira V3 apresenta saldo de dívida e projeção interativa sem duplicar pagamento', async ({page})=>{
+  await prepararTelaSemNuvem(page,'visao');
+  await page.evaluate(()=>{
+    Store.userId='vf-v3-test';
+    const today=Clock.today();
+    Store.movements=[{id:'bill',tipo:'despesa',descricao:'Energia',valor:300,status:'pendente',data:today},{id:'part',tipo:'despesa',descricao:'Pagamento energia',valor:100,status:'pago',data:today,obligationMovementId:'bill'}];
+    Store.installments=[];Store.commitments=[{id:'unknown',tipo:'conta',descricao:'Internet',valor:50,data:today}];
+    document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();
+  });
+  await expect(page.locator('#vf-debt-v3 .vf-debt-total')).toContainText('200,00');
+  await expect(page.locator('#vf-debt-v3 .vf-review')).toContainText('50,00');
+  await expect(page.locator('#vf-projection-v3 .vf-proj-col')).toHaveCount(12);
+  await page.locator('#vf-projection-v3 .vf-proj-col button').nth(1).click();
+  await expect(page.locator('#vf-projection-v3 .vf-proj-col button').nth(1)).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#vf-projection-detail')).toContainText('A vencer');
+});
