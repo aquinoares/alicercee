@@ -1491,6 +1491,10 @@
         var html = originalVision.apply(this, arguments);
         var marker = '<button class="btn btn-secondary btn-block visao-pdf"';
         var slot = '<!-- alicia-planning-premium-slot -->';
+        if (html.indexOf('<!-- alicia-debt-deck-slot -->') >= 0 && typeof root.visaoPremiumSection === 'function') {
+          return html.replace('<!-- alicia-debt-deck-slot -->',root.visaoPremiumSection('visao-dividas','Contas e dívidas','Vencimentos, atrasos e pagamentos confirmados','clock',renderFinancialSummary(),false))
+            .replace('<!-- alicia-planning-deck-slot -->',root.visaoPremiumSection('visao-planejamento','Planejamento','Obrigações, histórico e futuro','calendar',renderPlanning(),false));
+        }
         if (html.indexOf(slot) >= 0 && typeof root.visaoPremiumSection === 'function') {
           var panel = root.visaoPremiumSection('visao-planejamento','Planejamento','Obrigações, histórico e futuro','calendar',renderPlanning(),false);
           panel += root.visaoPremiumSection('visao-dividas','Contas e dívidas','Vencimentos, atrasos e pagamentos confirmados','clock',renderFinancialSummary(),false);

@@ -4192,3 +4192,32 @@ test('Visão Financeira V3 apresenta saldo de dívida e projeção interativa se
   await expect(page.locator('#vf-projection-v3 .vf-proj-col button').nth(1)).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#vf-projection-detail')).toContainText('A vencer');
 });
+
+test('Visão Financeira em cards: navegação, deslize, detalhes e preservação do painel', async ({page})=>{
+  await prepararTelaSemNuvem(page,'visao');
+  await page.evaluate(()=>{
+    Store.userId='vf-deck-test';
+    Store.movements=[{id:'a',tipo:'despesa',descricao:'Energia',valor:300,status:'pendente',data:Clock.today()}];
+    Store.installments=[];Store.commitments=[];
+    document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();
+    visaoDeckInit();
+  });
+  const deck=page.locator('#vf-deck-track');
+  await expect(deck.locator('.vf-deck-panel')).toHaveCount(6);
+  await expect(page.locator('#vf-deck-title')).toHaveText('Resumo');
+  await page.getByRole('button',{name:'Próximo card',exact:true}).click();
+  await expect(page.locator('#vf-deck-title')).toHaveText('Dívidas');
+  await expect(page.locator('#vf-debt-v3 .vf-debt-total')).toContainText('300,00');
+  await page.locator('#vf-debt-v3 .vf-review').click();
+  await expect(page.locator('#vf-deck-title')).toHaveText('Dívidas');
+  await expect(page.locator('#visao-dividas')).toHaveAttribute('open','');
+  await page.locator('.vf-deck-tabs button').filter({hasText:'Futuro'}).click();
+  await expect(page.locator('#vf-deck-title')).toHaveText('Futuro');
+  await expect(page.locator('#vf-projection-v3 .vf-proj-col')).toHaveCount(12);
+  await deck.evaluate(t=>{t.scrollLeft=t.children[2].offsetLeft-t.children[0].offsetLeft;});
+  await expect(page.locator('#vf-deck-title')).toHaveText('Fluxo');
+  await page.evaluate(()=>{document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();visaoDeckInit();});
+  await expect(page.locator('#vf-deck-title')).toHaveText('Fluxo');
+  expect(await deck.evaluate(t=>t.scrollWidth>t.clientWidth)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
