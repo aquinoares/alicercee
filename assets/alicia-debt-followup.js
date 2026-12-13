@@ -1230,6 +1230,25 @@
     document.addEventListener('touchend',function(e){if(!touchOrigin||!e.changedTouches.length)return;var dx=e.changedTouches[0].clientX-touchOrigin.x,dy=e.changedTouches[0].clientY-touchOrigin.y;touchOrigin=null;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)planningSwitch(planningTab+(dx<0?1:-1));},{passive:true});
   }
 
+  function behaviorAnswer(n){
+    if(!/\b(?:padroes? de (?:consumo|gastos?)|habitos? (?:financeiros?|de consumo|de gastos?)|memoria (?:financeira|comportamental)|gastos? repetitivos?|gastos? recorrentes?)\b/.test(n))return null;
+    if(/\b(?:anote|cadastre|registre|adicione|paguei|quitei|comprei)\b/.test(n))return null;
+    var core=root.AlicerceFinanceV2,b=core&&core.behavior(Store,today());
+    if(!b)return null;
+    if(!b.count)return 'Ainda não encontrei gastos pagos registrados nos últimos 14 dias. Não posso concluir que você não gastou.';
+    var lines=['Nos últimos 14 dias, você registrou '+formatMoney(b.totalCents/100)+' em '+b.count+' gasto(s), sem contar pagamentos de dívidas vinculados.'];
+    if(b.comparable)lines.push('Nos 14 dias anteriores: '+formatMoney(b.previousCents/100)+'. Variação dos registros: '+(b.changePercent>0?'+':'')+b.changePercent+'%.');
+    else lines.push('Não há dias registrados suficientes nos dois períodos para concluir uma tendência.');
+    b.patterns.slice(0,3).forEach(function(p){
+      var label=p.subcategory;
+      try{if(typeof Interpreter!=='undefined'&&Interpreter.subDisplay)label=Interpreter.subDisplay(label);}catch(ignore){}
+      lines.push(label+': '+p.count+' gastos em '+p.days+' dias distintos, total de '+formatMoney(p.totalCents/100)+'.');
+    });
+    if(b.flexibleCents>0)lines.push('Você confirmou '+formatMoney(b.flexibleCents/100)+' como gastos discricionários, flexíveis e não contratuais.'+(b.opportunity.fullCount?' Se esse valor estivesse livre hoje, a simulação por vencimento cobriria '+b.opportunity.fullCount+' conta(s).':''));
+    if(b.unclassifiedCents>0)lines.push(formatMoney(b.unclassifiedCents/100)+' ainda precisam de contexto; não vou presumir desperdício.');
+    lines.push('Esses padrões refletem apenas o que foi cadastrado. Nenhum lançamento foi alterado.');
+    return lines.join('\n');
+  }
   function handleMessage(assistant, message) {
     var raw = String(message || '').trim();
     if (!raw) return null;
@@ -1259,6 +1278,9 @@
 
     if (prior && prior.owner === Store.userId && prior.day === today() && /^e ate (?:o )?(?:dia )?\d/.test(n))
       raw = 'Tenho R$ ' + prior.amount.toFixed(2).replace('.',',') + ' ' + raw.replace(/^e\s+/i,'') + '. Vai dar?';
+    if(!assistant._pendingExpenseDraft&&!assistant._pendingFinancialReview&&!assistant._pendingExpenseEdit){
+      var habits=behaviorAnswer(n);if(habits!==null)return habits;
+    }
     var planning = planningAnswer(raw, assistant);
     if (planning !== null) return planning;
 

@@ -726,3 +726,12 @@ testCase('V2: Alícia desconta pagamento vinculado e separa situação desconhec
   assert.match(api.handleMessage(AlicerceIA,'Paguei hoje'),/Restam R\$ 300,00/);
   assert.equal(JSON.stringify(Store),before);
 });
+
+testCase('Alícia responde sobre hábitos sem cadastrar despesas ou inferir desperdício',()=>{
+  const {api,Store,sandbox,AlicerceIA}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  Store.movements=[{id:'a',tipo:'despesa',descricao:'Compra',categoria:'alimentacao',subcategoria:'lanche',valor:30,status:'pago',data:'2026-11-04'}];
+  const answer=api.handleMessage(AlicerceIA,'Quais são meus padrões de consumo?');
+  assert.match(answer,/30,00/);assert.match(answer,/não vou presumir desperdício/);
+  assert.equal(Store.saveCalls,0);assert.equal(Store.movements.length,1);
+});

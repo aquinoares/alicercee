@@ -388,10 +388,38 @@
       spentCents:sum(spent),debtPaymentsCents:sum(payment),essentialCents:sum(essential),discretionaryCents:avoidable,unclassifiedCents:sum(unknown),
       extraIncomeCents:sum(extra),consequence:recovery(store,today,avoidable),hasRecords:snap.rows.length>0||monthly.length>0};
   }
+  // Behavioral memory is derived from actual paid records, never a new financial event.
+  function behavior(store,asOf){
+    const today=date(asOf);
+    if(!store||!store.userId||!today)return null;
+    const shift=(d,n)=>{const v=new Date(d+'T00:00:00Z');v.setUTCDate(v.getUTCDate()+n);return v.toISOString().slice(0,10);};
+    const start=shift(today,-13),previousStart=shift(today,-27),previousEnd=shift(today,-14);
+    const rows=cash(store,today).rows.filter(r=>r.cashDirection==='out'&&r.tipo==='despesa'&&!r.obligationMovementId&&!r.installmentId&&!r.commitmentId&&!r.loanId&&r.naturezaFinanceira!=='divida'&&r.id&&r.cashDate>=previousStart);
+    const recent=rows.filter(r=>r.cashDate>=start),previous=rows.filter(r=>r.cashDate<start);
+    const total=sum(recent),prior=sum(previous),groups=new Map();
+    const validCategory=x=>typeof x==='string'&&/^[a-z0-9_]{1,64}$/.test(x)?x:'';
+    const profile=r=>r.analysis&&r.analysis.expenseProfile;
+    const flexible=r=>{const p=profile(r);return p&&p.source==='user_confirmed'&&p.nature==='discretionary'&&p.flexibility==='high'&&p.commitment==='non_contractual';};
+    const unknown=r=>{const p=profile(r);return !p||p.source!=='user_confirmed'||!['essential','discretionary'].includes(p.nature);};
+    const optional=sum(recent.filter(flexible)),unclassified=sum(recent.filter(unknown));
+    recent.forEach(r=>{
+      const category=validCategory(r.categoria),sub=validCategory(r.subcategoria);
+      if(!category||category==='outros'||!sub||sub==='outros')return;
+      const key=category+':'+sub,g=groups.get(key)||{category,subcategory:sub,rows:[],days:new Set()};
+      g.rows.push(r);g.days.add(r.cashDate);groups.set(key,g);
+    });
+    const patterns=Array.from(groups.values()).filter(g=>g.days.size>=3).map(g=>({category:g.category,subcategory:g.subcategory,count:g.rows.length,days:g.days.size,totalCents:sum(g.rows),flexibleCents:sum(g.rows.filter(flexible))})).sort((a,b)=>b.totalCents-a.totalCents||b.days-a.days||a.subcategory.localeCompare(b.subcategory));
+    const recordedDays=new Set(recent.map(r=>r.cashDate)).size,priorDays=new Set(previous.map(r=>r.cashDate)).size;
+    // No trend from an empty/sparse period. No claim that records are exhaustive.
+    const comparable=recordedDays>=3&&priorDays>=3&&prior>0;
+    return {start,end:today,previousStart,previousEnd,totalCents:total,previousCents:prior,recordedDays,priorDays,count:recent.length,previousCount:previous.length,
+      comparable,changePercent:comparable?Math.round((total-prior)/prior*100):null,
+      flexibleCents:optional,unclassifiedCents:unclassified,patterns,opportunity:recovery(store,today,optional)};
+  }
   function planUnlink(store,id){
     const matches=list(store,'movements').filter(r=>owner(store,r)&&String(r.id)===String(id));
     if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
     return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,planUnlink});
+  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,behavior,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);

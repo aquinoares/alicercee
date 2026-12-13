@@ -165,3 +165,21 @@ assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'benefit',date:day
 assert.equal(F.purchaseImpact(impactStore,day,{amount:0,mode:'cash'}),null);
 assert.equal(JSON.stringify(impactStore),beforeImpact);
 console.log('Purchase impact: no double subtraction for past expenses, credit and benefit isolation, read-only simulation.');
+
+const confirmedFlexible={expenseProfile:{source:'user_confirmed',nature:'discretionary',flexibility:'high',commitment:'non_contractual'}};
+const habits={userId:'u',movements:[
+m('h1',20,'pago',{data:'2026-12-01',categoria:'alimentacao',subcategoria:'lanche',analysis:confirmedFlexible}),
+m('h2',30,'pago',{data:'2026-12-02',categoria:'alimentacao',subcategoria:'lanche',analysis:confirmedFlexible}),
+m('h3',50,'pago',{data:'2026-12-03',categoria:'alimentacao',subcategoria:'lanche'}),
+m('h4',10,'pago',{data:'2026-11-08'}),m('h5',10,'pago',{data:'2026-11-09'}),m('h6',20,'pago',{data:'2026-11-10'}),
+m('duplicate',900,'pago',{data:'2026-12-02',userId:'other'}),
+m('h2',30,'pago',{data:'2026-12-02',categoria:'alimentacao',subcategoria:'lanche'}),
+m('linked',100,'pago',{data:'2026-12-03',commitmentId:'bill'}),
+m('open',50,'pendente',{data:'2026-12-03'}),m('future',999,'pago',{data:'2026-12-04'})]};
+const habitsBefore=JSON.stringify(habits), bh=F.behavior(habits,day);
+assert.equal(bh.totalCents,10000);assert.equal(bh.previousCents,4000);assert.equal(bh.changePercent,150);
+assert.equal(bh.flexibleCents,5000);assert.equal(bh.unclassifiedCents,5000);assert.equal(bh.patterns[0].count,3);assert.equal(bh.patterns[0].days,3);
+assert.equal(bh.opportunity.fullCount,1);
+assert.equal(F.behavior({userId:'u'},day).changePercent,null);
+assert.equal(JSON.stringify(habits),habitsBefore);
+console.log('Behavioral memory: equal periods, distinct days, confirmed flexibility and isolation.');

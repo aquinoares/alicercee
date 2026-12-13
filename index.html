@@ -11841,6 +11841,24 @@ function alicerceAbrirGastoCompromisso(date,id,source){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date)))return;
   go('gastos',{month:Number(date.slice(5,7)),year:Number(date.slice(0,4)),movementId:id,obligationSource:source});
 }
+function alicerceBehaviorLabel(row){
+  return Interpreter.subDisplay(row.subcategory)||row.subcategory;
+}
+function alicerceBehaviorCard(){
+  const core=window.AlicerceFinanceV2,b=core&&core.behavior(Store,Clock.today());
+  if(!b||Store.lang==='en'||Store.lang==='es')return '';
+  const money=n=>fmtMoney(n/100),max=Math.max(b.totalCents,b.previousCents,1);
+  let out='<section id="al-behavior" class="al-instinct" data-risk="false"><div class="ai-kicker">Memória financeira · 14 dias</div><div class="ai-major">'+money(b.totalCents)+'</div><div class="ai-muted">Compras e despesas pagas registradas · sem pagamentos de dívidas vinculados</div>';
+  if(!b.count)return out+'<p class="ai-muted">Ainda não há gastos confirmados neste período. Isso não significa que não houve gastos.</p></section>';
+  out+='<div class="ai-grid"><div><small>Últimos 14 dias</small><strong>'+money(b.totalCents)+'</strong><div class="ai-track"><i style="width:'+100*b.totalCents/max+'%;background:#81a8f6"></i></div></div><div><small>14 dias anteriores</small><strong>'+money(b.previousCents)+'</strong><div class="ai-track"><i style="width:'+100*b.previousCents/max+'%;background:#a39bb8"></i></div></div></div>';
+  if(b.comparable)out+='<div class="ai-muted">'+(b.changePercent>0?'+'+b.changePercent+'%':b.changePercent+'%')+' nos gastos registrados. Compare apenas os lançamentos conhecidos.</div>';
+  else out+='<div class="ai-muted">Histórico insuficiente para concluir uma tendência.</div>';
+  if(b.patterns.length){const p=b.patterns[0];out+='<div class="ai-grid"><div><small>Padrão mais relevante</small><strong>'+esc(alicerceBehaviorLabel(p))+'</strong><small>'+p.count+' gastos em '+p.days+' dias distintos</small></div><div><small>Valor acumulado</small><strong>'+money(p.totalCents)+'</strong></div></div>';}
+  if(b.flexibleCents>0){out+='<div class="ai-muted ai-green">'+money(b.flexibleCents)+' em gastos que você confirmou como flexíveis e não contratuais.'+(b.opportunity.fullCount?' Simulação: poderiam quitar '+b.opportunity.fullCount+' conta(s) atuais se o valor estivesse livre.':'')+'</div>';}
+  if(b.unclassifiedCents>0)out+='<div class="ai-muted" style="margin-top:8px">'+money(b.unclassifiedCents)+' ainda precisam de contexto. Não foram tratados como desperdício.</div>';
+  out+='<button type="button" class="ai-link" onclick="go(\'assistente\');AlicerceIA.enviarMensagem(\'Quais são meus padrões de consumo?\')">Entender meus hábitos '+icon('arrowRight','ico-xs')+'</button>';
+  return out+'</section>';
+}
 function alicerceInstinctCard(scope){
   const core=window.AlicerceFinanceV2,view=core&&core.awareness(Store,Clock.today());
   if(!view||Store.lang==='en'||Store.lang==='es')return '';
@@ -15506,6 +15524,7 @@ function renderVisao(){
   let html='<div class="content visao-financeira">';
   html+='<div class="visao-topo"><div><div class="visao-logo">Alicerce</div><h1 class="visao-subtitulo">'+esc(labels.title)+'</h1></div><button type="button" id="visao-alicia-open" class="visao-alicia-open" aria-label="'+esc(labels.ask)+'" title="'+esc(labels.ask)+'" onclick="go(\'assistente\')">'+aliciaOrb()+'</button></div>';
   html+=alicerceInstinctCard('vision');
+  html+=visaoPremiumSection('visao-comportamento','Memória financeira','Padrões, frequência e oportunidades','trend',alicerceBehaviorCard(),false);
   html+='<section class="visao-hero"><div class="visao-pill">'+esc(cashBalanceCopy().known)+'</div><div class="visao-saldo'+(v.saldoInformado?'':' al-cash-unknown')+'">'+(v.saldoInformado?fmtMoney(v.disponivel):esc(cashBalanceCopy().unknown))+'</div>'+cashBalanceSummary(v)+'</section>';
   if(lang==='pt'&&Store.userId){
     html+=visaoDebtDashboard();
