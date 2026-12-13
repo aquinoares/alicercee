@@ -4541,3 +4541,80 @@ test('Alícia orienta nova foto, aproveita a leitura parcial e só salva com con
   await save.click();
   expect(await page.evaluate(()=>Store.movements.map(m=>[m.valor,m.status,m.subcategoria]))).toEqual([[15,'pendente','mercado']]);
 });
+
+import {text as couponText,url as couponLink,key as couponKey} from './fixtures/nfce-sp.mjs';
+
+async function openFiscalChat(page){
+  await prepararTelaSemNuvem(page,'home');
+  await page.evaluate(()=>{
+    Store.userId='fiscal-test';
+    Store.settings.alicerceLegalAcceptance={termsVersion:ALICERCE_POLITICAS_TERMOS_VERSAO,privacyVersion:ALICERCE_POLITICAS_PRIVACIDADE_VERSAO,acceptedAt:new Date().toISOString()};
+    Store.save=()=>{};
+    Store.movements=[];
+    window.alicerceSupabase.auth.getSession=async()=>({data:{session:{user:{id:Store.userId},access_token:'test-session'}}});
+    go('assistente');
+  });
+}
+test('NFC-e SP importa o texto localmente e salva a compra uma vez com itens nas pastas',async({page})=>{
+  await openFiscalChat(page);
+  await abrirFerramentasAlicia(page);
+  await page.getByRole('button',{name:'Importar NFC-e de SP'}).click();
+  await page.locator('#nfce-import textarea').fill(couponText);
+  await page.getByRole('button',{name:'Conferir nota'}).click();
+  await expect(page.locator('#ocr-v2-amount')).toHaveValue('43.93');
+  await page.getByText('Conferir produtos (11)').click();
+  await expect(page.locator('.nfce-row')).toHaveCount(11);
+  await expect(page.locator('.nfce-row').nth(7)).toContainText('1,115 KG');
+  await expect(page.locator('#ocr-v2-review input[type=radio]:checked')).toHaveCount(0);
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(0);
+  await page.getByRole('radio',{name:'Em aberto'}).check();
+  await page.locator('#ocr-v2-confirm').check();
+  await page.getByRole('button',{name:'Salvar lançamento'}).click();
+  expect(await page.evaluate(()=>[Store.movements.length,Store.movements[0]?.valor,AlicerceConsumo.records()[0]?.items.length])).toEqual([1,43.93,11]);
+  expect(await page.evaluate(()=>JSON.stringify(Store.movements))).not.toContain(couponKey);
+  await page.evaluate(async text=>{go('assistente');await AlicerceIA.revisarFiscal(AlicerceNfceSP.parse(text),null,Store.userId)},couponText);
+  await expect(page.locator('#alicerce-assistant-messages')).toContainText('já foi registrada');
+});
+test('NFC-e SP consulta só o link autorizado e mantém a leitura local se o portal recusar',async({page})=>{
+  await openFiscalChat(page);
+  let calls=0;
+  const note=await page.evaluate(x=>AlicerceNfceSP.parse(x),couponText);
+  await page.route('**/api/nfce',async route=>{
+    expect(route.request().postDataJSON()).toEqual({url:couponLink});
+    calls++;
+    await route.fulfill(calls===1?{json:note}:{status:502,json:{available:false}});
+  });
+  await page.evaluate(url=>{
+    AlicerceIA._scanQRCodeFile=async()=>url;
+    AlicerceIA._loadPhotoOcr=async()=>({createWorker:async()=>({recognize:async()=>({data:{text:'DANFE NFC-e Mercado\nTotal 22,50'}}),terminate:async()=>{}})});
+  },couponLink);
+  for(const [i,online] of [false,true,true].entries()){
+    await abrirFerramentasAlicia(page);
+    await page.locator('#alicerce-assistant-camera').click();
+    if(online)await page.locator('#nfce-online').check();
+    const picker=page.waitForEvent('filechooser');
+    await page.locator('.alicerce-assistant-privacy-confirm').click();
+    await (await picker).setFiles({name:'cupom.jpg',mimeType:'image/jpeg',buffer:Buffer.from('sample')});
+    await expect(page.locator('#ocr-v2-amount')).toHaveValue(i===1?'43.93':'22.50');
+    if(!online)expect(calls).toBe(0);
+  }
+  expect(calls).toBe(2);
+  await expect(page.locator('#alicerce-assistant-messages')).toContainText('Usei a foto');
+  await expect(page.getByRole('button',{name:'Colar texto da nota'})).toBeVisible();
+});
+
+test('NFC-e SP recebe o link no chat sem gravar a chave nem consultar antes do toque',async({page})=>{
+  await openFiscalChat(page);
+  let calls=0;
+  await page.route('**/api/nfce',route=>{calls++;return route.fulfill({status:502,json:{available:false}})});
+  await page.evaluate(x=>AlicerceIA.enviarMensagem(x),couponLink);
+  await expect(page.locator('#nfce-import textarea')).toHaveValue(couponLink);
+  expect(calls).toBe(0);
+  await page.getByRole('button',{name:'Conferir nota'}).click();
+  await expect(page.getByRole('link',{name:'Abrir SEFAZ-SP'})).toHaveAttribute('href',couponLink);
+  await page.locator('#nfce-import textarea').fill(couponText);
+  await page.getByRole('button',{name:'Conferir nota'}).click();
+  await expect(page.locator('#ocr-v2-amount')).toHaveValue('43.93');
+  expect(calls).toBe(1);
+  expect(await page.evaluate(()=>JSON.stringify(AlicerceIA._messages))).not.toContain(couponKey);
+});

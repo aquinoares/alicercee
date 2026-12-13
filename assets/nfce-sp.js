@@ -1,0 +1,65 @@
+// Shared by the authenticated Vercel function and the offline clipboard importer.
+(function(root){
+  'use strict';
+  const portal='https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx';
+  function validKey(k){
+    if(!/^35\d{18}65\d{22}$/.test(k))return false;
+    let sum=0;
+    for(let i=42;i>=0;i--)sum+=Number(k[i])*(2+(42-i)%8);
+    return Math.max(0,11-sum%11)%11===Number(k[43]);
+  }
+  function link(raw){
+    if(typeof raw!=='string'||raw.length>1500)return null;
+    try{
+      const u=new URL(raw.trim());
+      if(u.protocol!=='https:'||!['www.nfce.fazenda.sp.gov.br','nfce.fazenda.sp.gov.br'].includes(u.host)||
+        u.username||u.password||u.pathname.toLowerCase()!==new URL(portal).pathname.toLowerCase()||
+        u.searchParams.size!==1)return null;
+      const p=(u.searchParams.get('p')||'').trim(),key=p.slice(0,44);
+      if(!validKey(key)||!/^\d{44}\|(?:2\|1\|\d{1,6}\|[a-f0-9]{40}|3\|1)$/i.test(p))return null;
+      return {key,url:portal+'?p='+p};
+    }catch{return null}
+  }
+  function plain(html){
+    const entities={nbsp:' ',amp:'&',oacute:'ó',atilde:'ã',aacute:'á',ccedil:'ç',eacute:'é'};
+    return html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' ')
+      .replace(/<\s*(?:tr|br|div|li|p|h[1-6])\b[^>]*>/gi,'\n')
+      .replace(/<[^>]{1,4096}>/g,' ')
+      .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi,(_,e)=>e[0]==='#'?String.fromCharCode(parseInt(e.slice(1).replace(/^x/i,'0x'))):entities[e.toLowerCase()]||' ');
+  }
+  function number(s){return Number(s.replace(/\./g,'').replace(',','.'))}
+  function parse(raw,expected=''){
+    if(typeof raw!=='string'||raw.length>450000)return null;
+    const text=raw.replace(/\r/g,'\n').replace(/[\t \u00a0]+/g,' ').replace(/ *\n+ */g,'\n').trim();
+    if(/nota (?:fiscal )?cancelada|NFC-?e cancelada|sem valor fiscal|ambiente de homologa/i.test(text))return null;
+    const key=(text.match(/\b35\d{2}(?:\s*\d{4}){10}\b/)?.[0]||'').replace(/\s/g,'');
+    if((expected&&key!==expected)||(key&&!validKey(key)))return null;
+    const header=text.match(/([^\n]{2,130})\s+CNPJ\s*:\s*([\d.\/-]{14,18})/i);
+    if(!header||/cpf|consumidor\s*:|@|\d{11}/i.test(header[1]))return null;
+    const cnpj=header[2].replace(/\D/g,'');
+    if(cnpj.length!==14||key&&cnpj!==key.slice(6,20))return null;
+    const totals=[...text.matchAll(/Valor\s+a\s+pagar\s*(?:R\$)?\s*:?\s*(?:R\$)?\s*([\d.]+,\d{2})\b/gi)];
+    if(totals.length!==1)return null;
+    const amountCents=Math.round(number(totals[0][1])*100);
+    if(!Number.isSafeInteger(amountCents)||amountCents<=0||amountCents>100000000)return null;
+    const dt=text.match(/Emiss[aã]o\s*:\s*(\d{2})\/(\d{2})\/(20\d{2})/i);
+    let date=dt?dt[3]+'-'+dt[2]+'-'+dt[1]:'';
+    if(date&&(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||key&&dt[3].slice(2)+dt[2]!==key.slice(2,6)))date='';
+    const count=Number(text.match(/Qtd(?:e)?\.?\s*total\s+de\s+itens\s*:?\s*(\d+)/i)?.[1]||0);
+    const items=[];
+    const rows=text.split(/\(\s*C[oó]digo\s*:/i);
+    for(let i=1;i<rows.length;i++){
+      const name=rows[i-1].trim().split('\n').pop().trim();
+      const m=rows[i].slice(0,550).match(/^\s*([\w.-]{1,48})\s*\)\s*Qtde?\.?\s*:\s*([\d.,]+)\s*UN\s*:\s*([a-z]{1,6})\d*\s*Vl\.?\s*Unit\.?\s*:\s*([\d.]+,\d{1,10})\s*Vl\.?\s*Total\s*:?\s*([\d.]+,\d{2})\b/i);
+      if(!m||!name||name.length>120||/cpf|cnpj|chave de acesso|@|\d{11}/i.test(name))continue;
+      const quantity=number(m[2]),unitPrice=number(m[4]),total=number(m[5]);
+      if(!(quantity>0&&unitPrice>0&&total>0&&Math.abs(quantity*unitPrice-total)<0.021))continue;
+      items.push({name,code:m[1],quantity,unit:m[3].toUpperCase(),unitPrice,total});
+    }
+    const sum=items.reduce((s,it)=>s+Math.round(it.total*100),0);
+    const discount=Math.round(number(text.match(/Descontos?\s*(?:R\$)?\s*:?\s*([\d.]+,\d{2})/i)?.[1]||'0')*100);
+    const complete=items.length>0&&items.length<=200&&items.length===rows.length-1&&(!count||count===items.length)&&sum-discount===amountCents;
+    return {merchant:header[1].trim().slice(0,100),date,amountCents,items:complete?items:[],key,discount:complete?discount:0};
+  }
+  root.AlicerceNfceSP=Object.freeze({link,parse,plain});
+})(globalThis);

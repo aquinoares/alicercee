@@ -2575,6 +2575,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
   <script src="/assets/alicerce-classification-rules.js"></script>
+  <script src="/assets/nfce-sp.js"></script>
   <script src="/assets/alicerce-documents-v2.js"></script>
   <script src="/assets/alicia-cashflow.js"></script>
 <script src="/assets/alicia-analitica.js"></script>
@@ -3226,6 +3227,15 @@ body:is([data-theme="claro"],[data-theme="marinho"]) .al-gastos-premium{--ag-pai
 #ocr-v2-review{padding:16px;border-radius:21px;background:linear-gradient(155deg,#448cff10,transparent 52%),var(--surface);font-size:13px}
 #alicerce-assistant-messages > :last-child{scroll-margin-top:84px}
 #ocr-v2-review .btn.btn-primary{background:#2862bd;color:#fff;border-color:#3876da}
+#nfce-import{width:min(90vw,400px);margin:auto;border-radius:22px;background:var(--surface);color:var(--text);padding:20px;border:1px solid var(--line)}
+#nfce-import::backdrop{background:#010916b8}
+#nfce-import h2{font-size:18px}
+#nfce-import p,#nfce-import a{font-size:14px;margin:12px 0;line-height:1.45;color:var(--text2)}
+#nfce-import a{color:var(--accent)}
+#nfce-import textarea{display:block;background:var(--surface2);color:var(--text);width:100%;height:115px;font:inherit;padding:12px;margin:15px 0;border-radius:13px;border:1px solid var(--line)}
+.nfce-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;font-size:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.nfce-row small{display:block;color:var(--text2);font-size:12px;margin-top:4px}
+.nfce-row b{white-space:nowrap}
 #ocr-v2-review h2{font-size:17px;letter-spacing:-.03em;margin-bottom:3px}
 #ocr-v2-review .ocr-hint{color:var(--text2);font-size:12px;margin:0 0 14px}
 #ocr-v2-review .ocr-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:9px}
@@ -7378,6 +7388,11 @@ AlicerceIA.enviarMensagem=async function(question){
     this._responderOcrIndeterminado();
     return;
   }
+  if(Store.userId&&Store.lang==='pt'&&(window.AlicerceNfceSP?.link(message)||(/CNPJ/i.test(message)&&/valor\s+a\s+pagar/i.test(message)&&/Qtde|NFC-e/i.test(message)))){
+    if(input)input.value='';
+    this.abrirImportacaoFiscal(message);
+    return;
+  }
   this._messages.push({role:'user',text:message});
   const agendaReply=Store.lang==='pt'?alicerceConsultaAgenda(questionForEngine):'';
   if(agendaReply){this._responderNoChat(agendaReply);return;}
@@ -7879,6 +7894,8 @@ AlicerceIA.solicitarFoto=function(mode){
   this._pendingSpeechButton=null;
   var labels=this._textoPrivacidade();
   this._mostrarAvisoPrivacidade(labels.photo,labels.continue);
+  const box=document.getElementById('alicerce-assistant-privacy');
+  if(box&&Store.lang==='pt')box.querySelector('p').insertAdjacentHTML('afterend','<label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="nfce-online" style="width:18px;flex:none">Consultar a SEFAZ-SP pelo Alicerce quando houver QR fiscal. Só o link será enviado, sem a foto.</label>');
 };
 AlicerceIA.toggleMicrofone=function(){
   this.mostrarAvisoDitado();
@@ -7917,10 +7934,11 @@ AlicerceIA.cancelarAvisoPrivacidade=function(){
 };
 AlicerceIA.confirmarAvisoPrivacidade=function(){
   var action=this._pendingPrivacyAction;
+  const online=document.getElementById('nfce-online')?.checked;
   this.cancelarAvisoPrivacidade();
   if(action==='camera'||action==='gallery'){
     var input=document.getElementById(action==='gallery'?'alicerce-assistant-gallery':'alicerce-assistant-photo');
-    if(input)input.click();
+    if(input){input.dataset.fiscalOwner=online?String(Store.userId):'';input.click();}
   }
 };
 AlicerceIA.pararAudio=function(){
@@ -8365,7 +8383,72 @@ AlicerceIA._mostrarLeituraCupomMercado=function(text){
   render();
   return true;
 };
-AlicerceIA._mostrarDocumentoV2=function(text,qrRaw){
+AlicerceIA.abrirImportacaoFiscal=function(initial){
+  if(!Store.userId||this._photoBusy)return;
+  const owner=String(Store.userId);
+  const box=document.getElementById('nfce-import');
+  if(!box||box.open)return;
+  const field=box.querySelector('textarea'),button=box.querySelector('.btn-primary'),notice=box.querySelector('p');
+  field.value=initial||'';
+  notice.textContent='Cole o link do QR Code para consultar a SEFAZ pelo Alicerce. Se já abriu a nota, cole o texto da página inteira para ler no aparelho.';
+  box.showModal();
+  button.onclick=async()=>{
+    if(button.disabled||String(Store.userId)!==owner)return;
+    const raw=field.value.trim(),qr=AlicerceNfceSP.link(raw);
+    const fromLink=/^https?:\/\//i.test(raw);
+    if(fromLink&&!qr){notice.textContent='Cole o link completo da NFC-e de São Paulo, copiado do QR Code.';return;}
+    button.disabled=true;
+    notice.textContent=qr?'Consultando a SEFAZ-SP…':'Conferindo os itens…';
+    const note=qr?await this.consultarFiscal(qr,owner):AlicerceNfceSP.parse(raw);
+    button.disabled=false;
+    if(!box.isConnected||!box.open||String(Store.userId)!==owner)return;
+    if(!note){
+      notice.textContent=qr?'A consulta não retornou a nota. Abra o portal, selecione e copie o texto da página inteira e cole aqui.':'Não encontrei o estabelecimento e o total. Copie a página completa da NFC-e de SP.';
+      if(qr){box.querySelector('a').href=qr.url;box.querySelector('a').hidden=false;}
+      return;
+    }
+    box.close();
+    await this.revisarFiscal(note,qr,owner);
+  };
+  box.onclose=()=>{field.value='';box.querySelector('a').hidden=true;box.querySelector('a').removeAttribute('href');};
+};
+AlicerceIA.consultarFiscal=async function(qr,owner){
+  try{
+    const {data}=await window.alicerceSupabase.auth.getSession();
+    const s=data?.session;
+    if(!s?.access_token||s.user?.id!==owner||String(Store.userId)!==owner)return null;
+    const res=await fetch('/api/nfce',{method:'POST',cache:'no-store',redirect:'error',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.access_token},
+      body:JSON.stringify({url:qr.url}),signal:AbortSignal.timeout(11500)});
+    if(!res.ok)return null;
+    const note=await res.json();
+    return note.key===qr.key&&note.amountCents>0&&Array.isArray(note.items)?note:null;
+  }catch{return null;}
+};
+AlicerceIA.revisarFiscal=async function(note,qr,owner){
+  let token=Store._uid();
+  if(note.key){
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(owner+'|'+note.key));
+    token='nfce-'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  if(String(Store.userId)!==owner||Store.screen!=='assistente')return;
+  this._receiptOCR='';this._receiptDraft=null;this._pixProofDraft=null;
+  this._documentDraftV2=null;this._qrConsultaUrl=qr?.url||'';
+  if((Store.movements||[]).some(m=>m.userId===owner&&(m.documentToken===token||m.analysis?.purchaseId===token))){
+    this._responderNoChat('Essa nota já foi registrada nos seus gastos.');return;
+  }
+  const market=/mercado|atacad|padaria/i.test(note.merchant);
+  this._documentDraftV2={ownerId:owner,kind:'receipt',token,amountCents:note.amountCents,
+    date:note.date,merchant:note.merchant,category:market?'comida':'',
+    subcategory:market?(/padaria/i.test(note.merchant)?'padaria':'mercado'):'',
+    fiscalItems:note.items,discount:note.discount};
+  let msg=note.merchant+' · '+fmtMoney(note.amountCents/100)+'\n';
+  msg+=note.items.length?(note.items.length===1?'1 item conferido.':note.items.length+' itens conferidos.'):'Não consegui conferir a soma dos produtos. Só o total será usado.';
+  if(!note.date)msg+=' Informe a data da compra.';
+  this._responderNoChat(msg+' Confira antes de salvar.');
+  document.querySelector('#alicerce-assistant-messages > :last-child')?.scrollIntoView({block:'start'});
+};
+AlicerceIA._mostrarDocumentoV2=function(text,qrRaw,unavailable){
   const parser=window.AlicerceDocumentsV2;
   if(!parser)return false;
   const doc=parser.parse(text,Store.userId ? Store.settings?.displayName : '');
@@ -8393,6 +8476,7 @@ AlicerceIA._mostrarDocumentoV2=function(text,qrRaw){
       msg+='\n'+(missing.length?(doc.conflict||doc.dateConflict?'Encontrei dados diferentes. Confira ':'Não consegui ler ')+missing.join(' e ')+'.':'Já pagou ou ainda está em aberto?');
     }
   }
+  if(unavailable)msg=doc?'A SEFAZ não retornou a nota. Usei a foto.\n'+msg:'A consulta automática não retornou a nota. Abra a SEFAZ e cole o texto da página aqui.';
   if(!this._documentDraftV2||!Store.userId)msg+='\nNada foi salvo.';
   this._photoTextPending=false;
   if(!Array.isArray(this._messages))this._messages=[];
@@ -8414,6 +8498,15 @@ AlicerceIA.renderDocumentoV2=function(){
   const title=d.kind==='bill'?'Conta de consumo':d.kind==='receipt'?'Nota de compra':d.purpose?'Pagamento via Pix · '+d.purpose:'Despesa via Pix';
   const classified=alicerClassificationPairIsValid(c,d.subcategory);
   let h='<section class="af-card" id="ocr-v2-review"><h2>Conferir documento</h2><p class="ocr-hint">Leitura no aparelho · Só salvo após sua confirmação.</p>';
+  if(d.fiscalItems){
+    h=h.replace('Leitura no aparelho','NFC-e de São Paulo');
+    if(d.fiscalItems.length){
+      h+='<details><summary>Conferir produtos ('+d.fiscalItems.length+')</summary>';
+      for(const it of d.fiscalItems)h+='<div class="nfce-row"><span>'+esc(it.name)+'<small>'+esc(it.quantity.toLocaleString('pt-BR',{maximumFractionDigits:6})+' '+it.unit)+' × '+fmtMoney(it.unitPrice)+'</small></span><b>'+fmtMoney(it.total)+'</b></div>';
+      if(d.discount)h+='<div class="nfce-row">Desconto <b>− '+fmtMoney(d.discount/100)+'</b></div>';
+      h+='</details><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input style="width:18px;height:18px" type="checkbox" checked id="nfce-items">Incluir produtos nas pastas de consumo</label>';
+    }
+  }
   h+='<div class="ocr-pair"><label>Valor (R$)<input id="ocr-v2-amount" inputmode="decimal" type="number" placeholder="0,00" min="0.01" step="0.01" max="1000000" value="'+(d.amountCents===null?'':(d.amountCents/100).toFixed(2))+'"></label>';
   h+='<label>'+(d.kind==='bill'?'Vencimento':'Data')+'<input id="ocr-v2-date" type="date" value="'+esc(d.date||'')+'"></label></div>';
   h+='<label>Descrição<input id="ocr-v2-description" maxlength="120" value="'+esc(d.kind==='receipt'&&d.merchant?d.merchant:title)+'"></label>';
@@ -8448,10 +8541,16 @@ AlicerceIA.salvarDocumentoV2=function(btn){
   if(status==='pago'&&(!window.AlicerceFinanceV2.date(paidDate)||paidDate>Clock.today()||!['pix','dinheiro','debito'].includes(method))){showToast('Confirme a data real e a forma de pagamento.');return;}
   if(alicerceDocumentoOCRSuspeito(description)||alicerceDocumentoOCRSuspeito(merchant)){showToast('Use apenas a descrição e o estabelecimento, sem colar a nota.');return;}
   const same=(Store.movements||[]).filter(r=>r&&(!r.userId||String(r.userId)===String(Store.userId))&&r.tipo==='despesa'&&Math.round(Number(r.valor)*100)===Math.round(amount*100)&&[r.data,r.dataPagamento,r.dataVencimento].some(v=>v===date||status==='pago'&&v===paidDate));
-  if((Store.movements||[]).some(r=>r&&r.userId===Store.userId&&r.documentToken===d.token)){showToast('Documento já registrado.');return;}
+  if((Store.movements||[]).some(r=>r&&r.userId===Store.userId&&(r.documentToken===d.token||r.analysis?.purchaseId===d.token))){showToast('Documento já registrado.');return;}
   if(same.length&&!window.confirm('Existe outro gasto desse valor na data informada. Confira se é o mesmo pagamento. Criar um novo lançamento?'))return;
+  const includeItems=d.fiscalItems?.length&&document.getElementById('nfce-items')?.checked;
+  if(includeItems&&Math.round(amount*100)!==d.amountCents){showToast('O valor mudou. Confira o total ou desmarque a inclusão dos produtos.');return;}
   btn.disabled=true;
   const payload={tipo:'despesa',descricao:description,estabelecimento:merchant,valor:amount,data:date,status,categoria:category,subcategoria:subcategory,forma:status==='pago'?method:'',source:'ocr-v2',documentToken:d.token};
+  if(d.fiscalItems){
+    payload.source='nfce-sp';
+    payload.analysis={origin:'receipt_ocr',financialRole:'consumption',purchaseId:d.token,items:includeItems?d.fiscalItems:[]};
+  }
   if(d.kind==='bill')payload.dataVencimento=date;
   if(status==='pago')payload.dataPagamento=paidDate;
   const saved=Store.addMovement(payload);
@@ -8499,6 +8598,8 @@ AlicerceIA.processarFoto=async function(input){
   var file=input&&input.files&&input.files.length?input.files[0]:null;
   if(!file)return;
   var ownerId=String(Store.userId||'');
+  const online=ownerId&&input.dataset?.fiscalOwner===ownerId;
+  if(input.dataset)delete input.dataset.fiscalOwner;
   var status=document.getElementById('alicerce-assistant-status');
   var camera=document.getElementById('alicerce-assistant-camera');
   var worker=null;
@@ -8520,12 +8621,17 @@ AlicerceIA.processarFoto=async function(input){
   if(status)status.textContent='Procurando QR Code na foto...';
   try{qrText=await this._scanQRCodeFile(file)}
   catch(error){console.warn('QR não identificado; usando OCR.',error)}
-  // QR identifica a origem fiscal, mas NUNCA interrompe a leitura da foto.
-  // O usuário não precisa sair do Alicerce para obter os dados que estão visíveis.
-  if(status)status.textContent=this._validarQRNfce(qrText)
-    ?'QR Code encontrado. Alicia está lendo também os dados impressos...'
-    :'Lendo texto da nota na foto...';
+  const fiscal=window.AlicerceNfceSP?.link(qrText);
+  let unavailable=false;
   try{
+    if(online&&fiscal){
+      if(status)status.textContent='Consultando os produtos na SEFAZ-SP…';
+      const note=await this.consultarFiscal(fiscal,ownerId);
+      if(String(Store.userId)!==ownerId||Store.screen!=='assistente')return;
+      if(note){await this.revisarFiscal(note,fiscal,ownerId);return;}
+      unavailable=true;
+    }
+    if(status)status.textContent='Lendo o texto da foto no aparelho…';
     var ocr=await this._loadPhotoOcr();
     worker=await ocr.createWorker('por',1,{
       workerPath:'/assets/vendor/ocr/worker.min.js',corePath:'/assets/vendor/ocr/core',langPath:'/assets/vendor/ocr/lang',
@@ -8559,7 +8665,8 @@ AlicerceIA.processarFoto=async function(input){
     if(status)status.textContent='A conta mudou durante a leitura. O resultado foi descartado.';
     return;
   }
-  if(this._mostrarDocumentoV2(extracted,qrText))return;
+  if(Store.screen!=='assistente')return;
+  if(this._mostrarDocumentoV2(extracted,qrText,unavailable))return;
   this._qrConsultaUrl='';
   if(!extracted){
     this._responderOcrIndeterminado();
@@ -8714,13 +8821,15 @@ function renderAssistente(){
   if(AlicerceIA._receiptDraft&&AlicerceIA._receiptDraft.ownerId===String(Store.userId||'')){
     html+='<button type="button" class="btn btn-primary btn-sm mt-2" onclick="AlicerceIA.conferirNotaLida()">Conferir e registrar compra</button>';
   }
+  html+='<dialog id="nfce-import"><h2>Importar NFC-e de SP</h2><p>Cole o link do QR Code para consultar a SEFAZ pelo Alicerce. Se já abriu a nota, cole o texto da página inteira para ler no aparelho.</p><a hidden target="_blank" rel="noopener noreferrer">Abrir SEFAZ-SP</a><textarea autocomplete="off" aria-label="Link ou texto da nota" placeholder="Link ou texto da nota" maxlength="450000"></textarea><button type="button" class="btn btn-primary btn-block">Conferir nota</button><button type="button" class="btn btn-secondary btn-block mt-2" onclick="this.closest(\'dialog\').close()">Cancelar</button></dialog>';
   if(AlicerceIA._qrConsultaUrl&&AlicerceIA._validarQRNfce(AlicerceIA._qrConsultaUrl)){
-    html+='<button type="button" class="btn btn-secondary btn-sm mt-2" onclick="AlicerceIA.abrirConsultaQR()">Consultar nota na SEFAZ</button>';
+    html+='<button type="button" class="btn btn-secondary btn-sm mt-2" onclick="AlicerceIA.abrirConsultaQR()">Consultar nota na SEFAZ</button><button type="button" class="btn btn-secondary btn-sm mt-2" onclick="AlicerceIA.abrirImportacaoFiscal()">Colar texto da nota</button>';
   }
   html+='<form class="alicerce-assistant-composer" onsubmit="AlicerceIA.enviarMensagem();return false;">';
   html+='<input type="file" id="alicerce-assistant-photo" accept="image/jpeg,image/png,image/webp,image/bmp" capture="environment" style="display:none" onchange="AlicerceIA.processarFoto(this)">';
   html+='<input type="file" id="alicerce-assistant-gallery" accept="image/jpeg,image/png,image/webp,image/bmp" style="display:none" onchange="AlicerceIA.processarFoto(this)">';
   html+='<details class="alicia-tools" id="alicia-chat-tools" onkeydown="if(event.key===\'Escape\'){this.open=false;this.querySelector(\'summary\').focus()}"><summary id="alicia-chat-plus" aria-label="Abrir ferramentas da Alicia">+</summary><div class="alicia-tools-menu" aria-label="Ferramentas da Alicia" onclick="if(event.target.closest(\'button\'))this.parentElement.open=false;">';
+  if(Store.lang==='pt')html+='<button type="button" class="alicia-tools-action" onclick="AlicerceIA.abrirImportacaoFiscal()">'+icon('file')+'<span>Importar NFC-e de SP</span></button>';
   html+='<button class="alicerce-assistant-camera" type="button" aria-label="Anexar comprovante da galeria" title="Anexar comprovante da galeria" onclick="AlicerceIA.solicitarFoto(\'gallery\')">'+icon('file')+'<span>Galeria e comprovantes</span></button>';
   html+='<button class="alicerce-assistant-camera" id="alicerce-assistant-camera" type="button" aria-label="'+esc(ui.camera)+'" title="'+esc(ui.camera)+'" onclick="AlicerceIA.solicitarFoto()">'+icon('camera')+'<span>'+esc(ui.camera)+'</span></button>';
   html+='<button class="alicerce-assistant-mic" id="alicerce-assistant-mic" type="button" aria-label="'+esc(ui.mic)+'" title="'+esc(ui.mic)+'" aria-pressed="false" onclick="AlicerceIA.toggleMicrofone()"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"></path></svg><span>'+esc(ui.mic)+'</span></button>';

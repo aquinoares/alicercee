@@ -12,7 +12,7 @@
     "test:properties": "node tests/finance-properties.mjs",
     "build:finance": "node scripts/build-finance-vendor.mjs && npm run test:finance && npm run test:properties && npm run test:classification && npm run test:documents && npm run test:ocr-engine",
     "test:classification": "node tests/classification-rules.mjs",
-    "test:documents": "node tests/documents-v2.mjs",
+    "test:documents": "node tests/documents-v2.mjs && node tests/nfce-sp.mjs",
     "test:ocr-engine": "node tests/ocr-engine-smoke.mjs"
   },
   "devDependencies": {

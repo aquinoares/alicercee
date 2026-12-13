@@ -16,14 +16,24 @@ if(/shampoo|sabonete|creme dental|escova dental|desodorante|absorvente|papel hig
 if(/remedio|medicamento|vitamina|farmacia|curativo/.test(v))return 'saude';
 if(/racao|areia gato|petisco pet/.test(v))return 'pets';
 if(/lampada|pilha|bateria|utensilio|pano de prato/.test(v))return 'casa';
-if(/arroz|feijao|farinha|farofa|leite|cafe|acucar|carne|frango|biscoito|bisc |pao|macarrao|oleo|ovo|iogurte|queijo|manteiga|fruta|banana|tomate|batata|refrigerante|suco|agua mineral/.test(v))return 'alimentacao';
+if(/arroz|feijao|farinha|farofa|leite|cafe|acucar|carne|frango|biscoito|bisc |pao|macarrao|lamen|hortifruti|abacate|oleo|ovo|iogurte|queijo|manteiga|fruta|banana|tomate|batata|refrigerante|suco|agua mineral/.test(v))return 'alimentacao';
 return 'outros';
 }
 function key(){return 'consumptionReceiptsV1'}
-function records(){
+function archived(){
 if(typeof Store==='undefined'||!Store.userId)return [];
 var v=Store.settings&&Store.settings[key()];
 return Array.isArray(v)?v.filter(function(x){return x&&x.ownerId===String(Store.userId)}):[];
+}
+function records(){
+  const notes=archived();
+  if(typeof Store==='undefined'||!Store.userId)return notes;
+  for(const m of Store.movements||[]){
+    if(m?.userId!==Store.userId||m.source!=='nfce-sp'||m.status==='cancelado'||!m.analysis?.items?.length)continue;
+    notes.push({id:m.id,ledgerMovementId:m.id,date:m.data,total:m.valor,merchant:m.estabelecimento,
+      items:m.analysis.items.map(it=>({...it,folder:folder(it.name)}))});
+  }
+  return notes;
 }
 function parse(raw){
 var lines=String(raw||'').replace(/\r/g,'').split('\n').map(function(line){return line.trim().replace(/\s+/g,' ')}).filter(Boolean);
@@ -96,7 +106,7 @@ list.push({name:clean(parts[0]),quantity:q,total:value,folder:folder(parts[0])})
 if(bad){alert('Corrija as linhas inválidas antes de arquivar.');return}
 if(!list.length&&!confirm('Arquivar somente os dados gerais da nota, sem produtos?'))return;
 var keyFiscal=String(receipt&&receipt.fiscalKey||'');
-var prev=records();
+var prev=archived();
 if(keyFiscal&&prev.some(function(x){return x.fiscalKey===keyFiscal})){alert('Esta chave fiscal já foi arquivada nesta conta.');return}
 var total=num(receipt&&receipt.total)||null;
 var note={id:'nota-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),ownerId:String(Store.userId),createdAt:new Date().toISOString(),date:clean(receipt&&receipt.date),merchant:clean(receipt&&receipt.merchant),fiscalKey:keyFiscal,total:total,items:list,ledgerMovementId:null};
@@ -200,7 +210,7 @@ categories.forEach(function(cat){
 var rows=[];data.forEach(function(r){(r.items||[]).forEach(function(x){if(x.folder===cat[0])rows.push({item:x,receipt:r})})});
 var sum=rows.reduce(function(a,x){return a+x.item.total},0);
 html+='<details style="border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0"><summary><strong>'+escape(cat[1])+'</strong> · '+rows.length+' itens · '+money(sum)+'</summary>';
-rows.slice(-60).reverse().forEach(function(x){html+='<div style="border-top:1px solid var(--line);padding:8px 0;font-size:12px"><strong>'+escape(x.item.name)+'</strong><div>'+escape(x.item.quantity)+' un. · '+money(x.item.total)+' · '+escape(x.receipt.merchant||'Local não identificado')+'</div></div>'});
+rows.slice(-60).reverse().forEach(function(x){html+='<div style="border-top:1px solid var(--line);padding:8px 0;font-size:12px"><strong>'+escape(x.item.name)+'</strong><div>'+escape(x.item.quantity)+' '+escape(x.item.unit||'un.')+' · '+money(x.item.total)+' · '+escape(x.receipt.merchant||'Local não identificado')+'</div></div>'});
 html+='</details>';
 });
 html+='<details><summary>Notas arquivadas ('+data.length+')</summary>';
