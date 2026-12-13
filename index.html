@@ -2763,7 +2763,6 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 .vf-deck-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 1px 10px}
 .vf-deck-nav>button{flex:0 0 44px;min-height:44px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:24px;line-height:1;cursor:pointer}
 .vf-deck-nav>button:disabled{opacity:.3;cursor:default}
-.vf-deck-heading{flex:1;min-width:0;text-align:center}.vf-deck-heading strong{font-size:16px;display:block;letter-spacing:-.02em}.vf-deck-heading small{font-size:10px;color:var(--text2);display:block;margin-top:3px;font-variant-numeric:tabular-nums}
 .vf-deck-tabs{display:flex;gap:3px;overflow-x:auto;scrollbar-width:none;padding:2px 0 9px;max-width:100%}
 .vf-deck-tabs::-webkit-scrollbar,.vf-deck-track::-webkit-scrollbar{display:none}
 .vf-deck-tabs button{min-height:42px;flex:0 0 auto;padding:0 11px;border:1px solid var(--line);border-radius:12px;font-size:11px;color:var(--text2);background:var(--surface);white-space:nowrap}
@@ -2775,19 +2774,37 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 .vf-deck .vf-card{box-shadow:none}
 .vf-deck-panel .visao-hero{border-radius:24px}
 .vf-deck button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.vf-deck-hint{text-align:center;color:var(--text2);font-size:11px;margin:5px 0 10px}
 @media(prefers-reduced-motion:reduce){.vf-deck-track,.vf-deck-tabs{scroll-behavior:auto}}
 
 .visao-financeira .vf-deck{display:block;position:relative;max-width:100%;box-sizing:border-box}
 .visao-financeira .vf-deck-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center;width:100%;box-sizing:border-box}
 .visao-financeira .vf-deck-nav>button{width:44px;min-width:44px;padding:0;position:relative}
-.visao-financeira .vf-deck-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:100%;overflow:visible}
-.visao-financeira .vf-deck-tabs>button{width:100%;min-width:0;padding:5px 2px;white-space:normal;position:relative}
+.visao-financeira .vf-deck-tabs{padding:2px;gap:6px;min-width:0;scroll-padding-inline:4px}
+.visao-financeira .vf-deck-tabs>button{min-height:44px;font-size:13px;padding:0 13px;border-radius:22px}
+.visao-financeira .vf-deck-nav>button{background:transparent;border:0}
+.vf-deck-heading{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#al-instinct-vision{padding:22px 20px 10px;background:radial-gradient(ellipse at 100% 0,#24447580,transparent 70%),linear-gradient(135deg,#182234,#101722);border-color:#94baff40;box-shadow:inset 0 1px #ffffff0d}
+#al-instinct-vision .ai-kicker{color:#bccde6;letter-spacing:.09em;font-size:11px}
+#al-instinct-vision .ai-major{font-size:clamp(28px,9vw,42px);margin:7px 0}
+#al-instinct-vision .ai-track{margin:22px 0 12px;gap:2px;height:7px}
+#al-instinct-vision .ai-grid{margin:0 0 18px}
+#al-instinct-vision .ai-grid>div{border:0;padding:0;background:none}
+#al-instinct-vision small{font-size:12px;color:#ced9eb}
+#al-instinct-vision .ai-grid small:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#87b6ff;margin-right:6px}
+#al-instinct-vision .ai-grid>div:first-child small:before{background:#fa9097}
+.vf-ledger-line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid #ffffff20;background:transparent;color:#d9e4f6;font-size:13px;text-align:left}
+.vf-ledger-line strong{font-size:16px;color:white;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#al-instinct-vision details summary{cursor:pointer;font-size:13px;color:#c2d9ff;padding:14px 0;border-top:1px solid #ffffff20}
+#al-instinct-vision .ai-muted{font-size:12px;color:#bfcce0}
+#al-instinct-vision details .ai-muted{margin:8px 0}
+#visao-saldo .visao-premium-copy small{display:block;font-size:13px;overflow-wrap:anywhere}
+.visao-financeira .vf-deck-tabs{mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent);padding-inline:16px}
+#al-behavior{background:linear-gradient(135deg,#182234,#101722)}
+#al-behavior .ai-kicker{color:#bccde6}
 .visao-financeira .vf-deck-track{display:block;position:relative;overflow:visible;scroll-snap-type:none;height:auto;touch-action:pan-y}
 .visao-financeira .vf-deck-panel{display:block;width:100%;min-width:0;max-width:100%;padding:0 1px 4px}
 .visao-financeira .vf-deck-panel[hidden]{display:none!important}
 .visao-financeira :is(.vf-deck-nav button,.vf-deck-tabs button,summary,.vf-card button){scroll-margin-block:85px 100px}
-.visao-financeira .vf-deck-hint{margin:5px 0 10px}
 .vf-deck-panel>.al-instinct{margin:0 0 10px}
 .vf-deck-panel>.visao-details{margin-bottom:10px}
 .vf-deck-panel[data-title="Recuperação"] .al-recovery-preview{margin-top:0}
@@ -11921,20 +11938,48 @@ function alicerceBehaviorCard(){
   const core=window.AlicerceFinanceV2,b=core&&core.behavior(Store,Clock.today());
   if(!b||Store.lang==='en'||Store.lang==='es')return '';
   const money=n=>fmtMoney(n/100),max=Math.max(b.totalCents,b.previousCents,1);
-  let out='<section id="al-behavior" class="al-instinct" data-risk="false"><div class="ai-kicker">Memória financeira · 14 dias</div><div class="ai-major">'+money(b.totalCents)+'</div><div class="ai-muted">Compras e despesas pagas registradas · sem pagamentos de dívidas vinculados</div>';
-  if(!b.count)return out+'<p class="ai-muted">Ainda não há gastos confirmados neste período. Isso não significa que não houve gastos.</p></section>';
+  let out='<section id="al-behavior" class="al-instinct" data-risk="false"><div class="ai-kicker">Gastos pagos</div><div class="ai-muted">Exclui pagamentos vinculados a dívidas</div>';
+  if(!b.count)return out+'<p class="ai-muted">Sem gastos confirmados nos últimos 14 dias.</p></section>';
   out+='<div class="ai-grid"><div><small>Últimos 14 dias</small><strong>'+money(b.totalCents)+'</strong><div class="ai-track"><i style="width:'+100*b.totalCents/max+'%;background:#81a8f6"></i></div></div><div><small>14 dias anteriores</small><strong>'+money(b.previousCents)+'</strong><div class="ai-track"><i style="width:'+100*b.previousCents/max+'%;background:#a39bb8"></i></div></div></div>';
-  if(b.comparable)out+='<div class="ai-muted">'+(b.changePercent>0?'+'+b.changePercent+'%':b.changePercent+'%')+' nos gastos registrados. Compare apenas os lançamentos conhecidos.</div>';
-  else out+='<div class="ai-muted">Histórico insuficiente para concluir uma tendência.</div>';
+  if(b.comparable)out+='<div class="ai-muted">'+(b.changePercent>0?'+'+b.changePercent+'%':b.changePercent+'%')+' em relação aos 14 dias anteriores.</div>';
+  else out+='<div class="ai-muted">Sem histórico para comparar.</div>';
   if(b.patterns.length){const p=b.patterns[0];out+='<div class="ai-grid"><div><small>Padrão mais relevante</small><strong>'+esc(alicerceBehaviorLabel(p))+'</strong><small>'+p.count+' gastos em '+p.days+' dias distintos</small></div><div><small>Valor acumulado</small><strong>'+money(p.totalCents)+'</strong></div></div>';}
   if(b.flexibleCents>0){out+='<div class="ai-muted ai-green">'+money(b.flexibleCents)+' em gastos que você confirmou como flexíveis e não contratuais.'+(b.opportunity.fullCount?' Simulação: poderiam quitar '+b.opportunity.fullCount+' conta(s) atuais se o valor estivesse livre.':'')+'</div>';}
-  if(b.unclassifiedCents>0)out+='<div class="ai-muted" style="margin-top:8px">'+money(b.unclassifiedCents)+' ainda precisam de contexto. Não foram tratados como desperdício.</div>';
+  if(b.unclassifiedCents>0)out+='<div class="ai-muted" style="margin-top:8px">'+money(b.unclassifiedCents)+' sem finalidade confirmada.</div>';
   out+='<button type="button" class="ai-link" onclick="go(\'assistente\');AlicerceIA.enviarMensagem(\'Quais são meus padrões de consumo?\')">Entender meus hábitos '+icon('arrowRight','ico-xs')+'</button>';
   return out+'</section>';
+}
+function visaoResumo(view){
+  const money=n=>fmtMoney(n/100);
+  const late=view.overdueCents,other=view.openCents-late;
+  const count=view.openCount===1?'1 conta':view.openCount+' contas';
+  let h='<section class="al-instinct" id="al-instinct-vision"><div class="ai-kicker">Total em aberto</div>';
+  h+='<div class="ai-major">'+money(view.openCents)+'</div><div class="ai-muted">'+(view.hasRecords?count+' · todos os períodos':'Sem registros confirmados')+'</div>';
+  if(view.openCents){
+    h+='<div class="ai-track" aria-hidden="true">';
+    if(late)h+='<i style="background:#fa9097;flex:'+late+'"></i>';
+    if(other)h+='<i style="background:#87b6ff;flex:'+other+'"></i>';
+    h+='</div>';
+    h+='<div class="ai-grid"><div><small>Em atraso</small><strong class="'+(late?'ai-red':'')+'">'+money(late)+'</strong></div><div><small>Demais contas</small><strong>'+money(other)+'</strong></div></div>';
+  }
+  h+='<div class="vf-ledger-line"><span>Despesas pagas no mês</span><strong>'+money(view.spentCents)+'</strong></div>';
+  if(view.unknownDebtCount)h+='<button type="button" class="vf-ledger-line" onclick="visaoDeckGo(1)">A confirmar '+icon('arrowRight','ico-xs')+'<strong>'+money(view.unknownDebtCents)+'</strong></button>';
+  const due=window.AliciaDebtFollowup?.getDueAlerts?.()||[];
+  const today=Clock.today(),dueToday=due.filter(r=>r.dueDate===today);
+  if(due.length)h+='<button type="button" class="vf-ledger-line" onclick="go(\'alerts\')">'+(dueToday.length?'Vence hoje <strong>'+fmtMoney(dueToday.reduce((n,r)=>n+r.amount,0))+'</strong>':'Ver vencimentos e lembretes')+icon('arrowRight','ico-xs')+'</button>';
+  h+='<details id="vf-month-breakdown"><summary>Detalhes do mês</summary>';
+  h+='<div class="ai-muted">Dos pagamentos do mês, '+money(view.debtPaymentsCents)+' foram vinculados a dívidas.</div>';
+  const soon=due.filter(r=>r.dueDate>today);
+  if(soon.length)h+='<div class="ai-muted">Próximos 7 dias · '+fmtMoney(soon.reduce((n,r)=>n+r.amount,0))+'</div>';
+  if(view.extraIncomeCents)h+='<div class="ai-muted">Renda extra · '+money(view.extraIncomeCents)+'</div>';
+  if(view.discretionaryCents&&view.consequence.fullCount)h+='<div class="ai-muted">Na simulação, '+money(view.discretionaryCents)+' em gastos opcionais cobririam '+view.consequence.fullCount+' conta(s) em aberto.</div>';
+  if(view.unclassifiedCents)h+='<div class="ai-muted">Gastos sem finalidade confirmada · '+money(view.unclassifiedCents)+'</div>';
+  return h+alicerceSpendingReviewSummary()+'</details></section>';
 }
 function alicerceInstinctCard(scope){
   const core=window.AlicerceFinanceV2,view=core&&core.awareness(Store,Clock.today());
   if(!view||Store.lang==='en'||Store.lang==='es')return '';
+  if(scope==='vision')return visaoResumo(view);
   const money=n=>fmtMoney(n/100),risk=view.overdueCents>0;
   let html='<section class="al-instinct" id="al-instinct-'+scope+'" data-risk="'+risk+'"><div class="ai-kicker">Realidade financeira</div><div class="ai-muted">Dívidas confirmadas em aberto</div><div class="ai-major'+(risk?' ai-red':'')+'">'+money(view.openCents)+'</div><div class="ai-muted">'+(view.hasRecords?view.openCount+' conta(s) · todos os períodos':'Sem histórico suficiente para avaliar sua situação')+'</div>';
   html+='<div class="ai-grid"><div><small>Em atraso</small><strong'+(risk?' class="ai-red"':'')+'>'+money(view.overdueCents)+'</strong></div><div><small>Gasto confirmado no mês</small><strong>'+money(view.spentCents)+'</strong></div><div><small>Pagamentos de dívidas vinculados</small><strong class="ai-green">'+money(view.debtPaymentsCents)+'</strong></div><div><small>Sem confirmação</small><strong>'+money(view.unknownDebtCents)+'</strong></div></div>';
@@ -11943,13 +11988,13 @@ function alicerceInstinctCard(scope){
   else if(view.unclassifiedCents>0)html+='<div class="ai-muted">'+money(view.unclassifiedCents)+' em gastos ainda sem finalidade confirmada. Não foram classificados como desperdício.</div>';
   if(view.extraIncomeCents>0)html+='<div class="ai-muted ai-green" style="margin-top:7px">Renda extra identificada no mês: '+money(view.extraIncomeCents)+'</div>';
   html+='<button type="button" class="ai-link" onclick="go(\'rendaExtra\')">Recuperação financeira · Renda extra '+icon('arrowRight','ico-xs')+'</button>';
-  if(scope==='home'||scope==='vision'){
+  if(scope==='home'){
     const due=window.AliciaDebtFollowup&&AliciaDebtFollowup.getDueAlerts?AliciaDebtFollowup.getDueAlerts():[];
     const todayDue=due.filter(r=>r.dueDate===Clock.today()),soon=due.filter(r=>r.dueDate>Clock.today());
     if(todayDue.length||soon.length)html+='<div class="ai-grid"><div><small>Vence hoje</small><strong class="ai-red">'+fmtMoney(todayDue.reduce((n,r)=>n+r.amount,0))+'</strong></div><div><small>Próximos 7 dias</small><strong>'+fmtMoney(soon.reduce((n,r)=>n+r.amount,0))+'</strong></div></div>';
     if(due.length)html+='<button type="button" class="ai-link" onclick="go(\'alerts\')">Conferir vencimentos e lembretes '+icon('arrowRight','ico-xs')+'</button>';
   }
-  if(scope==='home'||scope==='vision')html+=alicerceSpendingReviewSummary()+'<button type="button" class="ai-link" onclick="go(\'spendingReview\')">Recuperar gastos esquecidos '+icon('arrowRight','ico-xs')+'</button>';
+  if(scope==='home')html+=alicerceSpendingReviewSummary()+'<button type="button" class="ai-link" onclick="go(\'spendingReview\')">Recuperar gastos esquecidos '+icon('arrowRight','ico-xs')+'</button>';
   if(scope==='home')html+='<button type="button" class="ai-link" onclick="go(\'visao\')">Entender minhas finanças '+icon('arrowRight','ico-xs')+'</button>';
   return html+'</section>';
 }
@@ -15526,7 +15571,7 @@ function visaoDeckPanel(title,body,i,current){
 }
 function visaoDeckHTML(panels){
   const current=Math.min(panels.length-1,visaoDeckInitial());
-  return '<section class="vf-deck" aria-label="Painéis financeiros"><div class="vf-deck-nav"><button type="button" id="vf-deck-prev" aria-label="Card anterior" onclick="visaoDeckGo(vfDeckIndex-1)"'+(current===0?' disabled':'')+'>‹</button><div class="vf-deck-heading" aria-live="polite"><strong id="vf-deck-title">'+esc(panels[current].title)+'</strong><small id="vf-deck-count">'+(current+1)+' / '+panels.length+'</small></div><button type="button" id="vf-deck-next" aria-label="Próximo card" onclick="visaoDeckGo(vfDeckIndex+1)"'+(current===panels.length-1?' disabled':'')+'>›</button></div><div class="vf-deck-tabs" role="group" aria-label="Escolher painel financeiro">'+panels.map((p,i)=>'<button type="button" aria-pressed="'+(i===current)+'" aria-controls="vf-panel-'+i+'" onclick="visaoDeckGo('+i+')">'+esc(p.title)+'</button>').join('')+'</div><div class="vf-deck-track" id="vf-deck-track" onkeydown="visaoDeckKeys(event)" tabindex="0" aria-label="Deslize ou use as setas para ver outros painéis">'+panels.map((p,i)=>visaoDeckPanel(p.title,p.body,i,current)).join('')+'</div><p class="vf-deck-hint">Deslize para os lados ou escolha um assunto</p></section>';
+  return '<section class="vf-deck" aria-label="Painéis financeiros"><div class="vf-deck-nav"><button type="button" id="vf-deck-prev" aria-label="Card anterior" onclick="visaoDeckGo(vfDeckIndex-1)"'+(current===0?' disabled':'')+'>‹</button><div class="vf-deck-heading" aria-live="polite"><strong id="vf-deck-title">'+esc(panels[current].title)+'</strong><small id="vf-deck-count">'+(current+1)+' / '+panels.length+'</small></div><div class="vf-deck-tabs" role="group" aria-label="Escolher painel financeiro">'+panels.map((p,i)=>'<button type="button" aria-pressed="'+(i===current)+'" aria-controls="vf-panel-'+i+'" onclick="visaoDeckGo('+i+')">'+esc(p.title)+'</button>').join('')+'</div><button type="button" id="vf-deck-next" aria-label="Próximo card" onclick="visaoDeckGo(vfDeckIndex+1)"'+(current===panels.length-1?' disabled':'')+'>›</button></div><div class="vf-deck-track" id="vf-deck-track" onkeydown="visaoDeckKeys(event)" tabindex="0" aria-label="Deslize ou use as setas para ver outros painéis">'+panels.map((p,i)=>visaoDeckPanel(p.title,p.body,i,current)).join('')+'</div></section>';
 }
 function visaoDeckGo(i){
   const track=document.getElementById('vf-deck-track');if(!track||!Number.isInteger(i)||i<0||i>=track.children.length)return;
@@ -15535,7 +15580,10 @@ function visaoDeckGo(i){
   const title=document.getElementById('vf-deck-title'),count=document.getElementById('vf-deck-count'),prev=document.getElementById('vf-deck-prev'),next=document.getElementById('vf-deck-next');
   if(title)title.textContent=panels[i].dataset.title;if(count)count.textContent=(i+1)+' / '+panels.length;
   if(prev)prev.disabled=i===0;if(next)next.disabled=i===panels.length-1;
-  track.parentElement.querySelectorAll('.vf-deck-tabs button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+  const tabs=track.parentElement.querySelector('.vf-deck-tabs');
+  Array.from(tabs.children).forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+  const active=tabs.children[i];
+  tabs.scrollLeft+=active.getBoundingClientRect().left-tabs.getBoundingClientRect().left+(active.offsetWidth-tabs.clientWidth)/2;
 }
 function visaoDeckKeys(event){
   if(event.target!==event.currentTarget)return;
@@ -15573,8 +15621,11 @@ function visaoDebtDashboard(){
   let h='<section class="vf-card vf-debt-v3" id="vf-debt-v3"><div class="vf-v3-kicker">Situação das dívidas</div><div class="vf-debt-total">'+money(d.openCents)+'</div><div class="vf-progress-caption">Total confirmado a pagar · todos os períodos</div>';
   h+='<div class="vf-debt-layout"><div class="vf-debt-ring" style="background:'+ring+'" role="img" aria-label="'+esc('Vencidas: '+pct+'% do valor em aberto')+'"><span><strong>'+pct+'%</strong>em atraso</span></div><div class="vf-debt-legend">';
   groups.filter(g=>g.value||g.label!=='Sem vencimento').forEach(g=>{h+='<div><i style="background:'+g.color+'"></i><span>'+g.label+'</span><strong>'+money(g.value)+'</strong></div>';});
-  h+='</div></div><button type="button" class="vf-review" onclick="visaoOpenArea(\'visao-dividas\');AliciaDebtFollowup.setPaymentFilter(\'confirmar\');visaoOpenArea(\'visao-dividas\')"><span>A confirmar · '+d.unknownCount+' registro(s)</span><strong>'+money(d.unknownCents)+'</strong></button>';
-  h+='<p class="vf-progress-caption" style="margin:7px 0 0">Valores sem confirmação não entram no total a pagar.</p>';
+  h+='</div></div>';
+  if(d.unknownCount){
+    h+='<button type="button" class="vf-review" onclick="visaoOpenArea(\'visao-dividas\');AliciaDebtFollowup.setPaymentFilter(\'confirmar\');visaoOpenArea(\'visao-dividas\')"><span>A confirmar · '+d.unknownCount+' registro(s)</span><strong>'+money(d.unknownCents)+'</strong></button>';
+    h+='<p class="vf-progress-caption" style="margin:7px 0 0">Valores sem confirmação não entram no total a pagar.</p>';
+  }
   if(d.next)h+='<div class="vf-next"><span><small>Próximo vencimento · '+esc(fmtDate(d.next.date))+'</small>'+esc(d.next.description)+'</span><strong>'+money(d.next.amountCents)+'</strong></div>';
   h+='<button type="button" class="vf-action" onclick="visaoOpenArea(\'visao-dividas\')">Conferir contas e pagamentos '+icon('arrowRight','ico-xs')+'</button></section>';
   const debt=h;h='';
@@ -15651,14 +15702,14 @@ function renderVisao(){
   if(lang==='pt'&&Store.userId){
     const debt=visaoDebtDashboard(),oblig=visaoObligationCards();
     const flow=window.AlicerceCashflow?visaoPremiumSection('visao-fluxo-detalhes','Análise do fluxo de caixa','Receitas, despesas e previsões','trend',window.AlicerceCashflow.renderCards(Store,Clock.today()),false):'';
-    const recovery='<section class="vf-card"><div class="vf-head"><div><h2>Seu próximo passo</h2><p>Simule sem alterar suas contas</p></div></div><label for="vf-recovery-amount" class="form-label">Valor disponível para quitar (R$)</label><input id="vf-recovery-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Ex.: 300" oninput="document.getElementById(\'vf-recovery-result\').innerHTML=alicerceRecoveryHTML(this.value)"><div id="vf-recovery-result" class="al-recovery-preview" aria-live="polite">'+alicerceRecoveryHTML('')+'</div><button type="button" class="vf-action" onclick="go(\'rendaExtra\')">Registrar renda extra '+icon('arrowRight','ico-xs')+'</button><button type="button" class="vf-action" onclick="go(\'spendingReview\')">Conferir gastos esquecidos '+icon('arrowRight','ico-xs')+'</button></section>';
+    const recovery='<section class="vf-card"><div class="vf-head"><div><h2>Simular quitação</h2><p>Sem alterar suas contas</p></div></div><label for="vf-recovery-amount" class="form-label">Quanto você tem disponível?</label><input id="vf-recovery-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="R$ 300,00" oninput="document.getElementById(\'vf-recovery-result\').innerHTML=alicerceRecoveryHTML(this.value)"><div id="vf-recovery-result" class="al-recovery-preview" aria-live="polite">'+alicerceRecoveryHTML('')+'</div><button type="button" class="vf-action" onclick="go(\'rendaExtra\')">Registrar renda extra '+icon('arrowRight','ico-xs')+'</button><button type="button" class="vf-action" onclick="go(\'spendingReview\')">Conferir gastos esquecidos '+icon('arrowRight','ico-xs')+'</button></section>';
     html+=visaoDeckHTML([
-      {title:'Realidade',body:alicerceInstinctCard('vision')+visaoPremiumSection('visao-saldo','Saldo disponível','Referência e movimentações','wallet',hero,false)},
+      {title:'Realidade',body:alicerceInstinctCard('vision')+visaoPremiumSection('visao-saldo','Saldo estimado',v.saldoInformado?fmtMoney(v.disponivel):'Informar saldo real','wallet',hero,false)},
       {title:'Dívidas',body:debt.debt+oblig.month+'<!-- alicia-debt-deck-slot -->'},
       {title:'Recuperação',body:recovery+'<!-- alicia-planning-deck-slot -->'},
       {title:'Comportamento',body:alicerceBehaviorCard()+visaoCategoryCard()+analytics},
       {title:'Fluxo',body:visaoFlowCard(visaoCashSeries(Store,agora,12),6)+flow},
-      {title:'Futuro',body:debt.projection+oblig.history+commitments+report}
+      {title:'Futuro',body:debt.projection+(oblig.history?visaoPremiumSection('vf-year-details','Evolução anual','','trend',oblig.history,false):'')+commitments+report}
     ]);
   }else html+=hero+'<h2 class="visao-section-eyebrow">'+esc(labels.areas)+'</h2><!-- alicia-planning-premium-slot -->'+analytics+commitments+report;
   return html+'</div>';

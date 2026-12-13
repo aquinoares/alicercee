@@ -4255,3 +4255,29 @@ test('Alertas mostram dívidas parcialmente pagas, contas de hoje e lembretes ve
   expect(alerts.some(a=>a.reminderId==='rem')).toBeTruthy();
   expect(alerts.some(a=>a.text.includes('Já pago'))).toBeFalsy();
 });
+
+test('Visão financeira separa pagamentos, atrasos e valores a confirmar em telas pequenas',async({page})=>{
+  await page.setViewportSize({width:320,height:700});
+  await prepararTelaSemNuvem(page,'visao');
+  await page.evaluate(()=>{
+    Store.userId='visao-resumo';
+    Store.movements=[
+      {id:'old',tipo:'despesa',descricao:'Luz',valor:150,status:'pendente',data:'2024-01-01'},
+      {id:'now',tipo:'despesa',descricao:'Água',valor:350,status:'pendente',data:Clock.today()},
+      {id:'paid',tipo:'despesa',descricao:'Mercado',valor:127,status:'pago',data:Clock.today()}
+    ];
+    Store.commitments=[{id:'check',tipo:'conta',descricao:'Internet',valor:50,data:Clock.today()}];
+    document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();
+    visaoDeckInit();
+  });
+  const card=page.locator('#al-instinct-vision');
+  await expect(card.locator('.ai-major')).toContainText('500,00');
+  await expect(card.locator('.ai-red')).toContainText('150,00');
+  await expect(card.locator('.vf-ledger-line').filter({hasText:'Despesas pagas'})).toContainText('127,00');
+  await expect(card.getByRole('button',{name:/A confirmar/})).toContainText('50,00');
+  await expect(page.locator('#visao-saldo summary small')).toBeVisible();
+  await expect(card.locator('details')).not.toHaveAttribute('open','');
+  await card.locator('summary').click();
+  await expect(card.locator('details')).toHaveAttribute('open','');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});
