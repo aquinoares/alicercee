@@ -4545,8 +4545,10 @@ test('Alícia orienta nova foto, aproveita a leitura parcial e só salva com con
 import {text as couponText,url as couponLink,key as couponKey} from './fixtures/nfce-sp.mjs';
 
 async function openFiscalChat(page){
+  await page.context().route('https://www.nfce.fazenda.sp.gov.br/**',route=>route.abort());
   await prepararTelaSemNuvem(page,'home');
   await page.evaluate(()=>{
+    Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{}});
     Store.userId='fiscal-test';
     Store.settings.alicerceLegalAcceptance={termsVersion:ALICERCE_POLITICAS_TERMOS_VERSAO,privacyVersion:ALICERCE_POLITICAS_PRIVACIDADE_VERSAO,acceptedAt:new Date().toISOString()};
     Store.save=()=>{};
@@ -4574,7 +4576,8 @@ test('NFC-e SP importa o texto localmente e salva a compra uma vez com itens nas
 });
 test('NFC-e SP consulta só o link autorizado e mantém a leitura local se o portal recusar',async({page})=>{
   await openFiscalChat(page);
-  let calls=0;
+  let calls=0,device=0;
+  await page.route('**/NFCeConsultaPublica/**',route=>{device++;return route.abort()});
   const note=await page.evaluate(x=>AlicerceNfceSP.parse(x),couponText);
   await page.route('**/api/nfce',async route=>{
     expect(route.request().postDataJSON()).toEqual({url:couponLink});
@@ -4602,6 +4605,7 @@ test('NFC-e SP consulta só o link autorizado e mantém a leitura local se o por
     }
   }
   expect(calls).toBe(2);
+  expect(device).toBe(1);
   await expect(page.getByRole('button',{name:/Colar texto|Usar captura|Importar NFC-e/})).toHaveCount(0);
 });
 
@@ -4609,8 +4613,11 @@ test('NFC-e SP não consulta link sem autorização e não mostra a chave no cha
   await openFiscalChat(page);
   let calls=0;
   await page.route('**/api/nfce',route=>{calls++;return route.fulfill({status:502,json:{available:false}})});
+  let device=0;
+  await page.route('**/NFCeConsultaPublica/**',route=>{device++;return route.abort()});
   page.once('dialog',d=>d.dismiss());
   await page.evaluate(x=>AlicerceIA.enviarMensagem(x),couponLink);
+  expect(device).toBe(0);
   expect(calls).toBe(0);
   page.once('dialog',d=>d.accept());
   await page.evaluate(x=>AlicerceIA.enviarMensagem(x),couponLink);
@@ -4686,4 +4693,79 @@ test('A mesma foto preenche produtos e data ausentes na consulta parcial',async(
   await expect(page.locator('.nfce-row')).toHaveCount(2);
   await expect(page.locator('.nfce-row').first()).toContainText('1,115 KG');
   await expect(page.locator('#ocr-v2-review input[type=radio]:checked')).toHaveCount(0);
+});
+
+async function previewFiscal(page,withCode){
+  await openFiscalChat(page);
+  const image=withCode?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAhIAAAISAQAAAACxRhsSAAAE8UlEQVR4nO2dTW7kOAyFH8cGsrSBHKCOorpBHymYI80NrKPUAQLIywA2OAuSkiodpBdd5a6peVwYju18kACC4p9UovhdyX/9NgIggwwyyCCDDDLIIIOMxhCXEcAqgiwiAHYRmQFkGeFvAch5je/PNx4HGWR8y0iqqloA5JMqUhksvlItu2lsu+iCQVVV9Zpxi3GQQca3jDWsYyqAWVFgUBF5UTmHYsYLdOb18eZCxv+BsY6mrLb4J/0QXQAgz7vdyfmQcZBBRpPx84N8HqD5tEEwFUgWQJICAox2ucs4yCDjWzFH0/3TQZF0AzBtsLsUbqgZ1fpd92/Lo8yFjKdnZBGP7bG+KNLlRe3O3YBB5a0M9qecsVu4f/txkEHGl2LLeCueKrBB8wwxo2qXeAFgF+2/v9U4yCDjW4kFfIMuGBT4lHQCPKwCAF2mzS9NuO6TcXeGK9wyuS/qmohB3TW90sn4JFKs9E/JOIbRx1HNni6x2ruhnartDAVmHEXGkQxPM2UZNiTdBZjeJdb8YUOWQSWVfVRgH9Xf7iMwvUeK6lHmQsbzMsKeFnRuaIhbVktYeVjlzmwzqrSnZNyfgRYzhcZerfvNDUgFprHx50A9JeMoRmdPdYFH9O2FZ/dLtazhldKeknEk46oeVeMjs6KAh1AWYMW67/G+RiKAekrG3Rk16RRWdAHQp1MtTeUaG2kq91mpp2QcxLCYXTAVFUzFHqpH+bMo1hcVYNgEkwX9ANYZkpaPyAs8ylzIeF7GT/G+x0duT90NmFrJKopSyjw/Gccxan1fAWCLdOqPUu3p6+apUwxmcgUTzJ7ecBxkkPGtuJMZG026Z0t7YDmAQW1rCgDmT8n4Aww5T32vqZytfa8W+c0D+BDkU/tu5z4+Mg5m5HmX1muqf5+2yKSuI5Au3mvamlD9cutxkEHGl+LKlv4ZERnSD0G6COxS+08F03v0nU4bkE/byHifjIMYta8vGk5rZcqi/M/SnrVOwEeZCxnPz1hHWLHp79MGedPo3bcMVXRHI11EWsnqDuMgg4wvpfWhtCRqs7GqBfAo30qmUY9qTf20p2TcnRF6Ol0XT2NrVNT3o25qB6VM7EMh41hGp6ddPcpLUduVdqJeuk5U6ikZRzC6fXweJEVOv9tqaj0npS+jmvGlnpJxDKO3pwDwyZSaa1qT/d7Kf734U0/JuDuj6+uLTaetpS/iqP6AviH8A9pTMo5j9P2nvrMkAvzeKwV+avmfGEeRcRij7+urTdDtfClTTE9TVQNqRpV9fWQcxuj6+sSKp+urChDN0u3LVKDIc4GkMkuLsh5nLmQ8L+Nqu17cdUa1HeNTD/Izd3VhHEXGcYw+L/XZIdVaqNLIVdUD0bnuk3Ekoz/QzD3V2ANdLaZ92LmmTbOpp2Qcwoh9fCbDpvnkXaeCaR+B9XVDWgCxu/IKe5alHi/5KHMh4+kZST1XKm8F/UJvTuoq8XsnU8sGqMr51uMgg4yvpctLpSiPthS/Sz0KpRPmT8n4cwyReRdd1hHIswdOqpcxXrRaaqm/fPKocyHjeRlx7MlHlzmVc2zYl7fSfl1q575oMo5ixGa8SQGsANJl3OCu6bvATuoHgHwGAOyj5h8FyHNhPz8ZRzGu/c6hnm9W66ZTO3WyvihgPz8ZhzJEf/3NLyQ/ylzIIIMMMsgggwwyyPjvM/4FjP/Ntp/wmNkAAAAASUVORK5CYII=':'';
+  await page.route('**/assets/vendor/jsQR.js',route=>route.fulfill({path:'node_modules/jsqr/dist/jsQR.js',contentType:'application/javascript'}));
+  await page.evaluate(async image=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=620;
+    const ctx=canvas.getContext('2d');
+    const img=new Image();
+    if(image){img.src=image;await img.decode()}
+    function draw(){
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,620,620);
+      if(image)ctx.drawImage(img,25,25,570,570);
+    }
+    draw();
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const stream=canvas.captureStream(12);
+      window.testTrack=stream.getVideoTracks()[0];
+      setTimeout(draw,70);
+      return stream;
+    };
+  },image);
+  await page.locator('#alicerce-assistant-camera').click();
+  await page.locator('#nfce-online').check();
+  await page.locator('.alicerce-assistant-privacy-confirm').click();
+}
+test('Câmera captura QR sintético e importa direto sem API, cookies ou OCR',async({page})=>{
+  let direct=0,api=0;
+  await page.route('**/api/nfce',route=>{api++;return route.abort()});
+  await page.route('**/NFCeConsultaPublica/**',async route=>{
+    direct++;
+    const req=route.request();
+    expect(decodeURIComponent(req.url())).toBe(couponLink);
+    expect(req.headers().authorization).toBeUndefined();
+    expect(req.headers().referer).toBeUndefined();
+    expect(await req.headerValue('cookie')).toBeNull();
+    await route.fulfill({headers:{'access-control-allow-origin':'*'},contentType:'text/html',body:couponText.replaceAll('\n','<br>')});
+  });
+  await previewFiscal(page,true);
+  await expect(page.locator('.nfce-row')).toHaveCount(11);
+  await expect(page.locator('#ocr-v2-amount')).toHaveValue('43.93');
+  expect(await page.evaluate(()=>window.testTrack.readyState)).toBe('ended');
+  expect([direct,api]).toEqual([1,0]);
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(0);
+});
+test('Fechar a câmera sem QR libera a câmera e não consulta a nota',async({page})=>{
+  await previewFiscal(page,false);
+  await expect(page.locator('#nfce-camera footer button')).toBeEnabled();
+  await page.getByRole('button',{name:'Fechar câmera'}).click();
+  await expect(page.locator('#nfce-camera')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.testTrack.readyState)).toBe('ended');
+});
+test('Recusa explícita com HTTP 200 usa a foto sem repetir a consulta',async({page})=>{
+  let api=0,direct=0;
+  await page.route('**/api/nfce',route=>{api++;return route.abort()});
+  await page.route('**/NFCeConsultaPublica/**',route=>{
+    direct++;
+    return route.fulfill({headers:{'access-control-allow-origin':'*'},contentType:'text/html',body:'<title>Request Rejected</title>The requested URL was rejected.'});
+  });
+  await page.addInitScript(()=>{
+    window.fakeOcr={createWorker:async()=>({recognize:async()=>({data:{text:'DANFE NFC-e Mercado\nTotal 22,50'}}),terminate:async()=>{}})};
+  });
+  await page.route('**/assets/vendor/ocr/tesseract.min.js',route=>route.fulfill({contentType:'application/javascript',body:'window.Tesseract=window.fakeOcr;'}));
+  await previewFiscal(page,true);
+  await expect(page.locator('#ocr-v2-amount')).toHaveValue('22.50');
+  expect([direct,api]).toEqual([1,0]);
+});
+test('Saída da conversa encerra a prévia sem capturar a nota',async({page})=>{
+  await previewFiscal(page,false);
+  await expect(page.locator('#nfce-camera footer button')).toBeEnabled();
+  await page.evaluate(()=>go('home'));
+  await expect(page.locator('#nfce-camera')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.testTrack.readyState)).toBe('ended');
 });

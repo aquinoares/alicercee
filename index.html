@@ -2576,6 +2576,18 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-finance-v2.js"></script>
   <script src="/assets/alicerce-classification-rules.js"></script>
   <script src="/assets/nfce-sp.js"></script>
+  <script src="/assets/nfce-camera.js"></script>
+  <style>
+#nfce-camera{position:fixed;inset:0;margin:auto;border:0;padding:0;width:min(100vw,540px);height:100dvh;max-width:100vw;max-height:100dvh;background:#070b13;color:white;overflow:hidden}
+#nfce-camera::backdrop{background:#050811ed}
+#nfce-camera video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#nfce-camera header,#nfce-camera footer{position:absolute;inset:0 0 auto;padding:calc(18px + env(safe-area-inset-top)) 22px 30px;background:linear-gradient(#050811ec,transparent);display:flex;align-items:center;justify-content:space-between}
+#nfce-camera button{border:none;border-radius:50%;background:#172436ca;color:white;width:44px;height:44px;font-size:28px}
+#nfce-camera div{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(68vw,44dvh,330px);aspect-ratio:1;border:2px solid #b3dbff;border-radius:24px;box-shadow:0 0 0 100vmax #0003;pointer-events:none}
+#nfce-camera footer{inset:auto 0 0;padding:32px 12px calc(25px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#050811ed);flex-direction:column;gap:15px;text-align:center;font-size:14px;text-shadow:0 1px 4px #000}
+#nfce-camera footer button{width:68px;height:68px;background:#fff;border:5px solid #142136;outline:2px solid #b3dbff}
+#nfce-camera button:disabled{opacity:.45}
+</style>
   <script src="/assets/alicerce-documents-v2.js"></script>
   <script src="/assets/alicia-cashflow.js"></script>
 <script src="/assets/alicia-analitica.js"></script>
@@ -6019,6 +6031,7 @@ const AlicerceIA = {
       if(typeof this.pararReconhecimento==='function')this.pararReconhecimento(true);
       if(typeof this.pararAudio==='function')this.pararAudio();
       this._userId=uid;
+      window.AlicerceCamera?.close();
       this._scanChoice=null;
       this._question='';
       this._answer='';
@@ -7908,6 +7921,19 @@ AlicerceIA.abrirCameraOuGaleria=function(action){
   const input=document.getElementById(action==='gallery'?'alicerce-assistant-gallery':'alicerce-assistant-photo');
   if(!input||this._photoBusy)return;
   input.dataset.fiscalOwner=this._scanChoice?.online?this._scanChoice.owner:'';
+  const choice=this._scanChoice;
+  if(action==='camera'&&choice?.online&&!choice.nativeOnly&&window.AlicerceCamera&&
+     navigator.mediaDevices?.getUserMedia&&window.HTMLDialogElement?.prototype.showModal){
+    window.AlicerceCamera.open({owner:choice.owner,read:()=>this._loadQRReader(),
+      submit:(file,qr)=>this.processarFoto({files:[file],dataset:{fiscalOwner:choice.owner}},qr),
+      fallback:()=>{
+        choice.nativeOnly=true;
+        const status=document.getElementById('alicerce-assistant-status');
+        if(status)status.textContent='Toque na câmera para fotografar com o celular.';
+        input.click();
+      }});
+    return;
+  }
   input.click();
 };
 AlicerceIA.solicitarFoto=function(mode){
@@ -8415,7 +8441,39 @@ AlicerceIA._mostrarLeituraCupomMercado=function(text){
   render();
   return true;
 };
+AlicerceIA._consultaNoAparelho=async function(qr,choice){
+  if(choice?.directUnavailable)return null;
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),3000);
+  try{
+    const res=await fetch(qr.url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',
+      cache:'no-store',redirect:'error',signal:controller.signal});
+    if(res.status===403||res.status===429)return {rejected:true};
+    if(!res.ok||!res.headers.get('content-type')?.includes('text/html')||!res.body)return null;
+    const reader=res.body.getReader(),decoder=new TextDecoder('utf-8');
+    let html='',size=0;
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      if((size+=value.byteLength)>1500000){controller.abort();return null}
+      html+=decoder.decode(value,{stream:true});
+    }
+    html+=decoder.decode();
+    if(AlicerceNfceSP.rejected(html))return {rejected:true};
+    return AlicerceNfceSP.parse(AlicerceNfceSP.plain(html),qr.key);
+  }catch{
+    // Browsers do not distinguish CORS failures from network errors here.
+    if(choice)choice.directUnavailable=true;
+    return null;
+  }finally{clearTimeout(timer)}
+};
 AlicerceIA.consultarFiscal=async function(qr,owner){
+  qr=window.AlicerceNfceSP.link(qr?.url);
+  if(!qr||String(Store.userId)!==owner)return null;
+  const choice=this._scanChoice;
+  const direct=await this._consultaNoAparelho(qr,choice);
+  if(String(Store.userId)!==owner||Store.screen!=='assistente'||choice!==this._scanChoice)return null;
+  if(direct)return direct;
   try{
     const {data}=await window.alicerceSupabase.auth.getSession();
     const s=data?.session;
@@ -8610,7 +8668,7 @@ AlicerceIA._mostrarLeituraContaEnergia=function(text){
   render();
   return true;
 };
-AlicerceIA.processarFoto=async function(input){
+AlicerceIA.processarFoto=async function(input,capturedQR){
   this._resetUser();
   this._photoTextPending=false;
   if(this._photoBusy)return;
@@ -8638,7 +8696,7 @@ AlicerceIA.processarFoto=async function(input){
   this._photoBusy=true;
   if(camera)camera.disabled=true;
   if(status)status.textContent='Lendo a nota…';
-  try{qrText=await this._scanQRCodeFile(file)}
+  try{qrText=capturedQR||await this._scanQRCodeFile(file)}
   catch(error){console.warn('QR não identificado; usando OCR.',error)}
   const fiscal=window.AlicerceNfceSP?.link(qrText);
   let unavailable=false,partial=null;
@@ -16364,6 +16422,7 @@ async function alicerceSetAnalyticsConsent(enabled){
 }
 
 async function doLogout(){
+  window.AlicerceCamera?.close();
   AlicerceIA._scanChoice=null;
   try{
     const sb=window.alicerceSupabase;
