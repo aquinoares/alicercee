@@ -36,3 +36,8 @@ assert.deepEqual([D.parse(roles,'Ana').direction,D.parse(roles,'Ana Souza').subc
 assert.equal(D.parse(roles.replace('Beto Dias','Ana Dias'),'Ana').direction,'unknown');
 assert.equal(D.parse(roles,'José').direction,'unknown');
 assert.equal(D.parse(roles.replace('Comprovante de Pix','Pix recebido\nComprovante de Pix'),'Ana').direction,'unknown');
+const spaced=D.parse('NFC - e\nPADARIA CENTRAL\nEmissão 05 / 12 / 2026\nTOTAL\nR$ 22, 50');
+assert.deepEqual([spaced.amountCents,spaced.date,spaced.category,spaced.subcategory],[2250,'2026-12-05','comida','padaria']);
+assert.equal(D.parse('DANFE NFC-e\nVLR. TOTAL 139,90').amountCents,13990);
+assert.equal(D.parse('DANFE NFC-e\nTOTAL DE TRIBUTOS 15,90\nSubtotal 18,00').amountCents,null);
+assert.equal(D.parse('DANFE NFC-e\nTOTAL 28,00\nTOTAL 25,00').amountCents,null);

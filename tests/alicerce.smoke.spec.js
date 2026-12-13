@@ -4504,3 +4504,40 @@ test('Amanhã limita o Início a dois itens e abre a agenda completa do dia na A
   await expect(page.locator(".al-home-upcoming")).toContainText("Outra data");
   await expect(page.locator(".al-home-upcoming .list-item")).toHaveCount(1);
 });
+
+test('Alícia orienta nova foto, aproveita a leitura parcial e só salva com confirmação',async({page})=>{
+  await prepararTelaSemNuvem(page,'home');
+  await page.evaluate(()=>{
+    Store.userId='teste-documento';
+    Store.settings.alicerceLegalAcceptance={termsVersion:ALICERCE_POLITICAS_TERMOS_VERSAO,privacyVersion:ALICERCE_POLITICAS_PRIVACIDADE_VERSAO,acceptedAt:new Date().toISOString()};
+    Store.save=()=>{};
+    Store.movements=[];
+    go('assistente');
+    AlicerceIA._responderOcrIndeterminado();
+  });
+  await expect(page.getByRole('button',{name:'Nova foto'})).toBeVisible();
+  await expect(page.locator('#ocr-v2-review')).toHaveCount(0);
+  await page.evaluate(()=>AlicerceIA._mostrarLeituraDocumento('DANFE NFC-e\nSUPERMERCADO CENTRAL\nTOTAL 10,00\nTOTAL 15,00\nEmissão 03/01/2025'));
+  await expect(page.locator('#alicerce-assistant-messages')).not.toContainText('Não consegui identificar');
+  await expect(page.locator('#alicerce-assistant-messages')).toContainText('Confira o valor');
+  await expect(page.locator('#ocr-v2-amount')).toHaveValue('');
+  await expect(page.locator('#ocr-v2-date')).toHaveValue('2025-01-03');
+  await expect(page.locator('#ocr-v2-subcategory')).toHaveValue('mercado');
+  await expect(page.locator('#ocr-v2-review input:checked')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Revisar produtos'})).toHaveCount(0);
+  for(const width of [320,390]){
+    await page.setViewportSize({width,height:844});
+    expect(await page.locator('#ocr-v2-review').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  }
+  await page.locator('#ocr-v2-amount').fill('15.00');
+  await page.getByRole('radio',{name:'Pago'}).check();
+  await expect(page.locator('#ocr-v2-paid-fields')).toBeVisible();
+  await page.getByRole('radio',{name:'Em aberto'}).check();
+  await expect(page.locator('#ocr-v2-paid-fields')).toBeHidden();
+  const save=page.getByRole('button',{name:'Salvar lançamento'});
+  await save.click();
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(0);
+  await page.locator('#ocr-v2-confirm').check();
+  await save.click();
+  expect(await page.evaluate(()=>Store.movements.map(m=>[m.valor,m.status,m.subcategoria]))).toEqual([[15,'pendente','mercado']]);
+});

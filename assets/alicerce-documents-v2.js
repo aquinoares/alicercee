@@ -22,9 +22,10 @@
       const line=lines[i],n=norm(line),m=n.match(rx);
       if(!m||exclude&&exclude.test(n))continue;
       // Match exact label or remainder of the same line, or a standalone value in the next line.
-      let values=extract(n.slice(m.index+m[0].length));
+      const tail=n.slice(m.index+m[0].length);
+      let values=extract(tail);
       const next=lines[i+1]||'';
-      if(!values.length&&/^\s*(?:R\$\s*)?[\d.,\/-]+\s*$/i.test(next))values=extract(next);
+      if(!values.length&&/^[\s:()r$.-]*$/.test(tail)&&/^\s*(?:R\$\s*)?[\d.,\/-]+\s*$/i.test(next))values=extract(next);
       candidates.push(...values);
     }
     return unique(candidates);
@@ -50,13 +51,18 @@
   function parse(raw,profileName){
     const lines=String(raw||'').slice(0,30000).replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
     const n=norm(lines.join(' '));if(n.length<20)return null;
-    const fiscal=/nota fiscal|nfce|nfc-e|danfe|cupom fiscal|documento auxiliar/.test(n);
+    const fiscal=/nota fiscal|\bnfc\s*[-–]?\s*e\b|danfe|cupom fiscal|documento auxiliar/.test(n);
     const energy=/energia eletrica|fatura de energia|\bkwh\b|neoenergia|enel|cpfl|cemig|energisa|equatorial|celpe|copel|celesc/.test(n);
     const water=/fatura de agua|conta de agua|sabesp|compesa|sanepar|cedae/.test(n);
     const utility=(energy||water)&&/vencimento|a pagar|competencia|referencia/.test(n);
     const pix=/\bpix\b/.test(n)&&/comprovante|transferencia|pix enviado|pix recebido|end to end/.test(n)&&!fiscal;
     const kind=pix?'pix':utility?'bill':fiscal?'receipt':null;
     if(!kind)return null;
+    // Repair spacing only within cents and full numeric dates, never infer missing digits.
+    if(kind!=='pix')for(let i=0;i<lines.length;i++){
+      lines[i]=lines[i].replace(/(\d),\s+(\d{2})(?!\d)/g,'$1,$2')
+        .replace(/\b(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2})\b/g,'$1/$2/$3');
+    }
     let total,when,paid={value:null,conflict:false},merchant='',direction='unknown',state='unknown';
     if(kind==='pix'){
       total=labeled(lines,/^(?:valor\s+(?:d[oa]\s+(?:pix|pagamento|transferencia|transacao)|enviado|transferido|recebido|pago)|total\s+(?:enviado|transferido|recebido|pago)|valor|total)\s*[:\-]?\s*/,money,excluded);
@@ -78,7 +84,7 @@
       when=labeled(lines,/\b(?:data\s*de\s*)?vencimento\s*[:\-]?\s*/,dates);
       merchant=providers.find(p=>new RegExp('\\b'+p+'\\b').test(n))||'';
     }else{
-      total=labeled(lines,/\b(?:valor\s*total(?:\s*da\s*nota)?|total\s*a\s*pagar|valor\s*a\s*pagar|total\s*r\$)\s*[:\-]?\s*/,money,excluded);
+      total=labeled(lines,/\b(?:valor\s*total(?:\s*da\s*nota)?|total\s*a\s*pagar|valor\s*a\s*pagar|total\s*r\$|^total(?=\s*(?:$|[:(\d-]|r\s*\$))|^vlr\.?\s*total\b)\s*[:\-]?\s*/,money,excluded);
       paid=labeled(lines,/\b(?:valor\s*pago|total\s*pago|valor\s*recebido)\s*[:\-]?\s*/,money,excluded);
       when=labeled(lines,/\b(?:data\s*(?:da\s*compra|de\s*emissao)?|emissao|emitid[oa]\s*em)\s*[:\-]?\s*/,dates);
       if(!when.value&&!when.conflict)when=unique(lines.flatMap(dates));
@@ -86,8 +92,9 @@
       merchant=candidate||'';
     }
     const conflict=total.conflict||paid.conflict||!!(total.value&&paid.value&&total.value!==paid.value);
+    const food=kind==='receipt'&&merchant?(/padaria/i.test(merchant)?'padaria':'mercado'):'';
     const barberPix=kind==='pix'&&lines.some(l=>/^identificador\s*:\s*barbearia$/.test(norm(l)));
-    return {kind,purpose:barberPix?'Barbearia':'',amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,category:kind==='bill'?'moradia':barberPix&&direction==='out'?'beleza':'',subcategory:kind==='bill'?(water&&!energy?'agua':'energia'):barberPix&&direction==='out'?'barbearia':'',direction,state};
+    return {kind,purpose:barberPix?'Barbearia':'',amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,category:food?'comida':kind==='bill'?'moradia':barberPix&&direction==='out'?'beleza':'',subcategory:food||(kind==='bill'?(water&&!energy?'agua':'energia'):barberPix&&direction==='out'?'barbearia':''),direction,state};
   }
   function validateReview(input,today){
     const x=input||{},amount=Number(x.amount),date=String(x.date||''),d=new Date(date+'T00:00:00Z');
