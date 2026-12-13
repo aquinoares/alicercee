@@ -29,7 +29,7 @@ function records(){
   const notes=archived();
   if(typeof Store==='undefined'||!Store.userId)return notes;
   for(const m of Store.movements||[]){
-    if(m?.userId!==Store.userId||m.source!=='nfce-sp'||m.status==='cancelado'||!m.analysis?.items?.length)continue;
+    if(m?.userId!==Store.userId||!['nfce-sp','ocr-v2'].includes(m.source)||m.status==='cancelado'||!m.analysis?.items?.length)continue;
     notes.push({id:m.id,ledgerMovementId:m.id,date:m.data,total:m.valor,merchant:m.estabelecimento,
       items:m.analysis.items.map(it=>({...it,folder:folder(it.name)}))});
   }
@@ -70,7 +70,8 @@ var value=num(total[1]);
 var qt=quantity?Number(quantity[1].replace(',','.')):1;
 if(!value||!Number.isFinite(qt)||qt<=0||qt>10000)continue;
 if(/nota fiscal|supermercado|cnpj|documento|tributo|informac|emitid|consumidor|chave de acesso/i.test(norm(desc)))continue;
-items.push({name:desc,quantity:qt,total:value,folder:folder(desc)});
+var unit=printed?printed[0].match(/\d\s*(UN|KG|LT|L|PC|CX|PCT)\s+(?:[xX]\s*)?[\d.]+,\d{2}\s+[\d.]+,\d{2}$/i):detail.match(/\bun\s*:\s*([a-z]{1,6})/i);
+items.push({name:desc,quantity:qt,total:value,folder:folder(desc),unit:unit?unit[1].toUpperCase():'',unitPrice:printed?num(printed[3]):value/qt});
 if(items.length>=120)break;
 }
 return items;
