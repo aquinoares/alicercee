@@ -2807,7 +2807,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 .visao-financeira :is(.vf-deck-nav button,.vf-deck-tabs button,summary,.vf-card button){scroll-margin-block:85px 100px}
 .vf-deck-panel>.al-instinct{margin:0 0 10px}
 .vf-deck-panel>.visao-details{margin-bottom:10px}
-.vf-deck-panel[data-title="Recuperação"] .al-recovery-preview{margin-top:0}
+.vf-deck-panel[data-title="Quitação"] .al-recovery-preview{margin-top:0}
 .al-instinct-details{margin:10px 0}.al-instinct-details>summary{padding:12px 4px;cursor:pointer;color:var(--text2);font-size:12px}
 
 .visao-financeira .vf-card.vf-debt-v3{padding:18px 15px;background:linear-gradient(145deg,var(--surface),var(--surface2));border-radius:24px}
@@ -3020,11 +3020,11 @@ body[data-theme="claro"]:has(.visao-financeira),body[data-theme="marinho"]:has(.
 .ag-orb{width:52px;height:52px;padding:0;border:0;background:none;flex:0 0 52px;cursor:pointer}
 .ag-period{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px;padding:4px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
 .ag-period button{width:40px;height:38px;border-radius:10px;background:var(--surface2);font-size:22px;color:var(--text)}
-.ag-period strong{font-size:13px;text-transform:capitalize}
+.ag-period strong{font-size:13px}.ag-period strong:first-letter{text-transform:uppercase}
 .ag-hero{border-radius:24px;padding:20px;background:radial-gradient(circle at 100% 0%,transparent 67px,rgba(164,208,255,.17) 68px,rgba(164,208,255,.04) 69px,rgba(164,208,255,.04) 90px,rgba(164,208,255,.025) 91px,rgba(164,208,255,.025) 112px,transparent 113px),linear-gradient(135deg,#10243d,#152f49 60%,#193b50);border:1px solid rgba(137,182,236,.23);color:#f3f8ff}
-.ag-hero>small{color:#b9cde4;font-size:12px;display:block}
-.ag-hero>strong{font-size:clamp(27px,8vw,39px);font-weight:750;letter-spacing:-.045em;display:block;margin:8px 0 14px;overflow-wrap:anywhere}
-.ag-hero-foot{border-top:1px solid rgba(187,217,255,.17);display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;color:#c5daf4;font-size:12px}
+.ag-hero-foot small{color:#b9cde4;font-size:12px;display:block}
+.ag-hero-foot strong{font-size:clamp(27px,8vw,39px);font-weight:750;letter-spacing:-.045em;display:block;color:#f5f9ff;margin:4px 0 0;overflow-wrap:anywhere}
+.ag-hero-foot>div{min-width:0}.ag-hero-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#c5daf4;font-size:12px}
 .ag-hero-foot button{display:flex;align-items:center;gap:6px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);min-height:38px;padding:6px 12px;color:#f3f8ff}
 .ag-card,.ag-pending{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px 12px;margin:12px 0;min-width:0}
 .ag-pending{padding:0}
@@ -3052,6 +3052,39 @@ body[data-theme="claro"]:has(.visao-financeira),body[data-theme="marinho"]:has(.
 .ag-filters .gastos-categoria-chip{display:flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--text2);font-size:11px;min-height:38px;padding:7px 10px;cursor:pointer}
 .ag-filters .gastos-categoria-chip[aria-pressed=true]{background:var(--tint-accent);border-color:var(--accent);color:var(--text);font-weight:700}
 .ag-filters .gastos-categoria-chip svg{width:15px;height:15px}
+.ag-list{scroll-margin-top:74px}.ag-quick{scroll-margin-bottom:100px}.ag-item>summary{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.ag-item{overflow:hidden}
+.ag-item[open] .gastos-item-detail-hint{color:var(--accent)}
+.ag-item .gastos-item-details{padding:0 0 15px;color:var(--text2)}
+.ag-item .gastos-item-title{font-size:14px;letter-spacing:-.015em}
+.ag-item .gastos-item-amount{font-size:14px;font-variant-numeric:tabular-nums}
+.ag-item .gastos-item-subtitle{font-size:11px}
+.ag-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:650;margin-bottom:4px;color:var(--text2)}
+.ag-badge:before{content:"";height:6px;width:6px;border-radius:50%;background:currentColor}
+.al-gastos-premium{--ag-paid:#61dbad;--ag-open:#efc076;--ag-late:#ff929a}
+body:is([data-theme="claro"],[data-theme="marinho"]) .al-gastos-premium{--ag-paid:#096a49;--ag-open:#835100;--ag-late:#b52237}
+.ag-badge[data-state="pago"]{color:var(--ag-paid)}
+.ag-badge[data-state="pendente"]{color:var(--ag-open)}
+.ag-badge[data-state="atrasado"]{color:var(--ag-late)}
+.ag-quick{display:flex;gap:8px;margin:1px 0 12px}
+.ag-quick button{display:flex;align-items:center;justify-content:center;gap:7px;flex:1 1 0;min-width:0;min-height:44px;font:inherit;font-weight:700;padding:8px;border-radius:14px;background:var(--surface);border:1px solid var(--line);color:var(--ag-paid)}
+.ag-quick button[data-next="pendente"]{color:var(--ag-open)}
+.ag-quick button[data-next="atrasado"]{color:var(--ag-late)}
+.ag-quick button{background:color-mix(in srgb,currentColor 10%,transparent);border-color:color-mix(in srgb,currentColor 30%,transparent)}
+.ag-status-filter{display:flex;align-items:center;justify-content:space-between;gap:2px;border-radius:15px;padding:3px;background:var(--bg);margin:4px 0 10px}
+.ag-status-filter button{min-height:42px;flex:1 1 auto;font-size:12px;letter-spacing:-.02em;padding:0 3px;border:0;background:none;color:var(--text2);border-radius:12px}
+.ag-status-filter button[aria-pressed="true"]{color:var(--text);background:var(--surface);font-weight:750;box-shadow:0 1px 6px #0001}
+.ag-status-filter button[data-state="atrasado"]{color:var(--ag-late)}
+.ag-hero .ag-split{background:none;margin:12px 0 0;border:0;border-top:1px solid #ffffff2b;border-radius:0;padding:12px 0 0;color:#f5f9ff}
+.ag-hero .ag-split small{display:block;color:#c5daf4;margin-bottom:3px}
+.ag-hero .ag-split [data-late="true"] strong{color:#ffa6a6}
+.ag-hero .ag-split>div+div{border-left-color:#ffffff2b}
+.ag-split{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 16px}
+.ag-split>div{min-width:0;overflow-wrap:anywhere}
+.ag-split>div+div{padding-left:14px;border-left:1px solid var(--line)}
+.ag-split strong{display:block;font-size:clamp(15px,4vw,19px);font-variant-numeric:tabular-nums}
+.ag-split small{color:var(--text2);font-size:12px}
+.ag-split [data-late="true"] strong{color:var(--ag-late)}
 .ag-item{border-bottom:1px solid var(--line)}.ag-item:last-child{border-bottom:0}
 .ag-item>summary{display:grid;grid-template-columns:32px minmax(0,1fr) minmax(0,auto);align-items:center;gap:9px;padding:12px 0;list-style:none;cursor:pointer}
 .ag-item-icon{width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--tint-accent);color:var(--accent)}
@@ -10165,6 +10198,10 @@ if(Store.screen==='trafegoForm'&&!alPolAceiteTrafegoValido()){
 applyPremiumSkin();
 app.innerHTML=safeRender(()=>renderHeader()+renderScreen())+renderBottomNav();
   visaoDeckInit();
+  if(Store.screen==='gastos'){
+    const now=Clock.now(),midnight=new Date(now.getTime());midnight.setHours(24,0,0,100);
+    registerTimer(setTimeout(refreshGastoDay,midnight-now));
+  }
 if(Store.screen==='home'){
   try{}catch(e){console.error('Erro ao renderizar Visao Financeira:',e)}
 }
@@ -11067,7 +11104,6 @@ function renderScreen(){
       case 'insuranceAdd':return renderInsuranceAdd();
       case 'insuranceDetail':return renderInsuranceDetail();
       case 'rendaExtra':return renderRendaExtra();
-      case 'spendingReview':return renderSpendingReview();
       case 'financiamento':return renderFinanciamento();
       case 'consorcio':return renderConsorcio();
       case 'diagnostico':return renderDiagnostico();
@@ -11868,45 +11904,6 @@ function alicerceAbrirGastoCompromisso(date,id,source){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date)))return;
   go('gastos',{month:Number(date.slice(5,7)),year:Number(date.slice(0,4)),movementId:id,obligationSource:source});
 }
-function alicerceSpendingReviewSummary(){
-  const core=window.AlicerceFinanceV2,r=core&&core.spendingReview(Store,Clock.today());
-  if(!r)return '';
-  return '<div class="ai-muted" style="margin-top:8px">Conferência de gastos: '+(r.unexplainedCents>0?fmtMoney(r.unexplainedCents/100)+' ainda sem registro identificado':r.excessCents>0?'Os registros superam o valor declarado':'Valores coincidem no período')+'. Não entra no saldo.</div>';
-}
-function alicerceSpendingReviewHTML(r){
-  if(!r)return '<p>Informe quanto gastou ao todo e o período. Use somente despesas efetivamente pagas, sem transferências, benefícios ou compras no crédito ainda não pagas.</p>';
-  const money=n=>fmtMoney(n/100);
-  let out='<h3>Conferência do período</h3><div class="al-recovery-row"><span>Total informado por você</span><strong>'+money(r.declaredCents)+'</strong></div><div class="al-recovery-row"><span>Despesas pagas registradas</span><strong>'+money(r.recordedCents)+'</strong></div>';
-  if(r.unexplainedCents>0)out+='<p style="color:var(--negative);font-weight:750">'+money(r.unexplainedCents)+' ainda sem registro identificado.</p>';
-  else if(r.excessCents>0)out+='<p>Os registros superam o informado em '+money(r.excessCents)+'. Confira o período e o total.</p>';
-  else out+='<p>O total informado coincide com os registros. Confira se as despesas são as mesmas.</p>';
-  return out+'<p>Comparação aproximada. Não cria receita, despesa, dívida nem altera saldo. Pagamentos registrados como transferências não entram nesta comparação.</p>';
-}
-function alicerceSpendingReviewDraft(){
-  const core=window.AlicerceFinanceV2;
-  if(!core||!Store.userId)return null;
-  const read=id=>document.getElementById(id)?.value||'';
-  return {userId:String(Store.userId),start:read('sr-start'),end:read('sr-end'),amountCents:core.cents(read('sr-total'))};
-}
-function alicerceSpendingReviewUpdate(){
-  const core=window.AlicerceFinanceV2,target=document.getElementById('sr-preview');
-  if(target&&core)target.innerHTML=alicerceSpendingReviewHTML(core.spendingReview(Store,Clock.today(),alicerceSpendingReviewDraft()||{}));
-}
-function renderSpendingReview(){
-  const core=window.AlicerceFinanceV2,now=Clock.today(),r=core&&core.spendingReview(Store,now);
-  const start=r?r.start:dateShift(now,-13),end=r?r.end:now;
-  return '<div class="content al-add-premium al-add-form">'+alAddPremiumHead('Recuperar gastos','gastos','add','')+'<section class="al-add-fields"><p class="text-muted text-sm">Não lembra de cada compra? Informe o total de despesas pagas no período para comparar com seu histórico.</p><div class="form-group"><label class="form-label" for="sr-total">Total gasto (R$)</label><input id="sr-total" type="number" min="0.01" step="0.01" inputmode="decimal" value="'+(r?r.declaredCents/100:'')+'" oninput="alicerceSpendingReviewUpdate()"></div><div class="form-row"><div class="form-group"><label class="form-label" for="sr-start">De</label><input id="sr-start" type="date" max="'+now+'" value="'+esc(start)+'" onchange="alicerceSpendingReviewUpdate()"></div><div class="form-group"><label class="form-label" for="sr-end">Até</label><input id="sr-end" type="date" max="'+now+'" value="'+esc(end)+'" onchange="alicerceSpendingReviewUpdate()"></div></div><section id="sr-preview" class="al-recovery-preview" aria-live="polite">'+alicerceSpendingReviewHTML(r)+'</section><button type="button" class="btn btn-primary btn-block" onclick="alicerceSaveSpendingReview()">Guardar conferência</button>'+(r?'<button type="button" class="btn btn-secondary btn-block mt-2" onclick="alicerceRemoveSpendingReview()">Remover conferência</button>':'')+'<button type="button" class="btn btn-secondary btn-block mt-2" onclick="go(\'addGasto\')">Registrar compra que lembrei</button></section></div>';
-}
-function alicerceSaveSpendingReview(){
-  const core=window.AlicerceFinanceV2,d=alicerceSpendingReviewDraft();
-  if(!core||!d||!core.spendingReview(Store,Clock.today(),d)){showToast('Confira o valor e as datas (até 366 dias, sem data futura).');return;}
-  if(!confirm('Guardar esta conferência no lugar da anterior? Nenhum lançamento financeiro será criado.'))return;
-  Store.settings=Store.settings||{};Store.settings.spendingReviewV1=d;Store.save();showToast('Conferência guardada.');render();
-}
-function alicerceRemoveSpendingReview(){
-  if(!Store.userId||!Store.settings||!confirm('Remover somente a conferência? Seus lançamentos serão mantidos.'))return;
-  delete Store.settings.spendingReviewV1;Store.save();render();
-}
 function alicerceBehaviorLabel(row){
   return Interpreter.subDisplay(row.subcategory)||row.subcategory;
 }
@@ -11954,7 +11951,7 @@ function visaoResumo(view){
   if(view.extraIncomeCents)h+='<div class="ai-muted">Renda extra · '+money(view.extraIncomeCents)+'</div>';
   if(view.discretionaryCents&&view.consequence.fullCount)h+='<div class="ai-muted">Na simulação, '+money(view.discretionaryCents)+' em gastos opcionais cobririam '+view.consequence.fullCount+' conta(s) em aberto.</div>';
   if(view.unclassifiedCents)h+='<div class="ai-muted">Gastos sem finalidade confirmada · '+money(view.unclassifiedCents)+'</div>';
-  return h+alicerceSpendingReviewSummary()+'</details></section>';
+  return h+'</details></section>';
 }
 function alicerceInstinctCard(scope){
   const core=window.AlicerceFinanceV2,view=core&&core.awareness(Store,Clock.today());
@@ -11967,14 +11964,13 @@ function alicerceInstinctCard(scope){
   if(view.discretionaryCents>0&&view.consequence.fullCount>0)html+='<div class="ai-muted">Simulação: '+money(view.discretionaryCents)+' em gastos discricionários confirmados poderiam cobrir '+view.consequence.fullCount+' conta(s) em aberto hoje, se esse valor pudesse ter sido preservado.</div>';
   else if(view.unclassifiedCents>0)html+='<div class="ai-muted">'+money(view.unclassifiedCents)+' em gastos ainda sem finalidade confirmada. Não foram classificados como desperdício.</div>';
   if(view.extraIncomeCents>0)html+='<div class="ai-muted ai-green" style="margin-top:7px">Renda extra identificada no mês: '+money(view.extraIncomeCents)+'</div>';
-  html+='<button type="button" class="ai-link" onclick="go(\'rendaExtra\')">Recuperação financeira · Renda extra '+icon('arrowRight','ico-xs')+'</button>';
+  html+='<button type="button" class="ai-link" onclick="go(\'rendaExtra\')">Renda extra '+icon('arrowRight','ico-xs')+'</button>';
   if(scope==='home'){
     const due=window.AliciaDebtFollowup&&AliciaDebtFollowup.getDueAlerts?AliciaDebtFollowup.getDueAlerts():[];
     const todayDue=due.filter(r=>r.dueDate===Clock.today()),soon=due.filter(r=>r.dueDate>Clock.today());
     if(todayDue.length||soon.length)html+='<div class="ai-grid"><div><small>Vence hoje</small><strong class="ai-red">'+fmtMoney(todayDue.reduce((n,r)=>n+r.amount,0))+'</strong></div><div><small>Próximos 7 dias</small><strong>'+fmtMoney(soon.reduce((n,r)=>n+r.amount,0))+'</strong></div></div>';
     if(due.length)html+='<button type="button" class="ai-link" onclick="go(\'alerts\')">Conferir vencimentos e lembretes '+icon('arrowRight','ico-xs')+'</button>';
   }
-  if(scope==='home')html+=alicerceSpendingReviewSummary()+'<button type="button" class="ai-link" onclick="go(\'spendingReview\')">Recuperar gastos esquecidos '+icon('arrowRight','ico-xs')+'</button>';
   if(scope==='home')html+='<button type="button" class="ai-link" onclick="go(\'visao\')">Entender minhas finanças '+icon('arrowRight','ico-xs')+'</button>';
   return html+'</section>';
 }
@@ -12139,36 +12135,130 @@ function alicerceGastoStatus(row){
   if(row&&row.status==='pendente')return 'pendente';
   return 'indefinido';
 }
-function alicerceGastoStatusHTML(row){
+function gastoState(row){
   const state=alicerceGastoStatus(row);
-  const color=state==='pago'?'#166534':state==='pendente'?'#854d0e':'#475569';
-  const bg=state==='pago'?'#dcfce7':state==='pendente'?'#fef3c7':'#e2e8f0';
-  const label=state==='pago'?'PAGO':state==='pendente'?'EM ABERTO':'A CONFIRMAR';
-  return '<span style="display:inline-flex;align-self:flex-start;width:max-content;max-width:100%;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;line-height:1.3;letter-spacing:.04em;color:'+color+';background:'+bg+';margin-bottom:4px">'+label+'</span>';
+  return state==='pendente'&&row.dueDate&&row.dueDate<Clock.today()?'atrasado':state;
 }
-function alicerceGastoStatusEditavel(row){
-  return !!(row&&row.id&&!row.reconciliationV2&&!row.obligationMovementId&&!row.linkedPartial&&!row.loanId&&!row.fromCard&&!row.installmentId&&!row.commitmentId&&!row.cashMovementId&&row.status!=='recebido'&&(!row.userId||String(row.userId)===String(Store.userId)));
+function alicerceGastoStatusHTML(row){
+  const state=gastoState(row);
+  const label={pago:'Pago',pendente:'Em aberto',atrasado:'Atrasado',indefinido:'A confirmar'}[state]||'A confirmar';
+  return '<span class="ag-badge" data-state="'+esc(state)+'">'+label+'</span>';
 }
-function alicerceAlterarStatusGasto(id,source,next){
-  if(!Store.userId||!id||!['movement','card'].includes(source)||!['pago','pendente'].includes(next))return;
-  const rows=source==='card'?(Store.installments||[]):(Store.movements||[]);
-  const row=rows.find(x=>x&&String(x.id)===String(id)&&(source==='card'?x.tipo==='cartao'&&x.compraId:x.tipo==='despesa'));
-  if(!alicerceGastoStatusEditavel(row)){showToast('Não foi possível alterar este registro por aqui.');return;}
-  if(row.status===next)return;
-  if(!window.confirm(next==='pago'?'Confirmar que este valor já foi pago?':'Reabrir este pagamento?'))return;
-  if(source==='card'&&next==='pago'){
-    if(Store.settleOutgoingInstallment(row.id,Clock.today()))render();
-    else showToast('Confira a parcela e os pagamentos vinculados.');
-    return;
+function gastoActions(m){
+  if(!Store.userId||!m.id||alicerceDocumentoOCRSuspeito(m.descricao||''))return [];
+  if(m.obligationSource==='movement'){
+    if(m.status==='pago'&&(m.quickSettlement||m.installmentId&&Store.installments.some(i=>i.id===m.installmentId&&i.settlementId===m.id)))return ['reopen'];
+    if(m.reconciliationV2||m.installmentId||m.commitmentId||m.obligationMovementId||m.loanId||m.cashMovementId)return [];
   }
-  row.status=next;
-  if(Object.prototype.hasOwnProperty.call(row,'paymentStatus'))row.paymentStatus=next;
-  if(next==='pago')row.dataPagamento=Clock.today();
-  else delete row.dataPagamento;
-  Store.save();
-  showToast(next==='pago'?'Pagamento confirmado.':'Pagamento em aberto.');
-  render();
+  if(m.status==='pago')return m.obligationSource==='movement'?['reopen']:[];
+  if(m.status==='indefinido')return !m.linkedPartial&&m.obligationSource==='movement'?['pay','open']:[];
+  return m.status==='pendente'?['pay']:[];
 }
+function gastoQuickHTML(m,safe){
+  const actions=gastoActions(m);
+  if(!actions.length)return '';
+  return '<div class="ag-quick">'+actions.map(action=>{
+    const pay=action==='pay',late=!pay&&m.dueDate&&m.dueDate<Clock.today();
+    const label=pay?(m.linkedPartial?'Pagar restante':'Marcar como pago'):action==='open'?'Marcar em aberto':'Reabrir';
+    return '<button type="button" data-action="'+action+'" data-next="'+(pay?'pago':late?'atrasado':'pendente')+'" data-source="'+safe(m.obligationSource)+'" data-id="'+safe(m.id)+'" data-amount="'+m.amountCents+'" data-status="'+safe(m.status)+'" onclick="changeGasto(this)">'+icon(pay?'check':'refresh','ico-sm')+label+'</button>';
+  }).join('')+'</div>';
+}
+function changeGasto(btn){
+  if(btn.disabled||!Store.userId||Store.screen!=='gastos')return;
+  const core=window.AlicerceFinanceV2,day=Clock.today();
+  const {id,source,amount,status,action}=btn.dataset;
+  const m=core.snapshot(Store,day).rows.find(r=>r.obligationSource===source&&String(r.id)===id);
+  const rows={movement:Store.movements,installment:Store.installments,commitment:Store.commitments}[source]||[];
+  const matches=rows.filter(r=>r&&String(r.id)===id&&(!r.userId||String(r.userId)===String(Store.userId)));
+  if(matches.length!==1||!m||m.amountCents!==Number(amount)||m.status!==status||!gastoActions(m).includes(action)){
+    showToast('O registro mudou. Confira a lista.');render();return;
+  }
+  const raw=matches[0],pay=action==='pay';
+  const fail=()=>showToast('Confira o pagamento nos detalhes deste lançamento.');
+  if(pay&&core.paymentCandidates(Store,source,id,day).length){
+    const details=btn.closest('.ag-item').querySelector('.ag-reconcile');
+    if(details){details.open=true;details.scrollIntoView({block:'nearest'});showToast('Confira se este pagamento já foi registrado.');return;}
+  }
+  if(action==='reopen'&&m.installmentId){
+    undoInstallmentSettlement(raw.id);return;
+  }
+  if(action==='reopen'&&m.quickSettlement&&m.reconciliationV2&&core.planUnlink(Store,m.id).ok){
+    if(!confirm('Desfazer o pagamento de '+fmtMoney(m.valor)+' e reabrir a conta?'))return;
+    Store.movements.splice(Store.movements.indexOf(raw),1);Store.save();
+  }else if(source==='installment'){
+    if(!pay||!Store.settleOutgoingInstallment(raw.id,day))return fail();
+  }else if(source==='commitment'||m.linkedPartial){
+    if(!pay)return fail();
+    const plan=core.planPayment(Store,{source,id,amount:m.amountCents/100,date:day,token:Store._uid()},day);
+    if(!plan.ok||!Store.addMovement({...plan.movement,quickSettlement:true}))return fail();
+  }else{
+    if(source!=='movement'||raw.tipo!=='despesa'||raw.quickSettlement)return fail();
+    raw.status=pay?'pago':'pendente';
+    if(Object.hasOwn(raw,'paymentStatus'))raw.paymentStatus=raw.status;
+    if(pay)raw.dataPagamento=day;
+    else delete raw.dataPagamento;
+    Store.save();
+  }
+  btn.disabled=true;
+  const date=pay?day:m.dueDate;
+  const msg=pay?'Pagamento registrado':date&&date<day?'Conta reaberta em atraso':'Conta em aberto';
+  const moved=date&&m.periodDate.slice(0,7)!==date.slice(0,7);
+  refreshGastoList();showToast(msg+(moved?' · '+fmtDate(date):''));
+}
+// A horizontal gesture opens the actions. A separate tap changes the ledger.
+let gastoDrag=null;
+function gastoDragStart(e){
+  if(!e.isPrimary||e.button!==0)return;
+  const el=e.currentTarget;
+  gastoDrag={id:e.pointerId,x:e.clientX,y:e.clientY,el};
+  el.setPointerCapture(e.pointerId);
+}
+function gastoDragMove(e){
+  const d=gastoDrag;if(!d||d.id!==e.pointerId)return;
+  const dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(!d.horizontal&&Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){gastoDrag=null;return;}
+  if(!d.horizontal&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.6)d.horizontal=true;
+  if(d.horizontal)d.el.style.transform='translateX('+Math.max(-44,Math.min(44,dx*.55))+'px)';
+}
+function gastoDragEnd(e){
+  const d=gastoDrag;if(!d||d.id!==e.pointerId)return;
+  gastoDrag=null;d.el.style.transform='';
+  if(!d.horizontal)return;
+  d.el.suppressUntil=performance.now()+400;
+  if(e.type==='pointerup'&&Math.abs(e.clientX-d.x)>42){
+    d.el.parentElement.open=true;
+    d.el.parentElement.querySelector('.ag-quick')?.scrollIntoView({block:'nearest'});
+  }
+}
+function filterGastoStatus(button){
+  const list=button.closest('.ag-list');
+  list.querySelectorAll('.ag-status-filter button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+  const items=Array.from(list.querySelectorAll('.ag-item'));
+  let count=0;
+  for(const item of items){
+    item.hidden=!!button.dataset.state&&item.querySelector('.ag-badge').dataset.state!==button.dataset.state;
+    if(!item.hidden)count++;
+  }
+  list.querySelector('.ag-visible-count').textContent=count+(count===1?' item':' itens');
+  list.querySelector('.ag-filter-empty').hidden=count>0||!items.length;
+}
+function refreshGastoDay(){
+  const screen=document.getElementById('alicerce-gastos-screen');
+  if(!screen||Store.screen!=='gastos'||screen.dataset.day===Clock.today())return;
+  refreshGastoList();
+}
+function refreshGastoList(){
+  const screen=document.getElementById('alicerce-gastos-screen');
+  if(!screen||Store.screen!=='gastos')return;
+  const filter=screen.querySelector('.ag-status-filter [aria-pressed="true"]')?.dataset.state;
+  const oldTop=screen.scrollTop;
+  render();
+  const next=document.getElementById('alicerce-gastos-screen');
+  if(next&&filter)next.querySelector('.ag-status-filter [data-state="'+filter+'"]')?.click();
+  if(next)next.scrollTop=oldTop;
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshGastoDay();});
+window.addEventListener('pageshow',refreshGastoDay);
 /* V2: pagamentos explícitos, em centavos, com conciliação manual e trilha de vínculo. */
 function undoInstallmentSettlement(id){
   const inst=Store.installments.find(i=>i&&i.settlementId===id);
@@ -12180,15 +12270,16 @@ function alicerceConciliacaoHTML(m,safe,money){
   const core=window.AlicerceFinanceV2;
   if(!core||!m||!m.id||alicerceDocumentoOCRSuspeito(m.descricao||''))return '';
   if(m.obligationSource==='movement'&&m.installmentId&&Store.installments.some(i=>i.id===m.installmentId&&i.settlementId===m.id)){
-    return '<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" onclick="undoInstallmentSettlement(this.dataset.id)">Desfazer pagamento</button>';
+    return '';
   }
+  if(m.quickSettlement)return '';
   if(m.obligationSource==='movement'&&m.reconciliationV2){
     return core.planUnlink(Store,m.id).ok?'<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" onclick="alicerceDesvincularPagamento(this)">Desvincular pagamento</button><p class="ag-note">Desvincular mantém o pagamento no caixa e reabre apenas a obrigação correspondente.</p>':'';
   }
   const target=core.paymentTarget(Store,m.obligationSource,m.id,Clock.today());
   if(!target)return '';
   const choices=core.paymentCandidates(Store,m.obligationSource,m.id,Clock.today());
-  let html='<details class="ag-reconcile mt-2" style="border:1px solid var(--line);border-radius:12px;padding:12px"><summary style="font-weight:700;cursor:pointer">Registrar ou conciliar pagamento</summary>';
+  let html='<details class="ag-reconcile mt-2" style="border:1px solid var(--line);border-radius:12px;padding:12px"><summary style="font-weight:700;cursor:pointer">Pagamento parcial ou já registrado</summary>';
   html+='<div class="ag-note" style="margin-top:8px">Restante: '+money(target.row.amountCents/100)+' · Confirme apenas pagamentos realizados.</div>';
   if(choices.length){
     html+='<div style="margin-top:10px;font-weight:700">Possíveis pagamentos já registrados</div><p class="ag-note">Confira o lançamento antes de vinculá-lo. Nenhum vínculo automático.</p>';
@@ -12236,7 +12327,7 @@ function alicerceDesvincularPagamento(btn){
   if(!p.ok||!window.confirm('Desvincular este pagamento? O valor continuará registrado como pago no caixa. A obrigação poderá voltar a ficar em aberto.'))return;
   const record=Store.movements.find(r=>r&&String(r.id)===p.movementId&&(!r.userId||String(r.userId)===String(Store.userId)));
   if(!record)return;
-  btn.disabled=true;delete record[p.field];delete record.reconciliationV2;Store.save();showToast('Pagamento desvinculado.');render();
+  btn.disabled=true;delete record[p.field];delete record.quickSettlement;delete record.reconciliationV2;Store.save();showToast('Pagamento desvinculado.');render();
 }
 function alicerceEditarCategoriaHTML(m,safe){
   if(!m||m.obligationSource!=='movement'||!m.id||m.reconciliationV2||m.loanId||m.installmentId||m.commitmentId||m.obligationMovementId||alicerceDocumentoOCRSuspeito(m.descricao||''))return '';
@@ -12314,10 +12405,13 @@ function renderGastos(){
   });
 
   if(ledger)totalMonth=ledger.paidCents/100;
+  const priority=r=>({atrasado:0,pendente:1,indefinido:2,pago:3})[gastoState(r)]??4;
   const allItems=spendingItems.filter(m=>
     m&&m.data&&String(m.data).slice(0,7)===monthStr
   ).sort((a,b)=>{
-    const d=String(b.data||'').localeCompare(String(a.data||''));
+    const order=priority(a)-priority(b);
+    if(order)return order;
+    const d=String(b.data||'').localeCompare(String(a.data||''))*(a.status==='pendente'?-1:1);
     if(d!==0)return d;
     return String(b.hora||b.time||'').localeCompare(String(a.hora||a.time||''));
   });
@@ -12327,35 +12421,17 @@ function renderGastos(){
   const categoryKeys=Object.keys(categories).sort((a,b)=>categories[b].total-categories[a].total);
   const filtered=selected?allItems.filter(m=>(m.categoria||'outros')===selected):allItems;
 
-  let html='<div id="alicerce-gastos-screen" class="content al-gastos-premium">';
+  let html='<div id="alicerce-gastos-screen" data-day="'+Clock.today()+'" class="content al-gastos-premium">';
   html+='<header class="ag-head"><div><small>ALICERCE</small><h1>Meus gastos</h1></div><button type="button" class="ag-orb" aria-label="Conversar com Alicia" onclick="go(\'assistente\')">'+aliciaOrb()+'</button></header>';
   html+='<div class="ag-period"><button type="button" onclick="changeMonth(-1)" aria-label="Mês anterior">‹</button><strong>'+safe(mn[month-1])+' de '+year+'</strong><button type="button" onclick="changeMonth(1)" aria-label="Próximo mês">›</button></div>';
-  html+='<section class="ag-hero"><small>Total pago no mês</small><strong>'+money(totalMonth)+'</strong><div class="ag-hero-foot"><span>'+allItems.length+' lançamento(s)</span><button type="button" onclick="generateGastosPDF()" aria-label="Exportar extrato em PDF">'+icon('file','ico-sm')+' PDF</button></div></section>';
+  html+='<section class="ag-hero"><div class="ag-hero-foot"><div><small>Pago no mês</small><strong>'+money(totalMonth)+'</strong></div><button type="button" onclick="generateGastosPDF()" aria-label="Exportar extrato em PDF">'+icon('file','ico-sm')+' PDF</button></div>';
+  const lateAmount=(ledger?.overdueCents||0)/100;
+  html+='<section class="ag-pending ag-split"><div><small>Em aberto no prazo</small><strong>'+money(futureTotal-lateAmount)+'</strong></div><div data-late="'+(lateAmount>0)+'"><small>Em atraso</small><strong>'+money(lateAmount)+'</strong></div></section></section>';
   const legacyPaid=ledger?.paid.filter(r=>r.obligationSource!=='movement').reduce((n,r)=>n+r.amountCents,0)||0;
   if(legacyPaid)html+='<p class="ag-note">O total inclui '+money(legacyPaid/100)+' marcados como pagos sem saída vinculada no caixa.</p>';
-  html+='<section class="ag-pending" style="padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span><small style="display:block">Em aberto neste mês</small><strong>'+money(futureTotal)+'</strong></span><span class="ag-pending-count">'+futurePending.length+' pendência(s)</span></div><p class="ag-note" style="margin-top:8px">As pendências estão na lista abaixo e não entram no total pago.</p></section>';
   if(ledger&&ledger.unknown.length)html+='<section class="ag-pending" style="padding:12px"><strong>A confirmar: '+money(ledger.unknownCents/100)+'</strong><p class="ag-note">'+ledger.unknown.length+' registro(s) sem situação confiável. Não entram nos totais pago ou em aberto.</p></section>';
-  html+='<button type="button" class="btn btn-secondary btn-block mt-2" onclick="go(\'spendingReview\')">Conferir gastos esquecidos</button>';
-  html+='<section class="ag-card" id="ag-categories"><div class="ag-section-head"><h2>Por categoria</h2><span>'+categoryKeys.length+' categorias</span></div>';
-  const catEntries=categoryKeys.filter(cat=>categories[cat].total>0);
-  const catTotal=catEntries.reduce((sum,cat)=>sum+categories[cat].total,0);
-  if(catTotal>0){
-    const colors=['#719eec','#55b69d','#9e9bd9','#7c9fb5','#b8c6df'];
-    const top=catEntries.slice(0,4).map(cat=>({cat,value:categories[cat].total}));
-    const rest=catEntries.slice(4).reduce((sum,cat)=>sum+categories[cat].total,0);
-    if(rest>0)top.push({cat:null,value:rest});
-    html+='<div class="ag-category-bar" role="img" aria-label="Distribuição dos gastos por categoria">';
-    top.forEach((item,n)=>{html+='<span style="width:'+(100*item.value/catTotal)+'%;background:'+colors[n]+'"></span>';});
-    html+='</div><div class="ag-category-legend">';
-    top.forEach((item,n)=>{html+='<div><span class="ag-color" style="background:'+colors[n]+'"></span><span>'+safe(item.cat===null?'Demais categorias':Interpreter.catDisplay(item.cat))+'</span><strong>'+money(item.value)+'</strong></div>';});
-    html+='</div>';
-  }else html+='<p class="ag-note">Sem gastos por categoria neste período.</p>';
-  html+='<div class="ag-filters" role="group" aria-label="Filtrar gastos por categoria"><button type="button" data-cat="" aria-pressed="'+(!selected)+'" onclick="filtrarGastosCategoria(this.getAttribute(\'data-cat\'))" class="gastos-categoria-chip">Todas</button>';
-  categoryKeys.forEach(cat=>{
-    html+='<button type="button" data-cat="'+safe(cat)+'" aria-pressed="'+(selected===cat)+'" onclick="filtrarGastosCategoria(this.getAttribute(\'data-cat\'))" class="gastos-categoria-chip">'+gastosIconeCategoria(cat)+'<span>'+safe(Interpreter.catDisplay(cat))+'</span></button>';
-  });
-  html+='</div></section>';
-  html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Compras e compromissos</h2><span>'+filtered.length+' itens</span></div>';
+  html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Lançamentos</h2><span class="ag-visible-count">'+filtered.length+(filtered.length===1?' item':' itens')+'</span></div>';
+  html+='<div class="ag-status-filter" role="group" aria-label="Filtrar por situação">'+[['','Todos'],['pago','Pago'],['pendente','Aberto'],['atrasado','Atrasado']].map(([state,label])=>'<button type="button" data-state="'+state+'" aria-pressed="'+(!state)+'" onclick="filterGastoStatus(this)">'+label+'</button>').join('')+'</div><p hidden class="ag-filter-empty ag-note">Nenhum lançamento nesta situação.</p>';
   if(selected){
     html+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:9px">';
     html+='<span style="font-size:12px;opacity:.75">Categoria: '+safe(Interpreter.catDisplay(selected))+'</span>';
@@ -12388,7 +12464,7 @@ function renderGastos(){
 
     const isSelected=filter.movementId&&String(filter.movementId)===String(m.id)&&(!filter.obligationSource||filter.obligationSource===m.obligationSource);
     html+='<details class="ag-item"'+(isSelected?' open':'')+'>';
-    html+='<summary class="gastos-item-summary">';
+    html+='<summary class="gastos-item-summary" onpointerdown="gastoDragStart(event)" onpointermove="gastoDragMove(event)" onpointerup="gastoDragEnd(event)" onpointercancel="gastoDragEnd(event)" onclick="if(event.detail && performance.now() &lt; this.suppressUntil)event.preventDefault()">';
     html+='<span class="ag-item-icon">'+gastosIconeCategoria(m.categoria||'outros')+'</span>';
     html+='<span class="gastos-item-copy">';
     html+=alicerceGastoStatusHTML(m);
@@ -12396,7 +12472,7 @@ function renderGastos(){
     html+='<span class="gastos-item-subtitle">'+safe(categoria)+(subcategoria&&subcategoria.toLowerCase()!=='outros'?' · '+safe(subcategoria):'')+' · '+safe(dataLabel)+'</span>';
     html+='</span><span class="gastos-item-side"><span class="gastos-item-amount">'+money(m.valor)+'</span><span class="gastos-item-detail-hint">⌄</span></span>';
     html+='</summary>';
-    html+='<div class="gastos-item-details">';
+    html+='<div class="gastos-item-details">'+gastoQuickHTML(m,safe);
     html+='<div><span style="opacity:.65">Categoria:</span> '+safe(categoria)+(subcategoria&&subcategoria.toLowerCase()!=='outros'?' · '+safe(subcategoria):'')+'</div>';
     if(local)html+='<div><span style="opacity:.65">Estabelecimento:</span> '+safe(local)+'</div>';
     if(meio)html+='<div><span style="opacity:.65">Pagamento:</span> '+safe(meio)+'</div>';
@@ -12406,12 +12482,6 @@ function renderGastos(){
     if(m.status==='pago'&&m.obligationSource!=='movement')html+='<p class="ag-note">Sem saída vinculada no caixa. Confira antes de registrar outro pagamento.</p>';
     html+=alicerceEditarCategoriaHTML(m,safe);
     html+=alicerceConciliacaoHTML(m,safe,money);
-    const managed=window.AlicerceFinanceV2&&window.AlicerceFinanceV2.paymentTarget(Store,m.obligationSource,m.id,Clock.today());
-    if(!managed&&(m.obligationSource==='movement'||(isCard&&m.compraId))&&alicerceGastoStatusEditavel(m)){
-      const next=alicerceGastoStatus(m)==='pago'?'pendente':'pago';
-      html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" data-source="'+(isCard?'card':'movement')+'" data-next="'+next+'" onclick="alicerceAlterarStatusGasto(this.dataset.id,this.dataset.source,this.dataset.next)">'+(next==='pago'?'Marcar como pago':'Marcar em aberto')+'</button>';
-      if(alicerceGastoStatus(m)==='indefinido')html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" data-source="'+(isCard?'card':'movement')+'" onclick="alicerceAlterarStatusGasto(this.dataset.id,this.dataset.source,\'pendente\')">Marcar em aberto</button>';
-    }
     if(m.obligationSource==='commitment'||(m.obligationSource==='installment'&&!isCard))html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-date="'+safe(m.data)+'" onclick="go(\'calendario\',{month:Number(this.dataset.date.slice(5,7)),year:Number(this.dataset.date.slice(0,4)),selectedDate:this.dataset.date})">Ver no calendário</button>';
     if(Number(m.parcelas)>1)html+='<div><span style="opacity:.65">Parcela:</span> '+safe(m.parcelaAtual||1)+' de '+safe(m.parcelas)+'</div>';
     if(m.dataCompra)html+='<div><span style="opacity:.65">Data da compra:</span> '+safe(String(m.dataCompra).slice(0,10).split('-').reverse().join('/'))+'</div>';
@@ -12424,6 +12494,26 @@ function renderGastos(){
   });
 
   html+='</section>';
+  html+='<section class="ag-card" id="ag-categories"><div class="ag-section-head"><h2>Por categoria</h2><span>'+categoryKeys.length+(categoryKeys.length===1?' categoria':' categorias')+'</span></div>';
+  const catEntries=categoryKeys.filter(cat=>categories[cat].total>0);
+  const catTotal=catEntries.reduce((sum,cat)=>sum+categories[cat].total,0);
+  if(catTotal>0){
+    const colors=['#719eec','#55b69d','#9e9bd9','#7c9fb5','#b8c6df'];
+    const top=catEntries.slice(0,4).map(cat=>({cat,value:categories[cat].total}));
+    const rest=catEntries.slice(4).reduce((sum,cat)=>sum+categories[cat].total,0);
+    if(rest>0)top.push({cat:null,value:rest});
+    html+='<div class="ag-category-bar" role="img" aria-label="Distribuição dos gastos por categoria">';
+    top.forEach((item,n)=>{html+='<span style="width:'+(100*item.value/catTotal)+'%;background:'+colors[n]+'"></span>';});
+    html+='</div><div class="ag-category-legend">';
+    top.forEach((item,n)=>{html+='<div><span class="ag-color" style="background:'+colors[n]+'"></span><span>'+safe(item.cat===null?'Demais categorias':Interpreter.catDisplay(item.cat))+'</span><strong>'+money(item.value)+'</strong></div>';});
+    html+='</div>';
+  }else html+='<p class="ag-note">Sem gastos por categoria neste período.</p>';
+  html+='<div class="ag-filters" role="group" aria-label="Filtrar gastos por categoria"><button type="button" data-cat="" aria-pressed="'+(!selected)+'" onclick="filtrarGastosCategoria(this.getAttribute(\'data-cat\'))" class="gastos-categoria-chip">Todas</button>';
+  categoryKeys.forEach(cat=>{
+    html+='<button type="button" data-cat="'+safe(cat)+'" aria-pressed="'+(selected===cat)+'" onclick="filtrarGastosCategoria(this.getAttribute(\'data-cat\'))" class="gastos-categoria-chip">'+gastosIconeCategoria(cat)+'<span>'+safe(Interpreter.catDisplay(cat))+'</span></button>';
+  });
+  html+='</div></section>';
+
   
   html+='</div>';
   return html;
@@ -12498,6 +12588,7 @@ function filtrarGastosCategoria(categoria){
   if(!Store.screenData)Store.screenData={};
   Store.screenData.gastosCategoria=categoria||'';
   render();
+  document.querySelector('.ag-list')?.scrollIntoView({block:'start'});
 }
 
 function toggleGastoSub(id){
@@ -15679,11 +15770,11 @@ function renderVisao(){
   if(lang==='pt'&&Store.userId){
     const debt=visaoDebtDashboard(),oblig=visaoObligationCards();
     const flow=window.AlicerceCashflow?visaoPremiumSection('visao-fluxo-detalhes','Análise do fluxo de caixa','Receitas, despesas e previsões','trend',window.AlicerceCashflow.renderCards(Store,Clock.today()),false):'';
-    const recovery='<section class="vf-card"><div class="vf-head"><div><h2>Simular quitação</h2><p>Sem alterar suas contas</p></div></div><label for="vf-recovery-amount" class="form-label">Quanto você tem disponível?</label><input id="vf-recovery-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="R$ 300,00" oninput="document.getElementById(\'vf-recovery-result\').innerHTML=alicerceRecoveryHTML(this.value)"><div id="vf-recovery-result" class="al-recovery-preview" aria-live="polite">'+alicerceRecoveryHTML('')+'</div><button type="button" class="vf-action" onclick="go(\'rendaExtra\')">Registrar renda extra '+icon('arrowRight','ico-xs')+'</button><button type="button" class="vf-action" onclick="go(\'spendingReview\')">Conferir gastos esquecidos '+icon('arrowRight','ico-xs')+'</button></section>';
+    const recovery='<section class="vf-card"><div class="vf-head"><div><h2>Simular quitação</h2><p>Sem alterar suas contas</p></div></div><label for="vf-recovery-amount" class="form-label">Quanto você tem disponível?</label><input id="vf-recovery-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="R$ 300,00" oninput="document.getElementById(\'vf-recovery-result\').innerHTML=alicerceRecoveryHTML(this.value)"><div id="vf-recovery-result" class="al-recovery-preview" aria-live="polite">'+alicerceRecoveryHTML('')+'</div><button type="button" class="vf-action" onclick="go(\'rendaExtra\')">Registrar renda extra '+icon('arrowRight','ico-xs')+'</button></section>';
     html+=visaoDeckHTML([
       {title:'Realidade',body:alicerceInstinctCard('vision')+visaoPremiumSection('visao-saldo','Saldo estimado',v.saldoInformado?fmtMoney(v.disponivel):'Informar saldo real','wallet',hero,false)},
       {title:'Dívidas',body:debt.debt+oblig.month+'<!-- alicia-debt-deck-slot -->'},
-      {title:'Recuperação',body:recovery+'<!-- alicia-planning-deck-slot -->'},
+      {title:'Quitação',body:recovery+'<!-- alicia-planning-deck-slot -->'},
       {title:'Comportamento',body:alicerceBehaviorCard()+visaoCategoryCard()+analytics},
       {title:'Fluxo',body:visaoFlowCard(visaoCashSeries(Store,agora,12),6)+flow},
       {title:'Futuro',body:debt.projection+(oblig.history?visaoPremiumSection('vf-year-details','Evolução anual','','trend',oblig.history,false):'')+commitments+report}
@@ -16465,7 +16556,7 @@ function alAddPremiumHead(title,ico,back,sub){
 }
 function renderAdd(){
   const groups=[
-    {title:Store.lang==='en'?'Daily records':Store.lang==='es'?'Registros diarios':'Dia a dia',items:[['addGasto','gastos',t('gasto'),t('registrarPagou')],['spendingReview','history','Recuperar gastos','Conferir compras esquecidas'],['addEntrada','trend',t('entrada'),t('registrarRecebeu')],['addEmprestimo','emprestimos',t('emprestimos'),t('empresteiPeguei')],['addCompromisso','calendario',t('compromisso'),t('algoFuturo')],['addLembrete','alert',t('lembrete'),t('algoLembrar')]]},
+    {title:Store.lang==='en'?'Daily records':Store.lang==='es'?'Registros diarios':'Dia a dia',items:[['addGasto','gastos',t('gasto'),t('registrarPagou')],['addEntrada','trend',t('entrada'),t('registrarRecebeu')],['addEmprestimo','emprestimos',t('emprestimos'),t('empresteiPeguei')],['addCompromisso','calendario',t('compromisso'),t('algoFuturo')],['addLembrete','alert',t('lembrete'),t('algoLembrar')]]},
     {title:Store.lang==='en'?'Planning and protection':Store.lang==='es'?'Planificación y protección':'Planejamento e proteção',items:[['rendaExtra','trend',t('rendaExtra'),''],['financiamento','credit',t('financiamento'),''],['consorcio','handshake',t('consorcio'),''],['insurance','shield',t('seguroVeiculo'),'']]}
   ];
   let html='<div class="content al-add-premium al-add-menu">'+alAddPremiumHead(t('oQueAdicionar'),'plus','home','');

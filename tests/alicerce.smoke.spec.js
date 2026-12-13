@@ -1949,7 +1949,7 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
   await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   await expect(page.locator('#vf-categories')).toContainText('Comida');
   await expect(page.locator('#visao-alicia-open .alicia-orb')).toBeVisible();
-  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
+  await page.getByRole('button',{name:'Quitação',exact:true}).click();
   await expect(page.locator('#visao-planejamento')).toBeVisible();
   await expect(page.locator('#visao-planejamento')).not.toHaveAttribute('open', '');
   await expect(page.locator('#alicerce-planning')).toBeHidden();
@@ -1972,7 +1972,7 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
   await page.locator('#visao-ai-merchant-0').click();
   await expect(page.locator('#visao-ai-answer')).toContainText('Mercado Bom');
   await expect(page.locator('#visao-ai-answer')).toContainText('150,00');
-  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
+  await page.getByRole('button',{name:'Quitação',exact:true}).click();
   await page.locator('#visao-planejamento > summary').click();
   await expect(page.locator('#alicerce-planning')).toBeVisible();
   await expect(page.locator('#alicerce-planning .vf-plan-tabs button')).toHaveCount(3);
@@ -4232,7 +4232,7 @@ test('Instinto Superior em seis cards mantém navegação e simulação sem alte
   await expect(page.locator('#vf-deck-title')).toHaveText('Realidade');
   await page.locator('#vf-deck-next').click();
   await expect(page.locator('#vf-deck-title')).toHaveText('Dívidas');
-  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
+  await page.getByRole('button',{name:'Quitação',exact:true}).click();
   await page.locator('#vf-recovery-amount').fill('300');
   await expect(page.locator('#vf-recovery-result')).toContainText('2 conta(s)');
   await page.evaluate(()=>{const t=document.getElementById('vf-deck-track');t.dispatchEvent(new TouchEvent('touchstart',{touches:[new Touch({identifier:1,target:t,clientX:280,clientY:100})],bubbles:true}));t.dispatchEvent(new TouchEvent('touchend',{changedTouches:[new Touch({identifier:1,target:t,clientX:100,clientY:105})],bubbles:true}));});
@@ -4356,4 +4356,95 @@ test('Caixa unificado simula renda extra e mantém o histórico sem saída vincu
   expect(r.before.gapCents).toBe(15000);expect(r.chat).toContain('150,00');
   expect(r.preview).toContain('100,00');expect(r.after.gapCents).toBe(10000);
   expect(r.after.openCents).toBe(25000);
+});
+
+async function prepararGastosRapidos(page){
+  await prepararTelaSemNuvem(page,'gastos');
+  await page.evaluate(()=>{
+    Store.userId='qa-gastos';Store.save=()=>{};
+    Store.settings.alicerceLegalAcceptance={termsVersion:ALICERCE_POLITICAS_TERMOS_VERSAO,privacyVersion:ALICERCE_POLITICAS_PRIVACIDADE_VERSAO,acceptedAt:new Date().toISOString()};
+    Clock.setOffset(new Date(2026,11,13,12).getTime()-Date.now());
+    Store.movements=[
+      {id:'a',tipo:'despesa',valor:170,descricao:'Energia',data:'2026-12-10',status:'pendente',categoria:'moradia'},
+      {id:'b',tipo:'despesa',valor:89,descricao:'Internet',data:'2026-12-13',status:'pendente',categoria:'moradia'},
+      {id:'c',tipo:'despesa',valor:32,descricao:'Mercado',data:'2026-12-11',status:'pago',categoria:'comida'}
+    ];
+    Store.setCashBalanceReference('500');render();
+  });
+}
+test('Gastos rápidos separa vencidas, permite toque e reabre sem duplicar caixa',async({page})=>{
+  await prepararGastosRapidos(page);
+  const row=page.locator('.ag-item').filter({has:page.locator('.gastos-item-title',{hasText:'Energia'})});
+  await expect(page.locator('.ag-split')).toContainText('170,00');
+  await expect(page.locator('.ag-split')).toContainText('89,00');
+  await expect(row.locator('.ag-badge')).toHaveText('Atrasado');
+  await page.locator('.ag-status-filter [data-state="atrasado"]').tap();
+  await expect(page.locator('.ag-item:visible')).toHaveCount(1);
+  await row.locator('summary').first().tap();
+  await row.locator('.ag-quick button').tap();
+  await expect(row.locator('.ag-badge')).toHaveText('Pago');
+  expect(await page.evaluate(()=>Store.getMotorFinanceiro().disponivel)).toBe(330);
+  await page.locator('.ag-status-filter [data-state="pago"]').tap();
+  await row.locator('summary').first().tap();
+  await row.locator('.ag-quick button').tap();
+  await expect(row.locator('.ag-badge')).toHaveText('Atrasado');
+  expect(await page.evaluate(()=>[Store.movements.length,Store.getMotorFinanceiro().disponivel])).toEqual([3,500]);
+  expect(await page.evaluate(()=>[renderHome(),renderGastos(),renderAdd(),renderVisao()].join(''))).not.toMatch(/spendingReview|recuperar gastos|gastos esquecidos/i);
+});
+test('Gastos rápidos abre com gesto e atualiza o atraso na mudança do dia',async({page})=>{
+  await prepararGastosRapidos(page);
+  const row=page.locator('.ag-item').filter({has:page.locator('.gastos-item-title',{hasText:'Internet'})});
+  await expect(row.locator('.ag-badge')).toHaveText('Em aberto');
+  const summary=row.locator('summary').first();
+  await summary.evaluate(el=>el.scrollIntoView({block:'center'}));
+  const box=await summary.boundingBox();
+  const session=await page.context().newCDPSession(page);
+  const drag=(type,x)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y:box.y+box.height/2}]:[]});
+  await drag('touchStart',230);await drag('touchMove',190);await drag('touchMove',110);await drag('touchEnd');
+  await expect(row.locator('.ag-quick button')).toBeVisible();
+  expect(await page.evaluate(()=>Store.getMotorFinanceiro().disponivel)).toBe(500);
+  await page.evaluate(()=>{Clock.setOffset(Clock._offset+86400000);window.dispatchEvent(new Event('pageshow'));});
+  await expect(row.locator('.ag-badge')).toHaveText('Atrasado');
+  await expect(page.locator('.ag-split')).toContainText('259,00');
+  expect(await page.evaluate(()=>Store.movements[1].status)).toBe('pendente');
+});
+
+test('Gastos rápidos paga só o restante, preserva a primeira saída e protege a conciliação',async({page})=>{
+  await prepararGastosRapidos(page);
+  await page.evaluate(()=>{
+    Store.movements.push({id:'part',tipo:'despesa',status:'pago',valor:70,descricao:'Parte da conta',obligationMovementId:'a',data:Clock.today()});
+    Store.movements.push({id:'same',tipo:'despesa',status:'pago',valor:89,descricao:'Internet de casa',data:Clock.today()});
+    render();
+  });
+  const bill=page.locator('.ag-item').filter({has:page.locator('.gastos-item-title',{hasText:/^Energia$/})});
+  await bill.locator('summary').first().tap();
+  await bill.getByRole('button',{name:'Pagar restante'}).tap();
+  expect(await page.evaluate(()=>Store.getMotorFinanceiro().disponivel)).toBe(241);
+  const payment=page.locator('.ag-item').filter({has:page.getByText('Pagamento: Energia',{exact:true})});
+  await payment.locator('summary').first().tap();
+  page.once('dialog',d=>d.accept());
+  await payment.getByRole('button',{name:'Reabrir'}).tap();
+  expect(await page.evaluate(()=>Store.getMotorFinanceiro().disponivel)).toBe(341);
+  await expect(bill.locator('.gastos-item-amount')).toContainText('100,00');
+  const internet=page.locator('.ag-item').filter({has:page.locator('.gastos-item-title',{hasText:/^Internet$/})});
+  await internet.locator('summary').first().tap();
+  await internet.getByRole('button',{name:'Marcar como pago'}).tap();
+  await expect(internet.locator('.ag-reconcile')).toHaveAttribute('open','');
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(5);
+});
+
+test('Gastos rápidos quita parcelas e compromissos uma única vez',async({page})=>{
+  await prepararGastosRapidos(page);
+  await page.evaluate(()=>{
+    const data=Clock.today();
+    Store.commitments=[{id:'cc',tipo:'compromisso',valor:430,status:'pendente',data,descricao:'Aluguel'}];
+    Store.installments=[{id:'ii',tipo:'cartao',compraId:'co',valor:20,status:'pendente',data,descricao:'Passagem'}];
+    render();
+  });
+  for(const name of ['Aluguel','Passagem']){
+    const item=page.locator('.ag-item').filter({has:page.locator('.gastos-item-title',{hasText:name})});
+    await item.locator('summary').first().tap();
+    await item.locator('.ag-quick button').tap();
+  }
+  expect(await page.evaluate(()=>[Store.getMotorFinanceiro().disponivel,Store.getMotorFinanceiro().position.openCents,Store.movements.length])).toEqual([50,25900,5]);
 });

@@ -740,7 +740,7 @@ testCase('relato de dinheiro gasto sem detalhes não gera lançamento financeiro
   const {api,Store,sandbox,AlicerceIA}=createContext();
   vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
   const answer=api.handleMessage(AlicerceIA,'Recebi 2 mil e gastei tudo, não lembro das compras');
-  assert.match(answer,/Recuperar gastos/);assert.equal(Store.movements.length,0);assert.equal(Store.saveCalls,0);
+  assert.match(answer,/Em Gastos/);assert.doesNotMatch(answer,/Recuperar gastos/);assert.equal(Store.movements.length,0);assert.equal(Store.saveCalls,0);
 });
 
 testCase('vencimento em linguagem natural, passado, ISO e data inválida',()=>{
