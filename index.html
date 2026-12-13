@@ -3530,6 +3530,12 @@ function migrateData(userId,raw){
    ============================================================= */
 function ultimoDiaMes(ano,mes){return new Date(ano,mes+1,0).getDate()}
 
+function installmentDate(start,offset){
+  const [year,month,day]=start.split('-').map(Number);
+  const last=new Date(Date.UTC(year,month+offset,0));
+  last.setUTCDate(Math.min(day,last.getUTCDate()));
+  return last.toISOString().slice(0,10);
+}
 function gerarParcelas(registro,tipo){
   if(!registro||!registro.id)return 0;
   const total=Number(registro.totalParcelas)||0;
@@ -4560,9 +4566,7 @@ const Store={
   };
 },
 getEntradasRealizadas(){
-  let s=0;
-  try{(this.movements||[]).forEach(m=>{if(!m)return;if(m.status!=='pago'&&m.status!=='recebido')return;if(m.tipo==='receita')s+=Number(m.valor)||0;else if(m.tipo==='transferencia'&&m.direction==='entrada')s+=Number(m.valor)||0})}catch(e){}
-  return s>0?s:0;
+  return window.AlicerceFinanceV2.position(this,Clock.today(),null).incomeCents/100;
 },
 getCardMonthTotals(ym,cardId){
   const out={total:0,pendente:0,pagas:0,emprestado:0,compras:0};
@@ -4571,7 +4575,9 @@ getCardMonthTotals(ym,cardId){
       if(!i||i.tipo!=='cartao'||!i.data||String(i.data).slice(0,7)!==ym)return;
       if(cardId&&String(i.cardId)!==String(cardId))return;
       const v=Number(i.valor)||0;out.total+=v;
-      if(i.status==='pago')out.pagas+=v;else out.pendente+=v;
+      const state=window.AlicerceFinanceV2.debtPaymentState(this,'installment',i.id,Clock.today());
+      if(state){out.pagas+=state.paidCents/100;if(state.status==='pendente')out.pendente+=state.remainingCents/100;}
+      else if(i.status==='pago')out.pagas+=v;else out.pendente+=v;
       if(i.loanId)out.emprestado+=v;
       const k=String(i.descricao||'')+'|'+String(i.cardId||'')+'|'+String(i.loanId||'');
       if(!chaves[k]){chaves[k]=1;out.compras++}
@@ -4721,17 +4727,25 @@ getCardMonthTotals(ym,cardId){
   },
 getCardInstallments(cardId){
   const money=v=>Number(v)||0;
-
+  const payments=new Map(),core=window.AlicerceFinanceV2;
+  for(const m of core.cash(this,Clock.today()).rows){
+    if(m.installmentId&&m.cashDirection==='out'&&!m.commitmentId&&!m.obligationMovementId){
+      const key=String(m.installmentId);
+      payments.set(key,(payments.get(key)||0)+m.amountCents);
+    }
+  }
   return (this.installments||[])
     .filter(i=>{
       return i &&
         String(i.cardId)===String(cardId) &&
         i.tipo==='cartao';
     })
-    .map(i=>({
-      ...i,
-      valor:money(i.valor)
-    }));
+    .map(i=>{
+      const paid=payments.get(String(i.id))||0,total=core.cents(i.valor);
+      if(!paid||!total)return {...i,valor:money(i.valor)};
+      if(paid>=total)return {...i,status:'pago',valor:total/100};
+      return {...i,status:'pendente',valor:(total-paid)/100};
+    });
 },
 
 getCardCurrentInvoice(cardId){
@@ -5001,100 +5015,15 @@ getMotorFinanceiro(){
     aPagar+=money(loanData.aPagar);
   }
 
-  /*
-   * 4. COMPROMISSOS
-   */
-  let cartao=0;
-  let consorcio=0;
-  let financiamento=0;
-  let seguro=0;
-
-  (this.cards||[]).forEach(card=>{
-    if(!card||!card.id)return;
-
-    if(typeof this.getCardCurrentInvoice!=='function')return;
-
-    const invoice=this.getCardCurrentInvoice(card.id);
-
-    if(!invoice)return;
-
-    (invoice.installments||[]).forEach(i=>{
-      if(!i)return;
-      if(i.status==='pago'||i.status==='recebido')return;
-
-      if(i.loanId){
-        const loan=(this.loans||[]).find(l=>{
-          return l&&l.id===i.loanId;
-        });
-
-        if(loan&&loan.tipo==='emprestei'&&loan.fromCard){
-          return;
-        }
-      }
-
-      cartao+=money(i.valor);
-    });
-  });
-
-  const financingWithInstallments={};
-  const consortiumWithInstallments={};
-
-  (this.installments||[]).forEach(i=>{
-    if(!i)return;
-    if(i.financingId) financingWithInstallments[i.financingId]=true;
-    if(i.consortiumId) consortiumWithInstallments[i.consortiumId]=true;
-  });
-
-  (this.installments||[]).forEach(i=>{
-    if(!i||!pendente(i.status))return;
-
-    const valor=money(i.valor);
-
-    if(i.tipo==='cartao'){
-      return;
-    }
-
-    if(i.tipo==='financiamento') financiamento+=valor;
-    if(i.tipo==='consorcio') consorcio+=valor;
-  });
-
-  (this.financing||[]).forEach(f=>{
-    if(!f)return;
-
-    const saldo=money(f.saldoDevedor);
-    const parcela=money(f.valorParcela);
-
-    if(
-      f.situacao==='ativo' &&
-      saldo>0 &&
-      !financingWithInstallments[f.id]
-    ){
-      financiamento+=Math.min(saldo,parcela);
-    }
-  });
-
-  (this.consortium||[]).forEach(c=>{
-    if(!c)return;
-
-    if(
-      c.situacao==='ativo' &&
-      !consortiumWithInstallments[c.id]
-    ){
-      consorcio+=money(c.valorParcela);
-    }
-  });
-
-  (this.movements||[]).forEach(m=>{
-    if(
-      !m||
-      !m.insuranceId||
-      m.tipo!=='despesa'||
-      !pendente(m.status)
-    )return;
-
-    seguro+=money(m.valor);
-  });
-const detalhes={
+  // One outstanding balance across all periods. Insurance on credit belongs to the card.
+  const position=window.AlicerceFinanceV2.position(this,Clock.today(),saldoInformado?disponivel:null);
+  const cartao=position.groups.cartao/100,consorcio=position.groups.consorcio/100;
+  const financiamento=position.groups.financiamento/100,seguro=position.groups.seguro/100;
+  aPagar=position.groups.pagar/100;
+  const legacyContracts=[...(this.consortium||[]),...(this.financing||[])].filter(c=>c&&c.situacao==='ativo'&&
+    (!c.userId||c.userId===this.userId)&&!this.installments.some(i=>i&&(i.consortiumId===c.id||i.financingId===c.id)));
+  position.missingSchedules=legacyContracts.length;
+  const detalhes={
     consorcio:null,
     financiamento:null,
     seguro:null
@@ -5277,11 +5206,7 @@ const detalhes={
   /*
    * 9. TOTAL COMPROMETIDO
    */
-  const totalComprometido=
-    cartao+
-    consorcio+
-    financiamento+
-    seguro;
+  const totalComprometido=position.openCents/100;
 
   /*
    * 10. ANÁLISE DE CONSUMO
@@ -5330,6 +5255,7 @@ const detalhes={
   });
 
   return {
+    position,
     disponivel,
     saldoInformado,
     resultadoMovimentacoes,
@@ -5352,9 +5278,9 @@ const detalhes={
       categorias:gastosPorCategoria
     },
 
-    disponivelApos:disponivel-totalComprometido,
+    disponivelApos:position.afterCents===null?null:position.afterCents/100,
     saldoProprio:disponivel-aPagar,
-    patrimonio:disponivel+aReceber-aPagar-totalComprometido
+    patrimonio:disponivel+aReceber-totalComprometido
   };
 },getBalances(){
     const motor=this.getMotorFinanceiro();
@@ -5815,6 +5741,50 @@ const detalhes={
     return this.getCalendarData(dateStr,ledgerSnapshot).events;
   },
 
+  // The cardholder's settlement is independent of any reimbursement from a borrower.
+  settleOutgoingInstallment(id,when,undo=false){
+    const core=window.AlicerceFinanceV2,today=Clock.today();
+    const inst=this.installments.find(i=>i&&i.id===id&&(!i.userId||i.userId===this.userId));
+    if(!core||!inst||!['pagar','cartao','consorcio','financiamento'].includes(inst.tipo)||!core.date(when)||when>today)return false;
+    const state=core.debtPaymentState(this,'installment',id,today);
+    if(!state||state.overpaid)return false;
+    if(undo){
+      const key=inst.settlementId||(inst.tipo==='pagar'&&inst.cashMovementId);
+      const linked=this.movements.filter(m=>m.id===key&&m.installmentId===id&&(!m.userId||m.userId===this.userId));
+      if(!key||linked.length!==1||!state.payments.some(p=>p.id===key))return false;
+      this.movements.splice(this.movements.indexOf(linked[0]),1);
+      if(inst.cashMovementId===key)delete inst.cashMovementId;
+      delete inst.settlementId;delete inst.dataPagamento;delete inst.paymentStatus;
+      inst.status='pendente';this.save();return true;
+    }
+    if(!['pendente','indefinido'].includes(state.status)||!state.remainingCents||inst.settlementId)return false;
+    if(this.movements.some(m=>m.installmentId===id&&m.direction!=='entrada'&&(!m.userId||m.userId===this.userId)&&
+        core.status(m)!=='encerrado'&&!state.payments.some(p=>p.id===m.id)))return false;
+    const key=this._uid(),loan=inst.tipo==='pagar';
+    const movement={id:key,userId:this.userId,tipo:loan?'transferencia':'despesa',
+      descricao:inst.descricao||'Pagamento de parcela',categoria:inst.categoria||'outros',subcategoria:inst.subcategoria||'outros',
+      valor:state.remainingCents/100,data:when,dataPagamento:when,status:'pago',installmentId:id,createdAt:new Date().toISOString()};
+    if(loan){movement.direction='saida';movement.loanId=inst.loanId;inst.cashMovementId=key;}
+    this.movements.push(movement);
+    Object.assign(inst,{status:'pago',paymentStatus:'pago',dataPagamento:when,settlementId:key});
+    this.save();return true;
+  },
+  toggleOutgoingInstallment(inst){
+    if(!this.userId||!inst||inst.userId&&inst.userId!==this.userId)return false;
+    const undo=window.AlicerceFinanceV2.status(inst)==='pago';
+    if(undo&&!inst.settlementId&&!inst.cashMovementId){
+      const state=window.AlicerceFinanceV2.debtPaymentState(this,'installment',inst.id,Clock.today());
+      if(state&&!state.payments.length&&confirm('Esta parcela não tem saída vinculada. Reabrir sem alterar o caixa?')){
+        inst.status='pendente';delete inst.paymentStatus;delete inst.dataPagamento;this.save();return true;
+      }
+      return false;
+    }
+    if(!this.settleOutgoingInstallment(inst.id,Clock.today(),undo)){
+      showToast('Confira os pagamentos em Gastos. Nenhum valor foi alterado.');
+      return false;
+    }
+    return true;
+  },
   processInstallmentPayment(instId){
     const inst=this.installments.find(i=>i.id===instId);if(!inst)return;
     const loan=inst.loanId?this.loans.find(l=>l.id===inst.loanId):null;
@@ -5830,6 +5800,7 @@ const detalhes={
       }
       this.save();return;
     }
+    if(inst.tipo!=='receber')return this.toggleOutgoingInstallment(inst);
     if(inst.status==='pago'||inst.status==='recebido'){
       inst.status='pendente';
       if(inst.cashMovementId){this.removeMovement(inst.cashMovementId);inst.cashMovementId=null}
@@ -5839,12 +5810,6 @@ const detalhes={
       inst.status='recebido';
       const mv=this.addMovement({tipo:'transferencia',direction:'entrada',descricao:(inst.descricao||'')+' - '+(loan?loan.pessoa:''),valor:inst.valor,data:Clock.today(),status:'recebido',loanId:inst.loanId||null,installmentId:inst.id});
       inst.cashMovementId=mv.id;
-    }else if(inst.tipo==='pagar'){
-      inst.status='pago';
-      const mv=this.addMovement({tipo:'transferencia',direction:'saida',descricao:(inst.descricao||'')+' - '+(loan?loan.pessoa:''),valor:inst.valor,data:Clock.today(),status:'pago',loanId:inst.loanId||null,installmentId:inst.id});
-      inst.cashMovementId=mv.id;
-    }else{
-      inst.status='pago';
     }
     this.save();
   },
@@ -9332,6 +9297,12 @@ AlicerceIA.responder=function(question){
   this._resetUser();
   var q=this._norm(question);
   if(window.AlicerceBeneficios){var benefitAnswer=window.AlicerceBeneficios.answer(Store,question);if(benefitAnswer)return benefitAnswer;}
+  if(Store.lang==='pt'&&/dinheiro livre|saldo livre|quanto (posso gastar|sobra depois)|quanto falta para (sair do vermelho|quitar tudo)/.test(q)){
+    const p=Store.getMotorFinanceiro().position;
+    if(p?.missingSchedules)return 'Há contratos sem parcelas cadastradas. Confira os vencimentos antes de calcular o dinheiro livre.';
+    if(p?.afterCents==null)return 'Informe seu saldo real para calcular quanto sobra depois das contas.';
+    return 'Contas em aberto de todos os períodos: '+fmtMoney(p.openCents/100)+'. '+(p.gapCents?'Faltam '+fmtMoney(p.gapCents/100)+' para cobrir todas.':'Após quitá-las, sobrariam '+fmtMoney(p.afterCents/100)+'.');
+  }
   if(window.AlicerceCashflow&&window.AlicerceCashflow.matches(question))return window.AlicerceCashflow.answer(Store,Clock.today());
   var asksFamilyModule=/\b(adicionar|adiciona|cadastrar|cadastre|incluir|inclui|criar|cria)\b/.test(q)&&/\b(pessoa|membro|dependente)\b/.test(q)&&/\bfamilia\b/.test(q);
   if(asksFamilyModule){
@@ -9355,13 +9326,14 @@ AlicerceIA.responder=function(question){
     var received=fmtMoney(Store.getEntradasRealizadas()),net=fmtMoney(balanceMotor.resultadoMovimentacoes);
     if(!balanceMotor.saldoInformado){
       if(Store.lang==='en')return 'Actual balance not provided. Recorded inflows: '+received+'. Net movements: '+net+'. This is not your bank balance. Enter your actual balance on Home; I will not invent income.';
-      if(Store.lang==='es')return 'Saldo real no informado. Entradas registradas: '+received+'. Resultado de movimientos: '+net+'. No es tu saldo bancario. Informa tu saldo real en Inicio.';
-      return 'Seu saldo real ainda não foi informado. Entradas registradas: '+received+'. Resultado dos lançamentos: '+net+'. Esse resultado não representa necessariamente seu saldo bancário. Toque em Informar saldo real na tela principal. Não vou criar um saldo inicial nem uma receita sem sua confirmação.';
+      if(Store.lang==='es')return 'Saldo real no informado. Receitas confirmadas até hoje: '+received+'. Resultado de movimientos: '+net+'. No es tu saldo bancario. Informa tu saldo real en Inicio.';
+      return 'Seu saldo real ainda não foi informado. Receitas confirmadas até hoje: '+received+'. Resultado dos lançamentos: '+net+'. Esse resultado não representa necessariamente seu saldo bancário. Toque em Informar saldo real na tela principal. Não vou criar um saldo inicial nem uma receita sem sua confirmação.';
     }
+    if(Store.lang==='pt'&&balanceMotor.position?.missingSchedules)return 'Saldo estimado de '+fmtMoney(balanceMotor.disponivel)+'. Há contratos sem parcelas. Confira os vencimentos antes de calcular o dinheiro livre.';
     var available=fmtMoney(balanceMotor.disponivel),after=fmtMoney(balanceMotor.disponivelApos);
     if(Store.lang==='en')return 'Estimated available balance: '+available+'. After calculated commitments: '+after+'. Based on your confirmed reference and subsequent changes to recorded movements; not bank-synced.';
     if(Store.lang==='es')return 'Saldo disponible estimado: '+available+'. Tras los compromisos calculados: '+after+'. Basado en tu referencia y los movimientos registrados; sin sincronización bancaria.';
-    return 'Seu saldo disponível estimado é '+available+'. Depois dos compromissos considerados no cálculo: '+after+'. Uso o saldo que você informou e as alterações nos lançamentos confirmados. Esse ajuste não é salário nem renda extra. Não tenho sincronização bancária.';
+    return 'Seu saldo disponível estimado é '+available+'. Após todas as contas confirmadas em aberto: '+after+'. Uso o saldo que você informou e as alterações nos lançamentos confirmados. Esse ajuste não é salário nem renda extra. Não tenho sincronização bancária.';
   }
   if(/pdf|relatorio|imprimir|exportar/.test(q)){
     if(Store.lang==='en')return 'Of course. To view your report and print or export a PDF, open Financial view using the button above. Alicia’s financial analysis is there too.';
@@ -9668,7 +9640,7 @@ async function aliciaClassificarDespesa(input){
   if(item&&alicerceDocumentoOCRSuspeito(item))return null;
   const learned=Store.getLearned(merchant,item);
   if(learned&&alicerClassificationPairIsValid(learned.categoria,learned.subcategoria))return {category:learned.categoria,subcategory:learned.subcategoria,confidence:'high',source:learned.source||'confirmed-memory'};
-  const normal=normalizeAlicerClassificationText(item),hint=Interpreter.inferItemCategory(item,normal);
+  const normal=normalizeAlicerClassificationText(item),hint=Interpreter.inferItemCategory(item,normal+' '+merchant);
   if(hint&&alicerClassificationPairIsValid(hint.c,hint.s))return {category:hint.c,subcategory:hint.s,confidence:'high',source:'local-item'};
   const merchantKey=normalizeAlicerMerchantIdentity(merchant);
   if(['amazon','shopee','mercado livre','mercadolivre','magalu','magazine luiza','aliexpress','temu'].includes(merchantKey))return null;
@@ -11855,6 +11827,10 @@ function renderCashBalance(){
 }
 function saveCashBalance(){
   const c=cashBalanceCopy(),el=document.getElementById('al-cash-balance'),back=Store.screenData&&Store.screenData.back==='visao'?'visao':'home';
+  if(el&&Store.lang==='pt'&&/^-?\d{1,9}(?:[.,]\d{1,2})?$/.test(el.value.trim())){
+    const m=Store.getMotorFinanceiro(),diff=Math.round(Number(el.value.replace(',','.'))*100)-Math.round(m.disponivel*100);
+    if(m.saldoInformado&&diff&&!confirm('Diferença de '+fmtMoney(diff/100)+' em relação ao saldo estimado. Atualizar a referência sem criar receita ou despesa?'))return;
+  }
   if(!el||!Store.setCashBalanceReference(el.value)){showToast(c.invalid);return;}
   go(back);showToast(c.saved);
 }
@@ -11953,6 +11929,7 @@ function visaoResumo(view){
   const money=n=>fmtMoney(n/100);
   const late=view.overdueCents,other=view.openCents-late;
   const count=view.openCount===1?'1 conta':view.openCount+' contas';
+  const position=Store.getMotorFinanceiro().position;
   let h='<section class="al-instinct" id="al-instinct-vision"><div class="ai-kicker">Total em aberto</div>';
   h+='<div class="ai-major">'+money(view.openCents)+'</div><div class="ai-muted">'+(view.hasRecords?count+' · todos os períodos':'Sem registros confirmados')+'</div>';
   if(view.openCents){
@@ -11962,7 +11939,10 @@ function visaoResumo(view){
     h+='</div>';
     h+='<div class="ai-grid"><div><small>Em atraso</small><strong class="'+(late?'ai-red':'')+'">'+money(late)+'</strong></div><div><small>Demais contas</small><strong>'+money(other)+'</strong></div></div>';
   }
-  h+='<div class="vf-ledger-line"><span>Despesas pagas no mês</span><strong>'+money(view.spentCents)+'</strong></div>';
+  h+='<div class="vf-ledger-line"><span>Pagamentos no mês</span><strong>'+money(view.spentCents)+'</strong></div>';
+  if(position?.afterCents!=null&&!position.missingSchedules)h+='<div class="vf-ledger-line"><span>'+(position.gapCents?'Falta para quitar tudo':'Livre após quitar tudo')+'</span><strong class="'+(position.gapCents?'ai-red':'ai-green')+'">'+money(Math.abs(position.afterCents))+'</strong></div>';
+  if(position?.missingSchedules)h+='<div class="ai-muted">Contratos sem parcelas: '+position.missingSchedules+'. Confira os vencimentos. Esses contratos estão fora do total.</div>';
+  if(position?.unlinkedPaidCents)h+='<div class="ai-muted">'+money(position.unlinkedPaidCents)+' em registros pagos sem saída vinculada. Confira o histórico em Gastos.</div>';
   if(view.unknownDebtCount)h+='<button type="button" class="vf-ledger-line" onclick="visaoDeckGo(1)">A confirmar '+icon('arrowRight','ico-xs')+'<strong>'+money(view.unknownDebtCents)+'</strong></button>';
   const due=window.AliciaDebtFollowup?.getDueAlerts?.()||[];
   const today=Clock.today(),dueToday=due.filter(r=>r.dueDate===today);
@@ -11982,7 +11962,7 @@ function alicerceInstinctCard(scope){
   if(scope==='vision')return visaoResumo(view);
   const money=n=>fmtMoney(n/100),risk=view.overdueCents>0;
   let html='<section class="al-instinct" id="al-instinct-'+scope+'" data-risk="'+risk+'"><div class="ai-kicker">Realidade financeira</div><div class="ai-muted">Dívidas confirmadas em aberto</div><div class="ai-major'+(risk?' ai-red':'')+'">'+money(view.openCents)+'</div><div class="ai-muted">'+(view.hasRecords?view.openCount+' conta(s) · todos os períodos':'Sem histórico suficiente para avaliar sua situação')+'</div>';
-  html+='<div class="ai-grid"><div><small>Em atraso</small><strong'+(risk?' class="ai-red"':'')+'>'+money(view.overdueCents)+'</strong></div><div><small>Gasto confirmado no mês</small><strong>'+money(view.spentCents)+'</strong></div><div><small>Pagamentos de dívidas vinculados</small><strong class="ai-green">'+money(view.debtPaymentsCents)+'</strong></div><div><small>Sem confirmação</small><strong>'+money(view.unknownDebtCents)+'</strong></div></div>';
+  html+='<div class="ai-grid"><div><small>Em atraso</small><strong'+(risk?' class="ai-red"':'')+'>'+money(view.overdueCents)+'</strong></div><div><small>Pagamentos no mês</small><strong>'+money(view.spentCents)+'</strong></div><div><small>Pagamentos de dívidas vinculados</small><strong class="ai-green">'+money(view.debtPaymentsCents)+'</strong></div><div><small>Sem confirmação</small><strong>'+money(view.unknownDebtCents)+'</strong></div></div>';
   if(view.openCents>0)html+='<div class="ai-track" role="img" aria-label="'+esc('Atraso: '+money(view.overdueCents))+'"><i style="background:#f87171;width:'+100*view.overdueCents/view.openCents+'%"></i><i style="background:#81a8f6;width:'+100*(view.openCents-view.overdueCents)/view.openCents+'%"></i></div>';
   if(view.discretionaryCents>0&&view.consequence.fullCount>0)html+='<div class="ai-muted">Simulação: '+money(view.discretionaryCents)+' em gastos discricionários confirmados poderiam cobrir '+view.consequence.fullCount+' conta(s) em aberto hoje, se esse valor pudesse ter sido preservado.</div>';
   else if(view.unclassifiedCents>0)html+='<div class="ai-muted">'+money(view.unclassifiedCents)+' em gastos ainda sem finalidade confirmada. Não foram classificados como desperdício.</div>';
@@ -12176,6 +12156,11 @@ function alicerceAlterarStatusGasto(id,source,next){
   if(!alicerceGastoStatusEditavel(row)){showToast('Não foi possível alterar este registro por aqui.');return;}
   if(row.status===next)return;
   if(!window.confirm(next==='pago'?'Confirmar que este valor já foi pago?':'Reabrir este pagamento?'))return;
+  if(source==='card'&&next==='pago'){
+    if(Store.settleOutgoingInstallment(row.id,Clock.today()))render();
+    else showToast('Confira a parcela e os pagamentos vinculados.');
+    return;
+  }
   row.status=next;
   if(Object.prototype.hasOwnProperty.call(row,'paymentStatus'))row.paymentStatus=next;
   if(next==='pago')row.dataPagamento=Clock.today();
@@ -12185,9 +12170,18 @@ function alicerceAlterarStatusGasto(id,source,next){
   render();
 }
 /* V2: pagamentos explícitos, em centavos, com conciliação manual e trilha de vínculo. */
+function undoInstallmentSettlement(id){
+  const inst=Store.installments.find(i=>i&&i.settlementId===id);
+  if(!inst||!confirm('Desfazer esta saída do caixa e reabrir o valor da parcela?'))return;
+  if(!Store.settleOutgoingInstallment(inst.id,Clock.today(),true))return showToast('Confira os pagamentos vinculados.');
+  render();
+}
 function alicerceConciliacaoHTML(m,safe,money){
   const core=window.AlicerceFinanceV2;
   if(!core||!m||!m.id||alicerceDocumentoOCRSuspeito(m.descricao||''))return '';
+  if(m.obligationSource==='movement'&&m.installmentId&&Store.installments.some(i=>i.id===m.installmentId&&i.settlementId===m.id)){
+    return '<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" onclick="undoInstallmentSettlement(this.dataset.id)">Desfazer pagamento</button>';
+  }
   if(m.obligationSource==='movement'&&m.reconciliationV2){
     return core.planUnlink(Store,m.id).ok?'<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" onclick="alicerceDesvincularPagamento(this)">Desvincular pagamento</button><p class="ag-note">Desvincular mantém o pagamento no caixa e reabre apenas a obrigação correspondente.</p>':'';
   }
@@ -12337,6 +12331,8 @@ function renderGastos(){
   html+='<header class="ag-head"><div><small>ALICERCE</small><h1>Meus gastos</h1></div><button type="button" class="ag-orb" aria-label="Conversar com Alicia" onclick="go(\'assistente\')">'+aliciaOrb()+'</button></header>';
   html+='<div class="ag-period"><button type="button" onclick="changeMonth(-1)" aria-label="Mês anterior">‹</button><strong>'+safe(mn[month-1])+' de '+year+'</strong><button type="button" onclick="changeMonth(1)" aria-label="Próximo mês">›</button></div>';
   html+='<section class="ag-hero"><small>Total pago no mês</small><strong>'+money(totalMonth)+'</strong><div class="ag-hero-foot"><span>'+allItems.length+' lançamento(s)</span><button type="button" onclick="generateGastosPDF()" aria-label="Exportar extrato em PDF">'+icon('file','ico-sm')+' PDF</button></div></section>';
+  const legacyPaid=ledger?.paid.filter(r=>r.obligationSource!=='movement').reduce((n,r)=>n+r.amountCents,0)||0;
+  if(legacyPaid)html+='<p class="ag-note">O total inclui '+money(legacyPaid/100)+' marcados como pagos sem saída vinculada no caixa.</p>';
   html+='<section class="ag-pending" style="padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span><small style="display:block">Em aberto neste mês</small><strong>'+money(futureTotal)+'</strong></span><span class="ag-pending-count">'+futurePending.length+' pendência(s)</span></div><p class="ag-note" style="margin-top:8px">As pendências estão na lista abaixo e não entram no total pago.</p></section>';
   if(ledger&&ledger.unknown.length)html+='<section class="ag-pending" style="padding:12px"><strong>A confirmar: '+money(ledger.unknownCents/100)+'</strong><p class="ag-note">'+ledger.unknown.length+' registro(s) sem situação confiável. Não entram nos totais pago ou em aberto.</p></section>';
   html+='<button type="button" class="btn btn-secondary btn-block mt-2" onclick="go(\'spendingReview\')">Conferir gastos esquecidos</button>';
@@ -12407,6 +12403,7 @@ function renderGastos(){
     if(m.dueDate&&m.dueDate!==m.data)html+='<div><span style="opacity:.65">Vencimento original:</span> '+safe(m.dueDate.split('-').reverse().join('/'))+'</div>';
     if(m.linkedPartial)html+='<p class="ag-note">Valor restante após pagamento vinculado. Confira o registro de origem.</p>';
     if(m.dataPagamento&&alicerceGastoStatus(m)==='pago')html+='<div><span style="opacity:.65">Pagamento confirmado em:</span> '+safe(String(m.dataPagamento).slice(0,10).split('-').reverse().join('/'))+'</div>';
+    if(m.status==='pago'&&m.obligationSource!=='movement')html+='<p class="ag-note">Sem saída vinculada no caixa. Confira antes de registrar outro pagamento.</p>';
     html+=alicerceEditarCategoriaHTML(m,safe);
     html+=alicerceConciliacaoHTML(m,safe,money);
     const managed=window.AlicerceFinanceV2&&window.AlicerceFinanceV2.paymentTarget(Store,m.obligationSource,m.id,Clock.today());
@@ -12990,8 +12987,7 @@ function cc2ToggleParcela(id){
   try{
     const item=(Store.installments||[]).find(function(i){return String(i.id)===String(id)});
     if(!item)return;
-    item.status=item.status==='pago'?'pendente':'pago';
-    Store.save();
+    if(!Store.toggleOutgoingInstallment(item))return;
     cc2RefreshDetalhe();
   }catch(e){}
 }
@@ -14083,9 +14079,7 @@ function toggleCartaoParcela(id){
 
   if(!item)return;
 
-  item.status=item.status==='pago'?'pendente':'pago';
-
-  Store.save();
+  if(!Store.toggleOutgoingInstallment(item))return;
   render();
 }
 
@@ -14839,7 +14833,7 @@ function saveNovaCompra(){
   const cardId=cardInput?cardInput.value:'';
   const desc=descEl?descEl.value.trim():(typeof t==='function'?t('compras'):'Compras');
   const val=valEl?parseFloat(valEl.value):0;
-  const parc=parcEl?parseInt(parcEl.value,10):1;
+  const parc=parcEl?Number(parcEl.value):1;
   const date=dateEl&&dateEl.value?dateEl.value:today();
   const localEl=document.getElementById('nc-local');
   const local=localEl?String(localEl.value||'').trim().slice(0,60):'';
@@ -14852,7 +14846,8 @@ function saveNovaCompra(){
     ? respEl.value.trim()
     : (typeof t==='function'?t('eu'):'Eu');
 
-  if(!cardId||!val||val<=0||!parc||parc<1){
+  const amounts=window.AlicerceFinanceV2.allocateCents(window.AlicerceFinanceV2.cents(val),parc).reverse();
+  if(!cardId||!amounts.length){
 
     showToast('Preencha cartão, valor e parcelas.');
     return;
@@ -14887,7 +14882,7 @@ function saveNovaCompra(){
       (venc&&venc<=fechamento?1:0);
   }
 
-  const parcelaVal=val/parc;
+  const parcelaVal=amounts[0]/100;
 
   const created=[];
 
@@ -14948,7 +14943,7 @@ function saveNovaCompra(){
 
       parcelas:parc,
 
-      valor:parcelaVal,
+      valor:amounts[i]/100,
 
       data:
         yyyy+'-'+
@@ -15048,13 +15043,14 @@ function renderCompraExistente(){
 function saveCompraExistente(cardId){
   const desc=document.getElementById('ce-desc').value.trim();
   const val=parseFloat(document.getElementById('ce-val').value)||0;
-  const total=parseInt(document.getElementById('ce-total').value)||1;
-  const paid=parseInt(document.getElementById('ce-paid').value)||0;
+  const total=Number(document.getElementById('ce-total').value);
+  const paid=Number(document.getElementById('ce-paid').value);
   const date=document.getElementById('ce-date').value||today();
-  const remaining=total-paid;if(remaining<=0||val<=0)return;
+  const remaining=total-paid;if(!Number.isInteger(paid)||paid<0||remaining<=0||val<=0)return;
   if(!travarSalvar('compraExistente',desc+'|'+val+'|'+total+'|'+paid+'|'+date+'|'+cardId,'ce-save'))return;
 
-  const parcelaVal=val/total;
+  const amounts=window.AlicerceFinanceV2.allocateCents(window.AlicerceFinanceV2.cents(val),total).reverse();
+  if(!amounts.length||paid<0){showToast('Confira as parcelas e o valor da compra.');return;}
   const compraId='compra-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
   const dataBase=new Date(date+'T12:00:00');
 
@@ -15083,7 +15079,7 @@ function saveCompraExistente(cardId){
       compraId:compraId,
       parcelaAtual:paid+i+1,
       parcelas:total,
-      valor:parcelaVal,
+      valor:amounts[paid+i]/100,
       data:dataParcela,
       status:'pendente',
       responsavel:t('eu')
@@ -15158,7 +15154,7 @@ function renderLoanDetail(){
 function registerPayment(loanId){
   const insts=Store.installments.filter(i=>i.loanId===loanId&&((i.tipo==='cartao')?i.recebido!==true:(i.status!=='pago'&&i.status!=='recebido')));
   if(insts.length===0)return;
-  Store.processInstallmentPayment(insts[0].id);showToast(t('salvoDireto'));render();
+  if(Store.processInstallmentPayment(insts[0].id)===false)return;showToast(t('salvoDireto'));render();
 }
 
 /* CALENDARIO */
@@ -15226,27 +15222,8 @@ function getVisaoFinanceira(){
         total:0
       };
 
-  let custosFixos=0;
-
+  const custosFixos=motor.position.monthlyCommitments/100;
   const money=v=>Number(v)||0;
-
-  (Store.commitments||[]).forEach(function(c){
-
-    if(!c||c.personId)return;
-    if(c.tipo==='lembrete')return;
-    if(c.status==='concluido')return;
-    if(!c.data)return;
-
-    const data=String(c.data);
-
-    if(
-      data.slice(0,4)===String(ano) &&
-      data.slice(5,7)===String(mes).padStart(2,'0')
-    ){
-      custosFixos+=money(c.valor);
-    }
-
-  });
 
   const detalhes=
     motor.compromissos&&
@@ -15684,7 +15661,7 @@ function renderVisao(){
   })[lang]||{title:'Visão financeira',available:'Disponível agora',updated:'Atualizado hoje, ',ask:'Conversar com Alicia',areas:'Explore suas finanças',analytics:'Análise de gastos',analyticsSub:'Categorias, comparações e realidade financeira',commitments:'Compromissos e projeções',commitmentsSub:'Cartão, custos fixos e financiamentos',report:'Relatório financeiro',reportSub:'Gerar o PDF mensal'};
   const itens=[
     {nome:'A pagar neste mês',valor:v.mesAtual,icone:'clock'},
-    {nome:'Custos fixos',valor:v.custosFixos,icone:'refresh'},
+    {nome:'Compromissos do mês',valor:v.custosFixos,icone:'refresh'},
     {nome:'Cartão',valor:v.cartao,icone:'card'},
     {nome:'Consórcio',valor:v.consorcio,icone:'wallet'},
     {nome:'Financiamento',valor:v.financiamento,icone:'trend'},
@@ -17194,7 +17171,7 @@ function salvarGastoCreditoCartao(data,interp){
   const compraId='compra-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
   const ids=[];
   const financeiro=window.AlicerceFinanceV2;
-  const rateio=financeiro?.allocateCents(financeiro.cents(valor),parcelas)||[];
+  const rateio=financeiro?.allocateCents(financeiro.cents(valor),parcelas).reverse()||[];
   if(rateio.length!==parcelas){showToast('Confira o valor e o número de parcelas (máximo 120).');return false;}
   const valorParcela=rateio[0]/100;
 
@@ -17540,11 +17517,12 @@ function saveEmprestimo(){
   const type=document.getElementById('al-type').value;
   const pessoa=document.getElementById('al-pessoa').value.trim();
   const val=parseFloat(document.getElementById('al-val').value)||0;
-  const parc=parseInt(document.getElementById('al-parc').value)||1;
+  const parc=Number(document.getElementById('al-parc').value||1);
   const date=document.getElementById('al-date').value||today();
-  if(!pessoa||val<=0)return;
+  const amounts=window.AlicerceFinanceV2.allocateCents(window.AlicerceFinanceV2.cents(val),parc);
+  if(!pessoa||!amounts.length||!window.AlicerceFinanceV2.date(date)){showToast('Confira nome, valor, data e quantidade de parcelas.');return;}
   if(!travarSalvar('emprestimo',type+'|'+pessoa+'|'+val+'|'+parc+'|'+date,'al-save'))return;
-  const parcelaVal=val/parc;
+  const parcelaVal=amounts[0]/100;
   const loan=Store.addLoan({tipo:type,pessoa,valorTotal:val,parcelas:parc,valorParcela:parcelaVal,forma:'pix',dataInicio:date,status:'ativo'});
   /* A1: caixa automatico */
   if(type==='emprestei'){
@@ -17553,8 +17531,7 @@ function saveEmprestimo(){
     Store.addMovement({tipo:'transferencia',direction:'entrada',descricao:t('pegueiEmprestado')+' - '+pessoa,valor:val,data:date,status:'pago',loanId:loan.id});
   }
   for(let i=0;i<parc;i++){
-    const d=new Date(date);d.setMonth(d.getMonth()+i);
-    Store.addInstallment({loanId:loan.id,tipo:type==='emprestei'?'receber':'pagar',descricao:pessoa,parcelaAtual:i+1,parcelas:parc,valor:parcelaVal,data:d.toISOString().split('T')[0],status:'pendente'});
+    Store.addInstallment({loanId:loan.id,tipo:type==='emprestei'?'receber':'pagar',descricao:pessoa,parcelaAtual:i+1,parcelas:parc,valor:amounts[i]/100,data:installmentDate(date,i),status:'pendente'});
   }
   showToast(t('salvoDireto'));go('emprestimos');
 }
@@ -17925,27 +17902,48 @@ function renderInsuranceAdd(){
   html+='<div class="form-group mt-4"><label class="form-label" for="in-veiculo">'+t('tipoVeiculo')+'</label><input id="in-veiculo"></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-seguradora">'+t('seguradora')+'</label><input id="in-seguradora"></div><div class="form-group"><label class="form-label" for="in-premio">'+t('premioTotal')+'</label><input id="in-premio" type="number" step="0.01" inputmode="decimal"></div></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-parcelas">'+t('parcelas')+'</label><input id="in-parcelas" type="number" value="1"></div><div class="form-group"><label class="form-label" for="in-inicio">'+t('inicioVigencia')+'</label><input id="in-inicio" type="date"></div></div>';
-  html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-fim">'+t('fimVigencia')+'</label><input id="in-fim" type="date"></div><div class="form-group"><label class="form-label" for="in-pagamento">'+t('pagamento')+'</label><select id="in-pagamento"><option value="a_vista">'+t('aVista')+'</option><option value="parcelado">'+t('parcelado')+'</option><option value="cartao">'+t('noCartao')+'</option></select></div></div>';
+  html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-fim">'+t('fimVigencia')+'</label><input id="in-fim" type="date"></div><div class="form-group"><label class="form-label" for="in-pagamento">'+t('pagamento')+'</label><select id="in-pagamento" onchange="document.getElementById(&quot;insurance-card-fields&quot;).hidden=this.value!==&quot;cartao&quot;"><option value="a_vista">'+t('aVista')+'</option><option value="parcelado">'+t('parcelado')+'</option><option value="cartao">'+t('noCartao')+'</option></select></div></div>';
+  const cards=Store.cards.filter(c=>c&&c.id&&(!c.userId||c.userId===Store.userId));
+  html+='<div id="insurance-card-fields" hidden><label class="form-label" for="insurance-card">Cartão de crédito</label><select id="insurance-card"><option value="">Selecione o cartão</option>'+cards.map(c=>'<option value="'+esc(String(c.id))+'">'+esc(c.nome||'Cartão')+'</option>').join('')+'</select>';
+  html+='<label class="form-label" for="insurance-purchase">Data da compra</label><input id="insurance-purchase" type="date" value="'+today()+'"><p class="text-sm text-muted">As parcelas serão incluídas na fatura. Confira se a compra já foi lançada.</p></div>';
   html+='<button class="btn btn-primary btn-block" onclick="saveInsurance()">'+t('salvar')+'</button></section></div>';
   return html;
 }
 function saveInsurance(){
-  const p={id:Store._uid(),veiculo:document.getElementById('in-veiculo').value.trim(),seguradora:document.getElementById('in-seguradora').value.trim(),premioTotal:parseFloat(document.getElementById('in-premio').value)||0,totalParcelas:parseInt(document.getElementById('in-parcelas').value)||1,inicioVigencia:document.getElementById('in-inicio').value||today(),fimVigencia:document.getElementById('in-fim').value||'',pagamento:document.getElementById('in-pagamento').value,situacao:'ativo',userId:Store.userId};
-  p.valorParcela=p.premioTotal/p.totalParcelas;p.parcelasRestantes=p.totalParcelas;
-  Store.insurance.push(p);Store.save();
-  /* C2: 2.3 - cartao usa fluxo de compra parcelada; a_vista = 1 despesa; parcelado = despesas futuras */
-  if(p.pagamento==='a_vista'){
-    Store.addMovement({tipo:'despesa',categoria:'transporte',subcategoria:'seguro',estabelecimento:p.seguradora||'',valor:p.premioTotal,data:p.inicioVigencia,forma:'dinheiro',status:'pago',descricao:t('seguro')+' - '+p.veiculo,insuranceId:p.id});
-  }else if(p.pagamento==='cartao'){
-    /* NAO cria despesas paralelas; o fluxo de compra parcelada do cartao deve ser usado */
-    /* Por ora, cria 1 comprometimento para aparecer no comprometido */
-  }else{
-    for(let i=0;i<p.totalParcelas;i++){
-      const d=new Date(p.inicioVigencia);d.setMonth(d.getMonth()+i);
-      Store.addMovement({tipo:'despesa',categoria:'transporte',subcategoria:'seguro',estabelecimento:p.seguradora||'',valor:p.valorParcela,data:d.toISOString().split('T')[0],forma:'pix',status:'pendente',descricao:t('seguro')+' - '+p.veiculo+' '+(i+1)+'/'+p.totalParcelas,insuranceId:p.id});
-    }
+  const p={id:Store._uid(),veiculo:document.getElementById('in-veiculo').value.trim(),seguradora:document.getElementById('in-seguradora').value.trim(),premioTotal:parseFloat(document.getElementById('in-premio').value)||0,totalParcelas:Number(document.getElementById('in-parcelas').value),inicioVigencia:document.getElementById('in-inicio').value||today(),fimVigencia:document.getElementById('in-fim').value||'',pagamento:document.getElementById('in-pagamento').value,situacao:'ativo',userId:Store.userId};
+  if(p.pagamento==='cartao'){
+    p.cardId=document.getElementById('insurance-card').value;
+    p.dataCompra=document.getElementById('insurance-purchase').value;
   }
+  if(!recordPolicy(p))return;
   showToast(t('salvoDireto'));go('insurance');
+}
+function recordPolicy(p,previous){
+  const core=window.AlicerceFinanceV2;
+  p.totalParcelas=p.pagamento==='a_vista'?1:Number(p.totalParcelas);
+  const amounts=core.allocateCents(core.cents(p.premioTotal),p.totalParcelas);
+  if(!amounts.length||!core.date(p.inicioVigencia)||(p.fimVigencia&&(!core.date(p.fimVigencia)||p.fimVigencia<p.inicioVigencia))){
+    showToast('Confira o valor, as parcelas e as datas do seguro.');return false;
+  }
+  const credit=p.pagamento==='cartao',paid=p.pagamento==='a_vista';
+  const card=credit&&Store.cards.find(c=>c&&String(c.id)===p.cardId&&(!c.userId||c.userId===Store.userId));
+  if(credit&&(!card||!core.date(p.dataCompra)||!Number(card.vencimento))){
+    showToast('Selecione um cartão com vencimento e informe a data da compra.');return false;
+  }
+  if(!travarSalvar('insurance',[p.veiculo,p.seguradora,p.premioTotal,p.inicioVigencia,p.pagamento]))return false;
+  p.valorParcela=amounts[0]/100;p.parcelasRestantes=paid?0:amounts.length;
+  const rows=amounts.map((amount,i)=>{
+    const row={id:Store._uid(),userId:Store.userId,insuranceId:p.id,categoria:'transporte',subcategoria:'seguro',
+      estabelecimento:p.seguradora,descricao:'Seguro · '+(p.veiculo||p.seguradora||'Veículo'),valor:amount/100,
+      data:installmentDate(p.inicioVigencia,i),status:paid?'pago':'pendente',createdAt:new Date().toISOString()};
+    if(credit)return {...row,tipo:'cartao',compraId:'seguro-'+p.id,cardId:card.id,responsavel:'Eu',local:p.seguradora,
+      dataCompra:p.dataCompra,parcelaAtual:i+1,parcelas:amounts.length,data:vencimentoCompraCartao(card,p.dataCompra,i)};
+    return {...row,tipo:'despesa',forma:paid?'dinheiro':'pix'};
+  });
+  Store.insurance.push(p);
+  (credit?Store.installments:Store.movements).push(...rows);
+  if(previous)previous.situacao='encerrado';
+  Store.save();return true;
 }
 function renderInsuranceDetail(){
   const id=Store.screenData&&Store.screenData.id;
@@ -17960,7 +17958,11 @@ function renewInsurance(id){
   const p=Store.insurance.find(i=>i.id===id);if(!p)return;
   const d=new Date(p.fimVigencia||today());d.setFullYear(d.getFullYear()+1);
   const newPolicy={...p,id:Store._uid(),inicioVigencia:p.fimVigencia||today(),fimVigencia:d.toISOString().split('T')[0],situacao:'ativo',parcelasRestantes:p.totalParcelas,previousPolicyId:p.id};
-  Store.insurance.push(newPolicy);p.situacao='encerrado';Store.save();showToast(t('salvoDireto'));go('insurance');
+  if(p.situacao==='encerrado')return;
+  if(!confirm('Renovar o seguro com o mesmo valor e forma de pagamento? Serão gerados novos lançamentos a partir de '+fmtDate(newPolicy.inicioVigencia)+'.'))return;
+  if(newPolicy.pagamento==='cartao')newPolicy.dataCompra=newPolicy.inicioVigencia;
+  if(!recordPolicy(newPolicy,p))return;
+  showToast(t('salvoDireto'));go('insurance');
 }
 
 /* Renda Extra, Financiamento, Consorcio - compactos */
@@ -17978,11 +17980,17 @@ function alicerceRecoveryHTML(amount){
 }
 function alicerceRecoveryUpdate(){
   const input=document.getElementById('re-val'),target=document.getElementById('re-recovery-preview');
-  if(input&&target)target.innerHTML=alicerceRecoveryHTML(input.value);
+  if(!input||!target)return;
+  const pos=Store.getMotorFinanceiro().position,amount=window.AlicerceFinanceV2.cents(input.value);
+  const preview=pos?.gapCents&&!pos.missingSchedules&&amount?'<p>Se receber esse valor, faltará '+fmtMoney(Math.max(0,pos.gapCents-amount)/100)+' para cobrir as contas.</p>':'';
+  target.innerHTML=preview+alicerceRecoveryHTML(input.value);
 }
 function renderRendaExtra(){
   let html='<div class="content al-add-premium al-add-form">'+alAddPremiumHead(t('rendaExtra'),'trend','add','')+'<section class="al-add-fields">';
-  html+=alicerceInstinctCard('recovery');
+  const pos=Store.getMotorFinanceiro().position;
+  if(pos?.missingSchedules)html+='<p>Confira os contratos sem parcelas antes de calcular a meta.</p>';
+  else if(pos?.gapCents)html+='<p class="al-recovery-preview">Faltam <strong>'+fmtMoney(pos.gapCents/100)+'</strong> para cobrir todas as contas em aberto.</p>';
+  else if(pos?.afterCents!=null)html+='<p>Após quitar todas as contas · '+fmtMoney(pos.afterCents/100)+'</p>';
   html+='<div class="form-group mt-4"><label class="form-label" for="re-desc">'+t('descricao')+'</label><input id="re-desc" placeholder="Ex.: trabalho extra"></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="re-val">'+t('valor')+'</label><input id="re-val" type="number" min="0.01" step="0.01" inputmode="decimal" oninput="alicerceRecoveryUpdate()"></div><div class="form-group"><label class="form-label" for="re-date">'+t('data')+'</label><input id="re-date" type="date" max="'+Clock.today()+'" value="'+Clock.today()+'"></div></div>';
   html+='<section id="re-recovery-preview" class="al-recovery-preview" aria-live="polite">'+alicerceRecoveryHTML('')+'</section>';
@@ -18015,7 +18023,7 @@ function saveFinanciamento(){
     bem:document.getElementById('fi-bem').value.trim(),
     instituicao:document.getElementById('fi-inst').value.trim(),
     valorFinanciado:parseFloat(document.getElementById('fi-val').value)||0,
-    totalParcelas:parseInt(document.getElementById('fi-parc').value)||1,
+    totalParcelas:Number(document.getElementById('fi-parc').value),
     parcelaAtual:1,
     valorParcela:parseFloat(document.getElementById('fi-valParcela').value)||0,
     vencimento:document.getElementById('fi-venc').value,
@@ -18024,6 +18032,11 @@ function saveFinanciamento(){
     id:Store._uid()
   };
 
+  if(!window.AlicerceFinanceV2.date(registro.vencimento)||!Number.isSafeInteger(registro.totalParcelas)||registro.totalParcelas<1||registro.totalParcelas>1200||!window.AlicerceFinanceV2.cents(registro.valorParcela)){
+    showToast('Confira vencimento, valor e quantidade de parcelas.');return;
+  }
+  if(!travarSalvar("contrato",{...registro,id:null}))return;
+  registro.userId=Store.userId;
   Store.financing.push(registro);
 
   if(
@@ -18052,13 +18065,18 @@ function saveConsorcio(){
     administradora:document.getElementById('co-admin').value.trim(),
     valorCarta:parseFloat(document.getElementById('co-carta').value)||0,
     valorParcela:parseFloat(document.getElementById('co-parcVal').value)||0,
-    totalParcelas:parseInt(document.getElementById('co-total').value)||1,
+    totalParcelas:Number(document.getElementById('co-total').value),
     parcelaAtual:1,
     vencimento:document.getElementById('co-venc').value,
     situacao:'ativo',
     id:Store._uid()
   };
 
+  if(!window.AlicerceFinanceV2.date(registro.vencimento)||!Number.isSafeInteger(registro.totalParcelas)||registro.totalParcelas<1||registro.totalParcelas>1200||!window.AlicerceFinanceV2.cents(registro.valorParcela)){
+    showToast('Confira vencimento, valor e quantidade de parcelas.');return;
+  }
+  if(!travarSalvar("contrato",{...registro,id:null}))return;
+  registro.userId=Store.userId;
   Store.consortium.push(registro);
 
   if(
@@ -18074,8 +18092,6 @@ function saveConsorcio(){
   showToast(t('salvoDireto'));
   render()
 }
-function saveConsorcio(){Store.consortium.push({administradora:document.getElementById('co-admin').value.trim(),valorCarta:parseFloat(document.getElementById('co-carta').value)||0,valorParcela:parseFloat(document.getElementById('co-parcVal').value)||0,totalParcelas:parseInt(document.getElementById('co-total').value)||1,parcelaAtual:1,situacao:'ativo',id:Store._uid()});Store.save();showToast(t('salvoDireto'));render()}
-
 /* DIAGNOSTICS */
 function chaveRepet(x){return [x&&x.tipo||'',x&&x.descricao||'',x&&x.data||'',Number(x&&x.valor)||0,x&&x.cardId||'',x&&x.loanId||'',x&&x.financingId||'',x&&x.consortiumId||'',x&&x.insuranceId||''].join('|')}function agruparRepetidos(lista){const mapa={},ordem=[];(lista||[]).forEach(function(x){if(!x)return;const k=chaveRepet(x);if(!mapa[k]){mapa[k]=[];ordem.push(k)}mapa[k].push(x)});return ordem.filter(k=>mapa[k].length>1).map(k=>mapa[k])}
 function repetidosRelatorio(){

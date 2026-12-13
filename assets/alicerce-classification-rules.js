@@ -20,7 +20,7 @@
     if(!r||r.version!==2||r.confirmed!==true||!valid(r.category,r.subcategory)||!Array.isArray(r.conditions)||r.conditions.length!==2)return null;
     const fields={merchant,item};
     if(!r.conditions.every(c=>c.op==='is'&&Object.hasOwn(fields,c.field)&&fields[c.field]===c.value))return null;
-    return {categoria:r.category,subcategoria:r.subcategory,source:'confirmed-rule',confirmations:r.confirmations||1};
+    return {categoria:r.category,subcategoria:r.subcategory,source:'confirmed-rule',scope:'merchant_item',confirmations:r.confirmations||1};
   }
   function history(store,merchant,item,valid,normalizeMerchant=norm){
     merchant=normalizeMerchant(merchant);item=norm(item);

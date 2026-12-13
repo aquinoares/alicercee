@@ -41,6 +41,10 @@
     const x=normalize(a),y=normalize(b);
     return x&&y&&x!==y?'indefinido':x||y||'indefinido';
   }
+  // Borrowing and lending principal are not spending. Count only actual debt settlements.
+  function linkedTransfer(r){
+    return r.tipo==='transferencia'&&r.direction==='saida'&&refs(r).length===1&&status(r)==='pago';
+  }
   function snapshot(store,asOf){
     const today=date(asOf), issues=[],rows=[],seen=new Set(),moves=[];
     function unique(source,r){
@@ -101,7 +105,7 @@
       }));
     }
     moves.forEach(m=>{
-      if(m.tipo!=='despesa')return;
+      if(m.tipo!=='despesa'&&!linkedTransfer(m))return;
       if(status(m)!=='pago'&&(m.installmentId||m.commitmentId||m.obligationMovementId))return;
       add(m,'movement');
     });
@@ -370,7 +374,7 @@
     if(!store||!store.userId||!today)return null;
     const key=today.slice(0,7),snap=snapshot(store,today),total=summarize(snap.rows);
     const monthly=cash(store,today).rows.filter(r=>r.cashDate.slice(0,7)===key);
-    const spent=monthly.filter(r=>r.cashDirection==='out'&&r.tipo==='despesa');
+    const spent=monthly.filter(r=>r.cashDirection==='out'&&(r.tipo==='despesa'||linkedTransfer(r)));
     const payment=spent.filter(r=>r.obligationMovementId||r.installmentId||r.commitmentId||r.loanId||r.naturezaFinanceira==='divida');
     const linked=new Set(payment);
     const ordinary=spent.filter(r=>!linked.has(r));
@@ -432,5 +436,20 @@
     if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
     return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,behavior,spendingReview,planUnlink});
+  function position(store,asOf,balance){
+    const ledger=snapshot(store,asOf),totals=summarize(ledger.rows),open=totals.pendingCents;
+    const groups={cartao:0,financiamento:0,consorcio:0,seguro:0,pagar:0,outros:0};
+    let monthlyCommitments=0;
+    for(const row of totals.pending){
+      const group=row.obligationSource==='installment'?row.tipo:row.insuranceId?'seguro':'outros';
+      groups[group]=addCents(groups[group],row.amountCents);
+      if(row.obligationSource==='commitment'&&row.dueDate.slice(0,7)===asOf.slice(0,7))monthlyCommitments=addCents(monthlyCommitments,row.amountCents);
+    }
+    const available=Number.isFinite(balance)?Math.round(balance*100):null;
+    const after=available===null?null:subtractCents(available,open);
+    const legacy=ledger.rows.filter(r=>r.status==='pago'&&r.obligationSource!=='movement');
+    return {groups,monthlyCommitments,openCents:open,afterCents:after,gapCents:after===null?null:Math.max(0,-after),
+      unlinkedPaidCents:sum(legacy),incomeCents:sum(cash(store,asOf).rows.filter(r=>r.tipo==='receita'))};
+  }
+  root.AlicerceFinanceV2=Object.freeze({version:2,linkedTransfer,position,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,behavior,spendingReview,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);

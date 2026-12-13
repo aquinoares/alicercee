@@ -332,7 +332,7 @@ test('Gastos premium exibe categorias, filtros, detalhes e cabe no mobile', asyn
   }
   await page.locator('.ag-filters [data-cat="comida"]').click();
   await expect(page.locator('.ag-item')).toHaveCount(1);
-  await page.locator('.ag-item summary').click();
+  await page.locator('.ag-item > summary').click();
   await expect(page.locator('.gastos-item-details')).toBeVisible();
   await expect(page.locator('.ag-orb .alicia-orb')).toBeVisible();
 });
@@ -1529,7 +1529,7 @@ test('usa um gasto manual confirmado como exemplo de aprendizado da própria con
     document.getElementById('gm-val').value = '52';
     document.getElementById('gm-date').value = '2026-10-31';
     document.getElementById('gm-cat').value = 'beleza';
-    updateSubcats('beleza');
+    document.getElementById('gm-cat').dispatchEvent(new Event('change'));
     document.getElementById('gm-sub').value = 'cosmeticos';
     document.getElementById('gm-estab').value = 'Carrefour';
     saveManualGasto();
@@ -1628,7 +1628,9 @@ test('Alícia lê a nota localmente, mostra os dados para revisão e libera o ar
   await expect(page.locator('#alicerce-assistant-messages')).toContainText('SUPERMERCADO CENTRAL');
   await expect(page.locator('#alicerce-assistant-messages')).toContainText('R$ 18,90');
   await expect(page.locator('#alicerce-assistant-input')).toHaveValue('');
-  await expect(page.getByRole('button', { name: 'Conferir e registrar compra' })).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Conferir documento'})).toBeVisible();
+  await expect(page.getByRole('button', {name:'Salvar lançamento'})).toBeVisible();
+  await expect(page.getByRole('checkbox',{name:'Conferi os dados no documento.'})).not.toBeChecked();
   const state = await page.evaluate(function () {
     var fileInput = document.getElementById('alicerce-assistant-photo');
     return {
@@ -4273,11 +4275,85 @@ test('Visão financeira separa pagamentos, atrasos e valores a confirmar em tela
   const card=page.locator('#al-instinct-vision');
   await expect(card.locator('.ai-major')).toContainText('500,00');
   await expect(card.locator('.ai-red')).toContainText('150,00');
-  await expect(card.locator('.vf-ledger-line').filter({hasText:'Despesas pagas'})).toContainText('127,00');
+  await expect(card.locator('.vf-ledger-line').filter({hasText:'Pagamentos no mês'})).toContainText('127,00');
   await expect(card.getByRole('button',{name:/A confirmar/})).toContainText('50,00');
   await expect(page.locator('#visao-saldo summary small')).toBeVisible();
   await expect(card.locator('details')).not.toHaveAttribute('open','');
   await card.locator('summary').click();
   await expect(card.locator('details')).toHaveAttribute('open','');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});
+
+test('Caixa unificado quita só o restante e desfaz sem apagar o pagamento anterior',async({page})=>{
+  await prepararTelaSemNuvem(page,'visao');
+  const result=await page.evaluate(()=>{
+    Store.userId='qa';Store.save=()=>{};
+    const d=Clock.today(),core=window.AlicerceFinanceV2;
+    Store.setCashBalanceReference('1000');
+    Store.installments=[{id:'i',tipo:'cartao',valor:300,data:d,status:'pendente'}];
+    Store.movements=[{id:'m',tipo:'despesa',valor:100,data:d,status:'pago',installmentId:'i'}];
+    function read(){
+      const motor=Store.getMotorFinanceiro();
+      return [motor.disponivel,motor.disponivelApos,core.month(Store,d.slice(0,7),d).paidCents,core.awareness(Store,d).openCents,Store.movements.length];
+    }
+    const before=read();cc2ToggleParcela('i');const after=read();
+    const repeat=Store.settleOutgoingInstallment('i',d);
+    toggleCartaoParcela('i');return {before,after,repeat,undo:read(),id:Store.movements[0].id};
+  });
+  expect(result.before).toEqual([900,700,10000,20000,1]);
+  expect(result.after).toEqual([700,700,30000,0,2]);
+  expect(result.repeat).toBe(false);expect(result.undo).toEqual(result.before);expect(result.id).toBe('m');
+});
+
+test('Caixa unificado separa renda de empréstimo e inclui quitação no mês',async({page})=>{
+  await prepararTelaSemNuvem(page,'home');
+  const r=await page.evaluate(()=>{
+    Store.userId='qa';Store.save=()=>{};const d=Clock.today(),core=AlicerceFinanceV2;
+    Store.loans=[{id:'l',tipo:'peguei',valorTotal:300}];
+    Store.movements=[{id:'p',tipo:'transferencia',direction:'entrada',valor:300,loanId:'l',data:d,status:'pago'},
+      {id:'r',tipo:'receita',valor:50,data:d,status:'pago'},{id:'f',tipo:'receita',valor:999,data:'2099-12-31',status:'pago'}];
+    Store.installments=[{id:'i',tipo:'pagar',loanId:'l',valor:300,data:d,status:'pendente'}];
+    Store.processInstallmentPayment('i');
+    const a=core.awareness(Store,d);
+    return [Store.getEntradasRealizadas(),Store.getMotorFinanceiro().disponivel,a.debtPaymentsCents,a.spentCents,a.openCents,core.month(Store,d.slice(0,7),d).paidCents,AlicerceCashflow.summarize(Store,d).transferUnconfirmed];
+  });
+  expect(r).toEqual([50,50,30000,30000,0,30000,0]);
+});
+
+test('Caixa unificado cria consórcio e seguro no cartão sem saída antecipada',async({page})=>{
+  await prepararTelaSemNuvem(page,'consorcio');
+  const r=await page.evaluate(()=>{
+    Store.userId='qa';Store.save=()=>{};Store.cards=[{id:'c',nome:'Teste',fechamento:20,vencimento:27}];
+    function fill(values){for(const [id,value] of Object.entries(values))document.getElementById(id).value=value;}
+    fill({'co-admin':'Grupo','co-total':3,'co-parcVal':100,'co-carta':300,'co-venc':'2027-01-31'});saveConsorcio();
+    const app=document.getElementById('app');app.innerHTML=renderInsuranceAdd();
+    fill({'in-premio':100,'in-parcelas':3,'in-pagamento':'cartao','in-inicio':'2027-01-10','insurance-purchase':'2027-01-10'});
+    saveInsurance();const rejected=Store.insurance.length;
+    fill({'insurance-card':'c'});saveInsurance();
+    return [rejected,Store.insurance.length,Store.installments.map(x=>x.data),Store.movements.length,AlicerceFinanceV2.awareness(Store,Clock.today()).openCents];
+  });
+  expect(r).toEqual([0,1,['2027-01-31','2027-02-28','2027-03-31','2027-01-27','2027-02-27','2027-03-27'],0,40000]);
+});
+
+test('Caixa unificado simula renda extra e mantém o histórico sem saída vinculada',async({page})=>{
+  await prepararTelaSemNuvem(page,'home');
+  const r=await page.evaluate(()=>{
+    Store.userId='qa';Store.save=()=>{};const d=Clock.today();
+    Store.setCashBalanceReference('100');
+    Store.installments=[{id:'old',tipo:'cartao',valor:55,status:'pago',data:d}];
+    Store.commitments=[{id:'bill',tipo:'conta',valor:250,status:'pendente',data:d}];
+    const app=document.getElementById('app');app.innerHTML=renderRendaExtra();
+    document.getElementById('re-val').value='50';alicerceRecoveryUpdate();
+    const preview=document.getElementById('re-recovery-preview').textContent;
+    const before=Store.getMotorFinanceiro().position;
+    const chat=AlicerceIA.responder('Quanto tenho de dinheiro livre?');
+    const initial=Store.movements.length;
+    Store.addMovement({tipo:'receita',valor:50,incomeKind:'extra',status:'pago',data:d});
+    const after=Store.getMotorFinanceiro().position;
+    return {preview,before,after,chat,initial};
+  });
+  expect(r.initial).toBe(0);expect(r.before.unlinkedPaidCents).toBe(5500);
+  expect(r.before.gapCents).toBe(15000);expect(r.chat).toContain('150,00');
+  expect(r.preview).toContain('100,00');expect(r.after.gapCents).toBe(10000);
+  expect(r.after.openCents).toBe(25000);
 });

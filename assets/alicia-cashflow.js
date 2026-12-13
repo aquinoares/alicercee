@@ -88,6 +88,7 @@
         if(m.id&&transferSeen.has(String(m.id)))return;
         if(m.id)transferSeen.add(String(m.id));
         if(m.loanId&&loans[String(m.loanId)]&&loans[String(m.loanId)].tipo==="emprestei")return;
+        if(root.AlicerceFinanceV2.linkedTransfer(m))return;
         var target=definitiveTransfer(m)?rows.paid:rows.unclear;
         target.push({description:name(m),amount:valid(m.valor),date:paidDate,source:definitiveTransfer(m)?"gift":"transfer"});
       });

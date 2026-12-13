@@ -503,6 +503,10 @@
       if (typeof Store.processInstallmentPayment !== 'function') {
         throw new Error('O fluxo de pagamento desta parcela não está disponível.');
       }
+      if (Store.settleOutgoingInstallment) {
+        if (!Store.settleOutgoingInstallment(record.id, paidDate)) throw new Error('Confira a parcela e os pagamentos vinculados.');
+        return item;
+      }
       Store.processInstallmentPayment(record.id);
       record.dataPagamento = paidDate;
       record.paymentStatus = 'pago';
@@ -984,10 +988,17 @@
   function totalRows(rows) {
     return rows.reduce(function (sum, row) { return sum + cents(row.amount); }, 0) / 100;
   }
-  function planningRows() {
+  function planningRows(asOf) {
     var rows=getObligations().filter(function (r) { return cents(r.amount) > 0; });
     (Store.installments||[]).forEach(function (r) {
       if (!r || !r.id || r.tipo!=='cartao' || (r.userId&&r.userId!==Store.userId) || !validIso(r.data) || !cents(r.valor)) return;
+      var state=window.AlicerceFinanceV2?.debtPaymentState?.(Store,'installment',r.id,asOf||today());
+      if(state){
+        rows.push({key:'card:'+r.id,source:'card',id:String(r.id),description:billLabel(obligationDescription(r)),
+          amount:(state.status==='pago'?state.originalCents:state.remainingCents)/100,originalAmount:state.originalCents/100,
+          paidAmount:state.paidCents/100,dueDate:r.data,status:state.status,paidDate:state.paidDate,record:r});
+        return;
+      }
       var paid=r.status==='pago'||r.paymentStatus==='pago'||r.status==='recebido';
       rows.push({key:'card:'+r.id,source:'card',id:String(r.id),description:billLabel(obligationDescription(r)),amount:Number(r.valor),dueDate:r.data,status:paid?'pago':'pendente',paidDate:paid?paymentDateFor(r,'installment'):'',record:r});
     });
@@ -1014,7 +1025,7 @@
   }
   function planningSnapshot(asOf) {
     asOf = validIso(asOf) ? asOf : today();
-    var key = asOf.slice(0, 7), rows = planningRows();
+    var key = asOf.slice(0, 7), rows = planningRows(asOf);
     var monthly = rows.filter(function (r) { return r.dueDate.slice(0, 7) === key; });
     var pending = rows.filter(function (r) { return r.status !== 'pago' && r.dueDate.slice(0, 7) <= key; });
     pending.sort(function (a, b) {
@@ -1043,7 +1054,9 @@
       var open = ledger ? ledger.pending.filter(r => r.dueDate.slice(0,7) === m) : upcoming.filter(r => r.status !== 'pago');
       return {month:m,total:totalRows(upcoming),pending:totalRows(open),count:Math.max(open.length,upcoming.length)};
     });
-    return {month:key, total:totalRows(monthly), paid:totalRows(monthly.filter(function (r) { return r.status === 'pago'; })),
+    var confirmed=monthly.filter(r=>r.status==='pago'||r.status==='pendente');
+    return {month:key, total:totalRows(confirmed.map(r=>({amount:r.originalAmount||r.amount}))),
+      paid:totalRows(confirmed.map(r=>({amount:r.status==='pago'?r.amount:r.paidAmount||0}))),
       pending:pending, remaining:totalRows(pending), overdue:totalRows(pending.filter(function (r) {return r.dueDate < asOf;})),
       carry:totalRows(pending.filter(function (r) {return r.dueDate.slice(0,7)<key;})),
       simulation:ledger ? planningWindow(ledger, shiftDate(asOf, 7)) : null, history:history,future:future};
