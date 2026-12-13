@@ -1757,6 +1757,7 @@ test('Assistente Alicerce apresenta saudação personalizada, cartão compacto, 
 
   await expect(page.locator('#alicerce-home-premium')).toBeVisible();
   await expect(page.locator('.al-home-premium .balance-grid .balance-item')).toHaveCount(4);
+  await page.locator('.al-instinct-details > summary').click();
   await expect(page.locator('.al-home-hero-link')).toBeVisible();
   await expect(page.locator('.al-home-actions button')).toHaveCount(3);
   await expect(page.locator('#alicerce-ai-card')).toBeVisible();
@@ -1930,7 +1931,9 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
     return { monthInsight: AlicerceIA.insight(), total: AlicerceIA._sum(AlicerceIA._periodRows(0)) };
   });
 
-  await expect(page.locator('#vf-flow')).toBeVisible();
+  await page.evaluate(()=>visaoDeckInit());
+  await page.getByRole('button',{name:'Fluxo',exact:true}).click();
+  await expect(page.locator('#vf-flow')).toBeInViewport();
   await expect(page.locator('#vf-flow .vf-flow-totals')).toContainText('150,00');
   await expect(page.locator('#vf-flow .vf-month')).toHaveCount(6);
   await page.locator('#vf-flow button').filter({hasText:'12M'}).click();
@@ -1945,6 +1948,7 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
   await expect(page.locator('#visao-planejamento')).not.toHaveAttribute('open', '');
   await expect(page.locator('#alicerce-planning')).toBeHidden();
   await expect(page.locator('#alicerce-ai-dashboard')).toBeHidden();
+  await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   await page.locator('#visao-analises > summary').click();
   await expect(page.locator('#alicerce-ai-dashboard')).toBeVisible();
   await expect(page.locator('#visao-ai-total')).toContainText('150,00');
@@ -1962,6 +1966,7 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
   await page.locator('#visao-ai-merchant-0').click();
   await expect(page.locator('#visao-ai-answer')).toContainText('Mercado Bom');
   await expect(page.locator('#visao-ai-answer')).toContainText('150,00');
+  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
   await page.locator('#visao-planejamento > summary').click();
   await expect(page.locator('#alicerce-planning')).toBeVisible();
   await expect(page.locator('#alicerce-planning .vf-plan-tabs button')).toHaveCount(3);
@@ -3074,6 +3079,7 @@ test('Alicia permite confirmar a natureza e a finalidade de um gasto sem alterar
     go('visao');
   });
 
+  await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   if (await page.locator('#visao-analises').getAttribute('open') === null) await page.locator('#visao-analises > summary').click();
   await expect(page.locator('#visao-ai-review-undetermined')).toBeVisible();
   await page.locator('#visao-ai-review-undetermined').click();
@@ -3155,6 +3161,7 @@ test('A confirmação de uma compra no cartão é aplicada a todas as parcelas d
     go('visao');
   });
 
+  await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   if (await page.locator('#visao-analises').getAttribute('open') === null) await page.locator('#visao-analises > summary').click();
   await expect(page.locator('#visao-ai-review-undetermined')).toBeVisible();
   await page.locator('#visao-ai-review-undetermined').click();
@@ -4188,6 +4195,8 @@ test('Visão Financeira V3 apresenta saldo de dívida e projeção interativa se
   await expect(page.locator('#vf-debt-v3 .vf-debt-total')).toContainText('200,00');
   await expect(page.locator('#vf-debt-v3 .vf-review')).toContainText('50,00');
   await expect(page.locator('#vf-projection-v3 .vf-proj-col')).toHaveCount(12);
+  await page.evaluate(()=>visaoDeckInit());
+  await page.getByRole('button',{name:'Futuro',exact:true}).click();
   await page.locator('#vf-projection-v3 .vf-proj-col button').nth(1).click();
   await expect(page.locator('#vf-projection-v3 .vf-proj-col button').nth(1)).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#vf-projection-detail')).toContainText('A vencer');
@@ -4205,4 +4214,25 @@ test('Instinto Superior simula impacto de compra sem registrar movimentação', 
   await expect(page.locator('#al-purchase-impact')).toContainText('350,00');
   await expect(page.locator('#al-purchase-impact')).toContainText('compromisso futuro');
   expect(await page.evaluate(()=>Store.movements.length)).toBe(2);
+});
+
+test('Instinto Superior em seis cards mantém navegação e simulação sem alterar dívidas',async({page})=>{
+  await prepararTelaSemNuvem(page,'visao');
+  await page.evaluate(()=>{
+    Store.userId='instinct-deck-test';Store.lang='pt';Store.movements=[{id:'a',tipo:'despesa',descricao:'Energia',valor:150,status:'pendente',data:Clock.today()},{id:'b',tipo:'despesa',descricao:'Internet',valor:150,status:'pendente',data:Clock.today()}];Store.installments=[];Store.commitments=[];
+    document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();visaoDeckInit();
+  });
+  await expect(page.locator('.vf-deck-panel')).toHaveCount(6);
+  await expect(page.locator('#vf-deck-title')).toHaveText('Realidade');
+  await page.locator('#vf-deck-next').click();
+  await expect(page.locator('#vf-deck-title')).toHaveText('Dívidas');
+  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
+  await page.locator('#vf-recovery-amount').fill('300');
+  await expect(page.locator('#vf-recovery-result')).toContainText('2 conta(s)');
+  await page.evaluate(()=>{const t=document.getElementById('vf-deck-track');t.scrollLeft=t.children[3].offsetLeft-t.children[0].offsetLeft;visaoDeckScroll(t);});
+  await expect(page.locator('#vf-deck-title')).toHaveText('Comportamento');
+  await page.evaluate(()=>{document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();visaoDeckInit();});
+  await expect(page.locator('#vf-deck-title')).toHaveText('Comportamento');
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(2);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
 });
