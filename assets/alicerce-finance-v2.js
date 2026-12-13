@@ -342,6 +342,29 @@
     }
     return {budgetCents,allocatedCents:allocated,remainingCents:remaining,fullCount:allocations.filter(x=>x.full).length,allocations};
   }
+  // Pure purchase scenario: no write, no assumed balance, no automatic judgment.
+  function purchaseImpact(store,asOf,request){
+    const today=date(asOf),req=request||{},value=cents(req.amount);
+    if(!store||!store.userId||!today||!value)return null;
+    const mode=['cash','credit','pending','benefit','unknown'].includes(req.mode)?req.mode:'unknown';
+    const purchaseDate=date(req.date),sameDay=purchaseDate===today;
+    const cashMode=mode==='cash';
+    const available=Number.isSafeInteger(req.balanceCents)?req.balanceCents:null;
+    const obligations=snapshot(store,today).rows.filter(r=>r.status==='pendente');
+    const openCents=sum(obligations);
+    const alternatives=mode==='benefit'?null:recovery(store,today,value);
+    // A historical purchase may already be reflected in the user's bank reference.
+    // Do not reconstruct a historical balance or subtract it from today's balance.
+    const canCompare=cashMode&&sameDay&&available!==null;
+    const after=canCompare?subtractCents(available,value):null;
+    const beforePlan=canCompare?recovery(store,today,Math.max(0,available)):null;
+    const afterPlan=canCompare?recovery(store,today,Math.max(0,after)):null;
+    const addsDebt=mode==='credit'||mode==='pending';
+    return {mode,valueCents:value,openCents,projectedOpenCents:addsDebt?addCents(openCents,value):null,
+      alternatives,balanceBeforeCents:canCompare?available:null,balanceAfterCents:after,
+      beforeCount:beforePlan?beforePlan.fullCount:null,afterCount:afterPlan?afterPlan.fullCount:null,
+      lostCount:beforePlan?beforePlan.fullCount-afterPlan.fullCount:null};
+  }
   function awareness(store,asOf){
     const today=date(asOf);
     if(!store||!store.userId||!today)return null;
@@ -370,5 +393,5 @@
     if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
     return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,planUnlink});
+  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);

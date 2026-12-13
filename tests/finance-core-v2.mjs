@@ -151,3 +151,17 @@ assert.equal(F.recovery(instinct,day,50000).remainingCents,15000);
 assert.equal(F.recovery(instinct,day,-1),null);
 assert.equal(JSON.stringify(instinct),beforeInstinct);
 console.log('Instinto Superior: separate actual expenses, debt balances, confirmed context and recovery simulations.');
+
+const impactStore={userId:'u',movements:[m('one',150,'pendente',{data:day}),m('two',150,'pendente',{data:'2026-12-10'})]};
+const beforeImpact=JSON.stringify(impactStore);
+const purchase=F.purchaseImpact(impactStore,day,{amount:50,mode:'cash',date:day,balanceCents:30000});
+assert.equal(purchase.balanceAfterCents,25000);assert.equal(purchase.beforeCount,2);assert.equal(purchase.afterCount,1);assert.equal(purchase.lostCount,1);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'cash',date:'2026-12-01',balanceCents:30000}).balanceAfterCents,null);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'cash',date:day}).balanceAfterCents,null);
+const creditImpact=F.purchaseImpact(impactStore,day,{amount:50,mode:'credit',date:day,balanceCents:30000});
+assert.equal(creditImpact.projectedOpenCents,35000);assert.equal(creditImpact.balanceAfterCents,null);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'pending',date:day}).projectedOpenCents,35000);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'benefit',date:day,balanceCents:30000}).alternatives,null);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:0,mode:'cash'}),null);
+assert.equal(JSON.stringify(impactStore),beforeImpact);
+console.log('Purchase impact: no double subtraction for past expenses, credit and benefit isolation, read-only simulation.');

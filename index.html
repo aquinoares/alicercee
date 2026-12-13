@@ -2754,6 +2754,11 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 .al-recovery-preview h3{margin:0 0 8px;font-size:15px}.al-recovery-preview p{font-size:12px;color:var(--text2);margin:7px 0}
 .al-recovery-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
 .al-recovery-row span{min-width:0;overflow-wrap:anywhere}.al-recovery-row strong{flex-shrink:0}
+.al-impact-preview{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);box-sizing:border-box}
+.al-impact-preview:empty{display:none}.al-impact-preview h3{font-size:14px;margin:0 0 10px}.al-impact-preview p{font-size:12px;line-height:1.45;color:var(--text2);margin:7px 0}
+.al-impact-preview .impact-number{font-size:clamp(18px,6vw,27px);font-weight:780;letter-spacing:-.035em;overflow-wrap:anywhere}
+.al-impact-preview .impact-risk{color:var(--negative)}.al-impact-preview .impact-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.al-impact-preview .impact-grid>div{min-width:0}.al-impact-preview .impact-grid small{display:block;font-size:11px;color:var(--text2)}
+.al-impact-preview .impact-bar{display:flex;height:8px;border-radius:10px;overflow:hidden;background:var(--line);margin:8px 0}
 .al-instinct-details{margin:10px 0}.al-instinct-details>summary{padding:12px 4px;cursor:pointer;color:var(--text2);font-size:12px}
 
 .visao-financeira .vf-card.vf-debt-v3{padding:18px 15px;background:linear-gradient(145deg,var(--surface),var(--surface2));border-radius:24px}
@@ -16332,6 +16337,52 @@ function selectGastoCardType(tipo){
   if(parcelas)parcelas.style.display=tipo==='credito'?'block':'none';
   if(campo)campo.value=String(Math.max(1,Math.floor(Number(Store.screenData.installments)||1)));
 }
+function alicercePurchaseImpactHTML(amount,mode,date){
+  const core=window.AlicerceFinanceV2;
+  if(!core||!Store.userId||Store.lang==='en'||Store.lang==='es')return '';
+  const motor=Store.getMotorFinanceiro(),balance=motor.saldoInformado&&Number.isFinite(motor.disponivel)?Math.round(motor.disponivel*100):null;
+  const impact=core.purchaseImpact(Store,Clock.today(),{amount,mode,date,balanceCents:balance});
+  if(!impact)return '';
+  const money=n=>fmtMoney(n/100);
+  let out='<h3>Impacto da compra</h3><div class="impact-number">'+money(impact.valueCents)+'</div>';
+  if(mode==='benefit')return out+'<p>Compra no benefício: não reduz o saldo bancário nem aumenta a dívida do cartão de crédito.</p>';
+  if(impact.projectedOpenCents!==null){
+    out+='<div class="impact-grid"><div><small>Em aberto agora</small><strong>'+money(impact.openCents)+'</strong></div><div><small>Se for uma nova dívida própria</small><strong class="impact-risk">'+money(impact.projectedOpenCents)+'</strong></div></div><p>O valor representa um compromisso futuro, não uma saída imediata de caixa.</p>';
+  }else if(impact.balanceBeforeCents!==null){
+    out+='<div class="impact-grid"><div><small>Saldo estimado atual</small><strong>'+money(impact.balanceBeforeCents)+'</strong></div><div><small>Se pagar a partir desse saldo</small><strong'+(impact.balanceAfterCents<0?' class="impact-risk"':'')+'>'+money(impact.balanceAfterCents)+'</strong></div></div>';
+    if(impact.balanceBeforeCents>0){
+      const pct=Math.min(100,100*impact.valueCents/impact.balanceBeforeCents);
+      out+='<div class="impact-bar" role="img" aria-label="Proporção simulada do saldo utilizada"><i style="width:'+pct+'%;background:#ef7183"></i><i style="flex:1;background:#42bfa5"></i></div>';
+    }
+    if(impact.lostCount>0)out+='<p>Na simulação, sua capacidade de quitar contas por ordem de vencimento passa de <strong>'+impact.beforeCount+'</strong> para <strong>'+impact.afterCount+'</strong>.</p>';
+    out+='<p>Se a compra já estiver incluída no saldo informado, não desconte novamente.</p>';
+  }else if(mode==='cash')out+='<p>Não é possível calcular o saldo antes e depois sem uma referência atual e uma compra de hoje.</p>';
+  else out+='<p>Escolha a forma de pagamento para avaliar se é uma saída ou um compromisso futuro.</p>';
+  const alt=impact.alternatives;
+  if(alt&&alt.allocations.length){
+    out+='<p>Se esse mesmo valor estivesse livre para pagar dívidas:</p>';
+    alt.allocations.slice(0,2).forEach(r=>{out+='<div class="al-recovery-row"><span>'+esc(r.description)+' · '+(r.full?'quitação':'parte')+'</span><strong>'+money(r.allocationCents)+'</strong></div>';});
+    if(alt.fullCount>0)out+='<p><strong>'+alt.fullCount+' conta(s) poderiam ser quitadas.</strong></p>';
+  }
+  return out+'<p>Simulação, não julgamento do gasto. Nenhum pagamento será alterado.</p>';
+}
+function alicercePurchaseMode(data){
+  const method=data.paymentMethod;
+  if(method==='beneficio')return 'benefit';
+  if(method==='cartao')return data.cardType==='credito'?(data.cardOwnerType==='emprestado'?'unknown':'credit'):data.cardType==='debito'?'cash':'unknown';
+  return method==='pix'||method==='dinheiro'?'cash':'unknown';
+}
+function alicercePurchaseImpactUpdate(){
+  const read=id=>document.getElementById(id);
+  const first=read('ag-amount'),manual=read('gm-val'),review=read('edit-gasto-amount');
+  const target=read('al-purchase-impact');if(!target)return;
+  const data=Store.screenData||{};
+  const amount=first||manual||review;
+  const date=read('ag-date')||read('gm-date')||read('edit-gasto-date');
+  const status=read('gm-payment-status');
+  const mode=manual?(status&&status.value==='pendente'?'pending':'cash'):alicercePurchaseMode(data);
+  target.innerHTML=alicercePurchaseImpactHTML(amount&&amount.value,mode,date&&date.value);
+}
 function renderAddGasto(){
   const data=Store.screenData||{};
   const html=[];
@@ -16343,7 +16394,7 @@ function renderAddGasto(){
   html.push('<div style="border:1px solid var(--field-border);border-radius:999px;padding:7px 11px;color:var(--text2);font-size:.76rem;white-space:nowrap">ETAPA 1 DE 2</div></div>');
   html.push('<div style="margin-top:22px;padding:20px;border:1px solid var(--field-border);border-radius:20px;background:linear-gradient(145deg,var(--surface2),var(--surface));box-shadow:0 12px 30px rgba(0,0,0,.12)">');
   html.push('<label for="ag-amount" style="display:block;color:var(--text2);font-size:.85rem;margin-bottom:8px">Quanto você gastou?</label>');
-  html.push('<div style="display:flex;align-items:center;gap:8px"><span style="font-size:1.25rem;color:var(--accent);font-weight:700">R$</span><input id="ag-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00" value="'+esc(data.amountInput||'')+'" style="width:100%;min-width:0;border:0;background:transparent;color:var(--text);font-size:2rem;font-weight:800;outline:none"></div></div>');
+  html.push('<div style="display:flex;align-items:center;gap:8px"><span style="font-size:1.25rem;color:var(--accent);font-weight:700">R$</span><input id="ag-amount" type="number" min="0.01" step="0.01" inputmode="decimal" oninput="alicercePurchaseImpactUpdate()" placeholder="0,00" value="'+esc(data.amountInput||'')+'" style="width:100%;min-width:0;border:0;background:transparent;color:var(--text);font-size:2rem;font-weight:800;outline:none"></div></div>');
   html.push('<div class="form-group mt-4"><label class="form-label" for="ag-item">O que você comprou?</label><input id="ag-item" type="text" autocomplete="off" placeholder="Ex.: Almoço, roupa, combustível" value="'+esc(data.itemInput||'')+'"></div>');
   html.push('<div class="form-group mt-3"><label class="form-label" for="ag-local">Onde foi?</label><input id="ag-local" type="text" autocomplete="off" placeholder="Nome do estabelecimento (opcional)" value="'+esc(data.localInput||'')+'"></div>');
   /* ALICERCE_NOVA_COMPRA_SO_CARTAO_V5 */
@@ -16384,7 +16435,8 @@ function renderAddGasto(){
   html.push('<div class="form-group mt-3"><label class="form-label" for="ag-installments">Quantidade de parcelas</label><input id="ag-installments" type="number" min="1" step="1" inputmode="numeric" value="'+(Number(data.installments)||1)+'" onchange="Store.screenData=Store.screenData||{};Store.screenData.installments=Math.max(1,Math.floor(Number(this.value)||1));Store.screenData.installment=Store.screenData.installments>1" oninput="Store.screenData=Store.screenData||{};Store.screenData.installments=Math.max(1,Math.floor(Number(this.value)||1));Store.screenData.installment=Store.screenData.installments>1"><div style="color:var(--text2);font-size:.78rem;margin-top:6px">Informe 1 para compra à vista ou mais parcelas para dividir o valor.</div></div>');
   html.push('</div>');
   html.push('</div>');
-  html.push('<div class="form-group mt-4"><label class="form-label" for="ag-date">Data da compra</label><input id="ag-date" type="date" value="'+esc(data.date||today())+'"></div>');
+  html.push('<div class="form-group mt-4"><label class="form-label" for="ag-date">Data da compra</label><input id="ag-date" type="date" onchange="alicercePurchaseImpactUpdate()" value="'+esc(data.date||today())+'"></div>');
+  html.push('<section id="al-purchase-impact" class="al-impact-preview" aria-live="polite">'+alicercePurchaseImpactHTML(data.amountInput,alicercePurchaseMode(data),data.date||today())+'</section>');
   html.push('<div style="margin-top:22px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)">');
   html.push('<div style="display:flex;align-items:center;gap:9px;color:var(--text2);font-size:.82rem"><span style="display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border:1px solid var(--field-border);border-radius:9px;color:var(--accent)">'+icon('sparkles','ico-sm')+'</span><span>A próxima etapa usa o interpretador para ajudar a classificar seu gasto.</span></div></div>');
   html.push('<button type="button" class="btn btn-primary btn-block mt-4" onclick="processGastoText()" style="display:flex!important;position:relative;z-index:9999;align-items:center;justify-content:center;gap:10px;width:100%;min-height:64px;margin-top:24px;margin-bottom:12px;padding:14px;background:#D5D8DE!important;color:#111318!important;border:2px solid #F0F1F4!important;border-radius:14px;font-size:1rem;font-weight:800;box-shadow:0 5px 18px rgba(201,205,211,.25);opacity:1;visibility:visible;cursor:pointer">Continuar para classificação '+icon('arrow-right','ico-sm')+'</button>');
@@ -16435,6 +16487,7 @@ function selectGastoPayment(method){
   const borrowed=document.getElementById('card-borrowed');
   if(own)own.classList.toggle('btn-primary',Store.screenData.cardOwnerType!=='emprestado');
   if(borrowed)borrowed.classList.toggle('btn-primary',Store.screenData.cardOwnerType==='emprestado');
+  alicercePurchaseImpactUpdate();
 }
 
 function selectGastoCardOwner(owner){
@@ -16442,6 +16495,7 @@ function selectGastoCardOwner(owner){
   Store.screenData.cardOwnerType=owner;
   const box=document.getElementById('gasto-borrowed-owner');
   if(box)box.style.display=owner==='emprestado'?'block':'none';
+  alicercePurchaseImpactUpdate();
 }
 
 function selectGastoCardType(type){
@@ -16462,6 +16516,7 @@ function selectGastoCardType(type){
   const debito=document.getElementById('gasto-card-debit');
   if(credito)credito.className='btn '+(type==='credito'?'btn-primary':'btn-secondary');
   if(debito)debito.className='btn '+(type==='debito'?'btn-primary':'btn-secondary');
+  alicercePurchaseImpactUpdate();
 }
 
 function selectGastoInstallment(value){
@@ -16728,7 +16783,7 @@ function renderAddGastoDoubt(){
     html+='<div class="gr-line"><span>Parcelamento</span><span class="gr-value">'+(data.installment?esc(String(count)+' parcelas'):'À vista')+'</span></div>';
   }
   if(data.pixProofOrigin){
-    html+='<label class="gr-label" for="edit-gasto-date">Data do Pix</label><input id="edit-gasto-date" class="gr-input" type="date" required value="'+esc(dateValue)+'" oninput="cacheGastoDoubtEdits()">';
+    html+='<label class="gr-label" for="edit-gasto-date">Data do Pix</label><input id="edit-gasto-date" class="gr-input" type="date" required value="'+esc(dateValue)+'" oninput="cacheGastoDoubtEdits();alicercePurchaseImpactUpdate()">';
   }else{
     html+='<div class="gr-line"><span>Data da compra</span><span class="gr-value">'+esc(dateLabel)+'</span></div>';
   }
@@ -16752,6 +16807,7 @@ function renderAddGastoDoubt(){
   html+='<div class="gr-hint">O gasto só será confirmado quando a categoria e a subcategoria forem válidas.</div>';
   html+='</div>';
 
+  html+='<section id="al-purchase-impact" class="al-impact-preview" aria-live="polite">'+alicercePurchaseImpactHTML(amountValue,alicercePurchaseMode(data),dateValue)+'</section>';
   html+='<button id="btn-save-gasto-doubt" type="button" class="gr-primary" onclick="saveDoubtGasto()">Confirmar e salvar gasto</button>';
   html+='<button type="button" class="gr-secondary" onclick="go(\'addGasto\')">Voltar e editar os dados</button>';
   html+='</div>';
@@ -17224,13 +17280,14 @@ function renderGastoManual(){
   html+='<button class="btn btn-secondary btn-sm mt-4" onclick="go(\'addGasto\')">'+icon('back','ico-sm')+' '+t('gasto')+'</button>';
   html+='<h2 class="mt-4">'+t('manual')+'</h2>';
   html+='<div class="form-group mt-4"><label class="form-label">'+t('descricao')+'</label><input id="gm-desc" onblur="sugerirClassificacaoGastoManual()"></div>';
-  html+='<div class="form-row"><div class="form-group"><label class="form-label">'+t('valor')+'</label><input id="gm-val" type="number" step="0.01"></div><div class="form-group"><label class="form-label">'+t('data')+'</label><input id="gm-date" type="date" value="'+today()+'"></div></div>';
+  html+='<div class="form-row"><div class="form-group"><label class="form-label">'+t('valor')+'</label><input id="gm-val" type="number" step="0.01" oninput="alicercePurchaseImpactUpdate()"></div><div class="form-group"><label class="form-label">'+t('data')+'</label><input id="gm-date" type="date" onchange="alicercePurchaseImpactUpdate()" value="'+today()+'"></div></div>';
   const manualCategories=Object.keys(ALICERCE_CATEGORIES);
   html+='<div class="form-group"><label class="form-label">'+t('categoria')+'</label><select id="gm-cat" onchange="marcarClassificacaoManual();updateSubcats(this.value)"><option value="">A Alicia vai sugerir ou selecione</option>'+manualCategories.map(c=>'<option value="'+c+'">'+esc(t(c)===c?Interpreter.catDisplay(c):t(c))+'</option>').join('')+'</select></div>';
   html+='<div class="form-group"><label class="form-label">'+t('subcategoria')+'</label><select id="gm-sub" onchange="marcarClassificacaoManual()"><option value="">Selecione uma subcategoria</option></select></div>';
   html+='<div class="form-group"><label class="form-label">'+t('estabelecimento')+'</label><input id="gm-estab" onblur="sugerirClassificacaoGastoManual()"></div>';
-  html+='<div class="form-group"><label class="form-label" for="gm-payment-status">Situação do pagamento</label><select id="gm-payment-status"><option value="pago">Pago</option><option value="pendente">Em aberto</option></select></div>';
+  html+='<div class="form-group"><label class="form-label" for="gm-payment-status">Situação do pagamento</label><select id="gm-payment-status" onchange="alicercePurchaseImpactUpdate()"><option value="pago">Pago</option><option value="pendente">Em aberto</option></select></div>';
   html+='<div id="gm-classification-status" style="font-size:.8rem;color:var(--text2);margin-top:-8px;margin-bottom:14px">A Alicia sugerirá uma classificação depois que você preencher a descrição ou o estabelecimento.</div>';
+  html+='<section id="al-purchase-impact" class="al-impact-preview" aria-live="polite"></section>';
   html+='<button class="btn btn-primary btn-block" onclick="saveManualGasto()">'+t('salvar')+'</button></div>';
   return html;
 }

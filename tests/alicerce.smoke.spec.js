@@ -4192,3 +4192,17 @@ test('Visão Financeira V3 apresenta saldo de dívida e projeção interativa se
   await expect(page.locator('#vf-projection-v3 .vf-proj-col button').nth(1)).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#vf-projection-detail')).toContainText('A vencer');
 });
+
+test('Instinto Superior simula impacto de compra sem registrar movimentação', async ({page})=>{
+  await prepararTelaSemNuvem(page,'home');
+  await page.evaluate(()=>{
+    Store.userId='impact-test';Store.movements=[{id:'one',tipo:'despesa',descricao:'Energia',valor:150,status:'pendente',data:Clock.today()},{id:'two',tipo:'despesa',descricao:'Internet',valor:150,status:'pendente',data:Clock.today()}];
+    Store.installments=[];Store.commitments=[];Store.screen='gastoManual';Store.screenData={};
+    document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();
+  });
+  await page.locator('#gm-val').fill('50');
+  await page.locator('#gm-payment-status').selectOption('pendente');
+  await expect(page.locator('#al-purchase-impact')).toContainText('350,00');
+  await expect(page.locator('#al-purchase-impact')).toContainText('compromisso futuro');
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(2);
+});
