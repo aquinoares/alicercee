@@ -78,14 +78,19 @@
     var raw = String(value || '');
     var n = normalize(raw);
     var base = today();
-    var match = raw.match(/\b([0-3]?\d)[\/.-]([01]?\d)(?:[\/.-](\d{2,4}))?\b/);
+    // Keep monetary decimals out of date recognition; accept canonical ISO dates.
+    raw = raw.replace(/R\$\s*[\d.]+(?:,\d{1,2})?|\b[\d.]+(?:,\d{1,2})?\s*reais?\b/gi,' ');
+    n = normalize(raw);
+    var isoMatch = raw.match(/\b\d{4}-\d{2}-\d{2}\b/);
+    if (isoMatch) return validIso(isoMatch[0]) ? isoMatch[0] : '';
+    var match = raw.match(/\b(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?\b/);
     if (match) {
       var day = Number(match[1]);
       var month = Number(match[2]);
       var year = match[3] ? Number(match[3]) : Number(base.slice(0, 4));
       if (year < 100) year += 2000;
       var iso = String(year) + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
-      if (validIso(iso)) return iso;
+      return validIso(iso) ? iso : '';
     }
 
     var monthNames = {
@@ -97,7 +102,7 @@
       var y = Number(match[3] || base.slice(0, 4));
       var mo = monthNames[match[2]];
       var date = String(y) + '-' + String(mo).padStart(2, '0') + '-' + String(Number(match[1])).padStart(2, '0');
-      if (validIso(date)) return date;
+      return validIso(date) ? date : '';
     }
 
     if (/\banteontem\b/.test(n)) return shiftDate(base, -2);
@@ -622,24 +627,75 @@
   }
 
   function dueDateForMessage(raw) {
-    var parsed = parseDate(raw);
-    if (parsed) return parsed;
-    var match = normalize(raw).match(/\b(?:dia|vencimento dia)\s+(\d{1,2})\b/);
-    if (!match) return '';
-    var base = today(), day = String(Number(match[1])).padStart(2, '0');
-    var iso = base.slice(0, 7) + '-' + day;
-    if (!validIso(iso)) return '';
-    if (iso >= base) return iso;
-    var p = base.split('-').map(Number);
-    var next = new Date(p[0], p[1], 1);
-    iso = next.getFullYear() + '-' + String(next.getMonth() + 1).padStart(2, '0') + '-' + day;
-    return validIso(iso) ? iso : '';
+    var original=String(raw||''), clean=original.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    // An explicit due-date phrase wins over a separate scheduled or actual payment.
+    var cue=clean.match(/\b(?:vence|vencem|vencera|venceu|vencia|vencimento(?: original)?)\b/);
+    var past=cue&&/^(venceu|vencia)$/.test(cue[0]);
+    var part=cue?clean.slice(cue.index+cue[0].length):clean;
+    if(cue)part=part.split(/\b(?:mas|e\s+(?:ja\s+)?(?:paguei|quitei|vou pagar|pagarei)|paguei|quitei|pagamento|vou pagar|pagarei)\b/)[0];
+    var parsed=parseDate(part);
+    if(parsed)return parsed;
+    // An invalid full date must never silently become a bare day.
+    if(/\b\d{1,2}[\/.-]\d{1,2}\b|\b\d{1,2}\s+de\s+[a-z]+\b|\b\d{4}-\d{2}-\d{2}\b/.test(part))return '';
+    var match=part.match(/\bdia\s+(\d{1,2})\b/)||part.match(/^\s*(?:(?:em|no|para|ate)\s+)?(\d{1,2})\s*$/);
+    if(!match)return '';
+    var base=today(), day=Number(match[1]),p=base.split('-').map(Number);
+    if(day<1||day>31)return '';
+    var current=base.slice(0,7)+'-'+String(day).padStart(2,'0');
+    if(validIso(current)&&(past?current<=base:current>=base))return current;
+    var next=new Date(p[0],p[1]-1+(past?-1:1),1);
+    var iso=next.getFullYear()+'-'+String(next.getMonth()+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+    return validIso(iso)?iso:'';
+  }
+
+  // One read-only schedule for chat and in-app alerts. V2 reconciles partial
+  // payments, removes settled obligations and applies account isolation.
+  function getDueSchedule() {
+    if(!Store.userId)return [];
+    var now=today(),core=root.AlicerceFinanceV2;
+    if(core&&typeof core.snapshot==='function'){
+      return core.snapshot(Store,now).rows.filter(function(r){
+        return r.status==='pendente'&&validIso(r.dueDate)&&r.id;
+      }).map(function(r){
+        return {key:r.ledgerKey,source:r.obligationSource,id:String(r.id),description:billLabel(r.descricao),amount:r.amountCents/100,dueDate:r.dueDate,status:r.status};
+      }).sort(function(a,b){return a.dueDate.localeCompare(b.dueDate)||a.key.localeCompare(b.key);});
+    }
+    return getObligations().filter(function(r){return r.status==='pendente'&&validIso(r.dueDate);});
+  }
+
+  function getDueAlerts(){
+    var now=today(),end=shiftDate(now,7);
+    return getDueSchedule().filter(function(r){return r.dueDate<=end;}).map(function(r){
+      return {key:r.key,source:r.source,id:r.id,description:r.description,amount:r.amount,dueDate:r.dueDate,
+        label:r.dueDate<now?'Em atraso':r.dueDate===now?'Vence hoje':r.dueDate===shiftDate(now,1)?'Vence amanhã':'Vence em '+formatDate(r.dueDate)};
+    });
+  }
+
+  function dueAnswer(raw){
+    var n=normalize(raw);
+    if(/\b(?:anote|cadastre|registre|adicione|paguei|quitei|comprei)\b/.test(n))return null;
+    if(!/\b(?:quando|qual|quais|que dia|em que dia|o que|quanto|quantas|me (?:diz|mostra))\b/.test(n)||!/\b(?:vence|vencem|vencera|vencerao|vencimento|vencimentos|vencidas|vencidos|a vencer)\b/.test(n))return null;
+    var now=today(),rows=getDueSchedule(),end='';
+    if(/\bhoje\b/.test(n))rows=rows.filter(function(r){return r.dueDate===now;});
+    else if(/\bamanha\b/.test(n))rows=rows.filter(function(r){return r.dueDate===shiftDate(now,1);});
+    else if(/\b(?:esta semana|nessa semana|proximos 7 dias)\b/.test(n))end=shiftDate(now,7);
+    else if(/\b(?:este mes|esse mes|neste mes|nesse mes)\b/.test(n))rows=rows.filter(function(r){return r.dueDate.slice(0,7)===now.slice(0,7);});
+    else if(/\b(?:vencidas|vencidos|em atraso)\b/.test(n))rows=rows.filter(function(r){return r.dueDate<now;});
+    else {
+      var named=n.replace(/\b(?:alicia|quando|qual|quais|que|dia|em|e|o|a|os|as|meu|minha|meus|minhas|conta|contas|divida|dividas|boleto|boletos|fatura|faturas|de|do|da|dos|das|vence|vencem|vencera|vencerao|vencimento|vencimentos|a vencer|me|diz|mostra|quanto|quantas|proximo|proximos)\b/g,' ').trim().split(/\s+/).filter(Boolean);
+      if(named.length)rows=rows.filter(function(r){var label=normalize(r.description);return named.every(function(word){return label.split(' ').indexOf(word)>=0;});});
+      else rows=rows.filter(function(r){return r.dueDate>=now;});
+    }
+    if(end)rows=rows.filter(function(r){return r.dueDate>=now&&r.dueDate<=end;});
+    if(!rows.length)return 'Não encontrei dívida em aberto com vencimento confirmado para essa consulta. Confira a data e a situação do lançamento; não vou inventar um vencimento.';
+    return rows.slice(0,12).map(function(r){return r.description+' — '+formatMoney(r.amount)+' — '+(r.dueDate<now?'venceu em ':r.dueDate===now?'vence hoje, ':'vence em ')+formatDate(r.dueDate);}).join('\n')+(rows.length>12?'\nHá mais '+(rows.length-12)+' registros na Visão Financeira.':'');
   }
 
   function startDebtDraft(message) {
     var raw = stripWakeWord(message);
     var intent = paymentIntent(raw);
-    var dueDate = intent === 'pendente' ? dueDateForMessage(raw) : parseDate(raw);
+    var explicitDue = /\b(?:vence|vencem|vencera|venceu|vencia|vencimento)\b/.test(normalize(raw));
+    var dueDate = explicitDue || intent !== 'pago' ? dueDateForMessage(raw) : '';
     var amount = parseMoney(raw);
     var paid = intent === 'pago';
     var description = raw;
@@ -648,7 +704,7 @@
     description = description.replace(/^\s*(?:uma|um|a|essa|esta|antiga|velha)\s+/i, '');
     description = description.replace(/\b(?:conta|divida|dividas|boleto|fatura|debito|antiga|velha|atrasada|vencida|pendente)\b/gi, ' ');
     description = description.replace(/\bR\$\s*[\d.]+(?:,[0-9]{1,2})?|\b[\d.]+(?:,[0-9]{1,2})?\s*reais?\b/gi, ' ');
-    description = description.replace(/\b(?:que\s+)?(?:venceu|vencia|vencimento|vencida|atrasou|atrasada|com vencimento)\s*(?:no dia|dia|em|para)?\s*\d{1,2}(?:[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?| de [a-z]+(?: de \d{4})?)?/gi, ' ');
+    description = description.replace(/\b(?:que\s+)?(?:vence|vencerá|vencera|venceu|vencia|vencimento|vencida|atrasou|atrasada|com vencimento)\s*(?:no dia|dia|em|para)?\s*\d{1,2}(?:[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?| de [a-z]+(?: de \d{4})?)?/gi, ' ');
     description = description.replace(/\b(?:e\s+)?(?:j[aá] paguei|paguei|pagamos|j[aá] quitei|quitei|quitamos|foi paga|foi pago|quitada|quitado|n[aã]o paguei|ainda n[aã]o paguei)\b.*$/i, ' ');
     description = description.replace(/\b(?:no dia\s+)?\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?\b/g, ' ');
     description = description.replace(/\b(?:hoje|ontem|anteontem|amanha|depois de amanha|semana passada)\b/gi, ' ');
@@ -665,7 +721,7 @@
     }
     if (paidDate > today()) { paid = false; paidDate = ''; }
     // Without an original due date, an explicitly settled new bill uses the payment date.
-    if (paid && !dueDate) dueDate = paidDate;
+    if (paid && !dueDate && !explicitDue) dueDate = paidDate;
     return {description: description, amount: amount, dueDate: dueDate, paymentStatus: paid ? 'pago' : 'pendente', paidDate: paid ? paidDate : ''};
   }
 
@@ -1292,6 +1348,7 @@
     }
     var planning = planningAnswer(raw, assistant);
     if (planning !== null) return planning;
+    if(!assistant._pendingExpenseDraft&&!assistant._pendingFinancialReview){var due=dueAnswer(raw);if(due!==null)return due;}
 
     var appointmentIntent = /\b(marcar|marca|marque|agendar|agenda|agende|criar|crie|anotar|anote|registrar|registre)\b/.test(n) &&
       APPOINTMENT_WORDS.test(n);
@@ -1551,6 +1608,9 @@
     parseTime: parseTime,
     getObligations: getObligations,
     getOverview: getOverview,
+    getDueSchedule:getDueSchedule,
+    getDueAlerts:getDueAlerts,
+    dueDateForMessage:dueDateForMessage,
     startDebtDraft: startDebtDraft,
     paymentIntent: paymentIntent,
     startAppointmentDraft: startAppointmentDraft,

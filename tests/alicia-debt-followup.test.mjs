@@ -742,3 +742,42 @@ testCase('relato de dinheiro gasto sem detalhes não gera lançamento financeiro
   const answer=api.handleMessage(AlicerceIA,'Recebi 2 mil e gastei tudo, não lembro das compras');
   assert.match(answer,/Recuperar gastos/);assert.equal(Store.movements.length,0);assert.equal(Store.saveCalls,0);
 });
+
+testCase('vencimento em linguagem natural, passado, ISO e data inválida',()=>{
+  const {api,AlicerceIA,Store}=createContext();
+  assert.equal(api.dueDateForMessage('vence dia 20'),'2026-11-20');
+  assert.equal(api.dueDateForMessage('venceu dia 2'),'2026-11-02');
+  assert.equal(api.dueDateForMessage('venceu dia 30'),'2026-10-30');
+  assert.equal(api.dueDateForMessage('vence 2026-12-13'),'2026-12-13');
+  assert.equal(api.dueDateForMessage('vence dia 31/11'),'');
+  assert.equal(api.dueDateForMessage('vence dia 20 e vou pagar amanhã'),'2026-11-20');
+  const answer=api.handleMessage(AlicerceIA,'A conta de internet de R$ 100 vence dia 20');
+  assert.match(answer,/Cadastrei/);
+  assert.equal(Store.commitments[0].dataVencimento,'2026-11-20');
+  assert.equal(Store.movements.length,0);
+  const before=Store.saveCalls;
+  const query=api.handleMessage(AlicerceIA,'Quando vence minha conta de internet?');
+  assert.match(query,/2026-11-20/);
+  assert.equal(Store.saveCalls,before);
+});
+
+testCase('alertas de vencimento usam o saldo restante do motor, isolam contas e não duplicam quitações',()=>{
+  const {api,Store,sandbox,AlicerceIA}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  Store.movements=[
+    {id:'a',tipo:'despesa',descricao:'Energia',valor:300,status:'pendente',data:'2026-10-01',dataVencimento:'2026-11-05'},
+    {id:'p',tipo:'despesa',descricao:'Pagamento energia',valor:100,status:'pago',data:'2026-11-04',obligationMovementId:'a'},
+    {id:'b',tipo:'despesa',descricao:'Quitada',valor:50,status:'pago',data:'2026-11-04'},
+    {id:'u',tipo:'despesa',descricao:'Indefinida',valor:80,data:'2026-11-05'},
+    {id:'f',tipo:'despesa',descricao:'Outra conta',valor:999,status:'pendente',data:'2026-11-04',userId:'other'}
+  ];
+  Store.commitments=[{id:'c',tipo:'compromisso',descricao:'Internet',valor:70,status:'pendente',data:'2026-11-04'},{id:'r',tipo:'lembrete',descricao:'Consulta',data:'2026-11-04'}];
+  Store.installments=[{id:'i',tipo:'cartao',descricao:'Parcela',valor:90,status:'pendente',data:'2026-11-10'}];
+  const alerts=api.getDueAlerts();
+  assert.equal(alerts.length,3);
+  assert.equal(alerts.find(r=>r.id==='a').amount,200);
+  assert.equal(alerts.find(r=>r.id==='a').label,'Vence amanhã');
+  assert.equal(alerts.find(r=>r.id==='c').label,'Vence hoje');
+  assert.match(api.handleMessage(AlicerceIA,'Quais contas vencem amanhã?'),/Energia/);
+  assert.equal(Store.saveCalls,0);
+});

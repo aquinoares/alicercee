@@ -4236,3 +4236,16 @@ test('Instinto Superior em seis cards mantém navegação e simulação sem alte
   expect(await page.evaluate(()=>Store.movements.length)).toBe(2);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
 });
+
+test('Alertas mostram dívidas parcialmente pagas, contas de hoje e lembretes vencidos sem duplicar',async({page})=>{
+  await prepararTelaSemNuvem(page,'home');
+  const alerts=await page.evaluate(()=>{
+    Store.userId='alert-instinct-test';Store.movements=[{id:'bill',tipo:'despesa',descricao:'Energia',valor:300,status:'pendente',data:dateShift(Clock.today(),-1)},{id:'part',tipo:'despesa',descricao:'Pagamento energia',valor:100,status:'pago',data:Clock.today(),obligationMovementId:'bill'}];Store.installments=[{id:'card',tipo:'cartao',descricao:'Fatura',valor:150,status:'pendente',data:Clock.today()}];
+    Store.commitments=[{id:'rem',tipo:'lembrete',descricao:'Lembrar documento',data:dateShift(Clock.today(),-1),avisos:[0],status:'pendente',repeticao:'nenhuma'},{id:'paid',tipo:'compromisso',descricao:'Já pago',valor:99,data:Clock.today(),status:'pago',avisos:[1440]}];
+    return getAlerts();
+  });
+  expect(alerts.filter(a=>a.debtKey)).toHaveLength(2);
+  expect(alerts.find(a=>a.text.includes('Energia')).text).toContain('200,00');
+  expect(alerts.some(a=>a.reminderId==='rem')).toBeTruthy();
+  expect(alerts.some(a=>a.text.includes('Já pago'))).toBeFalsy();
+});
