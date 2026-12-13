@@ -1358,7 +1358,7 @@
     if (/^(?:quais?|quanto|quantas?|como|quando|mostra|mostre|listar|liste|ver|me (?:diz|mostra|mostre))\b/.test(n)) return financialAnswer(raw);
     if (DEBT_KEYWORDS.test(n) && paymentIntent(raw) === 'parcial') return window.AlicerceFinanceV2 ? 'Entendi que houve um pagamento parcial. Na Visão Financeira, localize a conta e use Registrar ou conciliar pagamento se disponível. Não vou quitar a dívida integral nem alterar o saldo sem vincular o pagamento correto.' : 'Entendi que houve um pagamento parcial. Não vou marcar a conta como quitada. Confira o valor restante no cadastro de origem.';
     var debtIntent = DEBT_KEYWORDS.test(n) && (paymentIntent(raw) !== '' ||
-      /\b(tenho|tem|anota|anote|registre|registra|cadastre|cadastra|inclua|inclui|adicione|adiciona|guarda|guarde|venceu|vencia|vencida|atrasada|atraso|nao paguei|ficou|pendente|antiga|antigo|de antes|ja paguei|paguei)\b/.test(n));
+      /\b(tenho|tem|anota|anote|registre|registra|cadastre|cadastra|inclua|inclui|adicione|adiciona|guarda|guarde|vence|vencem|vencera|vencimento|venceu|vencia|vencida|atrasada|atraso|nao paguei|ficou|pendente|antiga|antigo|de antes|ja paguei|paguei)\b/.test(n));
     if (debtIntent) return handleDebt(assistant, raw);
 
     return financialAnswer(raw);

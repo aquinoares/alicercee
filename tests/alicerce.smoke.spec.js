@@ -1940,10 +1940,14 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
   await expect(page.locator('#vf-flow .vf-month')).toHaveCount(12);
   await page.locator('#vf-flow .vf-month button').nth(10).click();
   await expect(page.locator('#vf-chart-detail')).toContainText('100,00');
+  await page.getByRole('button',{name:'Dívidas',exact:true}).click();
   await expect(page.locator('#vf-obligations')).toBeVisible();
+  await page.getByRole('button',{name:'Futuro',exact:true}).click();
   await expect(page.locator('#vf-year .vf-year-cell')).toHaveCount(12);
+  await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   await expect(page.locator('#vf-categories')).toContainText('Comida');
   await expect(page.locator('#visao-alicia-open .alicia-orb')).toBeVisible();
+  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
   await expect(page.locator('#visao-planejamento')).toBeVisible();
   await expect(page.locator('#visao-planejamento')).not.toHaveAttribute('open', '');
   await expect(page.locator('#alicerce-planning')).toBeHidden();
@@ -1974,7 +1978,7 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
   await page.locator('#alicerce-planning .vf-plan-sim > summary').click();
   await expect(page.locator('#alicerce-planning-value')).toBeVisible();
   await page.locator('#alicerce-planning-value').fill('300');
-  await expect(page.locator('#alicerce-planning-result')).toContainText('Simulação');
+  await expect(page.locator('#alicerce-planning-result')).toContainText('Sem contas em aberto');
   await page.locator('#alicerce-planning .vf-plan-tabs button').filter({hasText:'Histórico'}).click();
   await expect(page.locator('#alicerce-planning .vf-plan-hero')).toContainText('Tempo médio');
   await page.locator('#alicerce-planning .vf-plan-tabs button').filter({hasText:'Futuro'}).click();
@@ -4229,8 +4233,10 @@ test('Instinto Superior em seis cards mantém navegação e simulação sem alte
   await page.getByRole('button',{name:'Recuperação',exact:true}).click();
   await page.locator('#vf-recovery-amount').fill('300');
   await expect(page.locator('#vf-recovery-result')).toContainText('2 conta(s)');
-  await page.evaluate(()=>{const t=document.getElementById('vf-deck-track');t.scrollLeft=t.children[3].offsetLeft-t.children[0].offsetLeft;visaoDeckScroll(t);});
+  await page.evaluate(()=>{const t=document.getElementById('vf-deck-track');t.dispatchEvent(new TouchEvent('touchstart',{touches:[new Touch({identifier:1,target:t,clientX:280,clientY:100})],bubbles:true}));t.dispatchEvent(new TouchEvent('touchend',{changedTouches:[new Touch({identifier:1,target:t,clientX:100,clientY:105})],bubbles:true}));});
   await expect(page.locator('#vf-deck-title')).toHaveText('Comportamento');
+  await expect(page.locator('#vf-panel-3')).toBeVisible();
+  await expect(page.locator('#vf-panel-2')).toBeHidden();
   await page.evaluate(()=>{document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();visaoDeckInit();});
   await expect(page.locator('#vf-deck-title')).toHaveText('Comportamento');
   expect(await page.evaluate(()=>Store.movements.length)).toBe(2);

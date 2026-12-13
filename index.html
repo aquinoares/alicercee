@@ -2778,7 +2778,16 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 .vf-deck-hint{text-align:center;color:var(--text2);font-size:11px;margin:5px 0 10px}
 @media(prefers-reduced-motion:reduce){.vf-deck-track,.vf-deck-tabs{scroll-behavior:auto}}
 
-.vf-deck-track{position:relative;scroll-behavior:auto}
+.visao-financeira .vf-deck{display:block;position:relative;max-width:100%;box-sizing:border-box}
+.visao-financeira .vf-deck-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center;width:100%;box-sizing:border-box}
+.visao-financeira .vf-deck-nav>button{width:44px;min-width:44px;padding:0;position:relative}
+.visao-financeira .vf-deck-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:100%;overflow:visible}
+.visao-financeira .vf-deck-tabs>button{width:100%;min-width:0;padding:5px 2px;white-space:normal;position:relative}
+.visao-financeira .vf-deck-track{display:block;position:relative;overflow:visible;scroll-snap-type:none;height:auto;touch-action:pan-y}
+.visao-financeira .vf-deck-panel{display:block;width:100%;min-width:0;max-width:100%;padding:0 1px 4px}
+.visao-financeira .vf-deck-panel[hidden]{display:none!important}
+.visao-financeira :is(.vf-deck-nav button,.vf-deck-tabs button,summary,.vf-card button){scroll-margin-block:85px 100px}
+.visao-financeira .vf-deck-hint{margin:5px 0 10px}
 .vf-deck-panel>.al-instinct{margin:0 0 10px}
 .vf-deck-panel>.visao-details{margin-bottom:10px}
 .vf-deck-panel[data-title="Recuperação"] .al-recovery-preview{margin-top:0}
@@ -15508,66 +15517,45 @@ function visaoChangePeriod(count){
   if(count!==6&&count!==12)return;
   const node=document.getElementById('vf-flow');if(node)node.outerHTML=visaoFlowCard(visaoCashSeries(Store,Clock.now(),12),count);
 }
-let vfDeckOwner='',vfDeckIndex=0,vfDeckObserver=null;
+let vfDeckOwner='',vfDeckIndex=0;
 function visaoDeckInitial(){
-  const owner=String(Store.userId||'');
-  if(owner!==vfDeckOwner){vfDeckOwner=owner;vfDeckIndex=0;}
-  return vfDeckIndex;
+  const owner=String(Store.userId||'');if(owner!==vfDeckOwner){vfDeckOwner=owner;vfDeckIndex=0;}return vfDeckIndex;
 }
-function visaoDeckPanel(title,body,i){
-  return '<section class="vf-deck-panel" data-title="'+esc(title)+'" aria-label="'+esc(title)+'" id="vf-panel-'+i+'">'+body+'</section>';
+function visaoDeckPanel(title,body,i,current){
+  return '<section class="vf-deck-panel" data-title="'+esc(title)+'" aria-label="'+esc(title)+'" id="vf-panel-'+i+'"'+(i===current?'':' hidden')+'>'+body+'</section>';
 }
 function visaoDeckHTML(panels){
   const current=Math.min(panels.length-1,visaoDeckInitial());
-  return '<section class="vf-deck" aria-label="Painéis financeiros"><div class="vf-deck-nav"><button type="button" id="vf-deck-prev" aria-label="Card anterior" onclick="visaoDeckGo(vfDeckIndex-1)"'+(current===0?' disabled':'')+'>‹</button><div class="vf-deck-heading" aria-live="polite"><strong id="vf-deck-title">'+esc(panels[current].title)+'</strong><small id="vf-deck-count">'+(current+1)+' / '+panels.length+'</small></div><button type="button" id="vf-deck-next" aria-label="Próximo card" onclick="visaoDeckGo(vfDeckIndex+1)"'+(current===panels.length-1?' disabled':'')+'>›</button></div><div class="vf-deck-tabs" role="group" aria-label="Escolher painel financeiro">'+panels.map((p,i)=>'<button type="button" aria-pressed="'+(i===current)+'" aria-controls="vf-panel-'+i+'" onclick="visaoDeckGo('+i+')">'+esc(p.title)+'</button>').join('')+'</div><div class="vf-deck-track" id="vf-deck-track" onscroll="visaoDeckScroll(this)" onkeydown="visaoDeckKeys(event)" tabindex="0" aria-label="Arraste para ver outros painéis">'+panels.map((p,i)=>visaoDeckPanel(p.title,p.body,i)).join('')+'</div><p class="vf-deck-hint">Deslize para os lados para explorar</p></section>';
-}
-function visaoDeckUpdate(track,i){
-  const panels=Array.from(track.children);if(!panels.length)return;
-  i=Math.max(0,Math.min(panels.length-1,i));vfDeckIndex=i;
-  const active=panels[i],title=document.getElementById('vf-deck-title'),count=document.getElementById('vf-deck-count');
-  if(title&&title.textContent!==active.dataset.title)title.textContent=active.dataset.title;
-  if(count)count.textContent=(i+1)+' / '+panels.length;
-  const prev=document.getElementById('vf-deck-prev'),next=document.getElementById('vf-deck-next');
-  if(prev)prev.disabled=i===0;if(next)next.disabled=i===panels.length-1;
-  const tabs=track.parentElement.querySelectorAll('.vf-deck-tabs button');
-  tabs.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
-  const selected=tabs[i],bar=selected&&selected.parentElement;
-  if(bar){const left=selected.offsetLeft-bar.offsetLeft;if(left<bar.scrollLeft)bar.scrollLeft=left;else if(left+selected.offsetWidth>bar.scrollLeft+bar.clientWidth)bar.scrollLeft=left+selected.offsetWidth-bar.clientWidth;}
-  const height=Math.ceil(active.getBoundingClientRect().height)+2;
-  if(height>0&&track.style.height!==height+'px')track.style.height=height+'px';
-}
-function visaoDeckScroll(track){
-  const panels=Array.from(track.children);if(!panels.length)return;
-  const left=track.scrollLeft,base=panels[0].offsetLeft;
-  let i=0;for(let j=1;j<panels.length;j++)if(Math.abs(panels[j].offsetLeft-base-left)<Math.abs(panels[i].offsetLeft-base-left))i=j;
-  visaoDeckUpdate(track,i);
+  return '<section class="vf-deck" aria-label="Painéis financeiros"><div class="vf-deck-nav"><button type="button" id="vf-deck-prev" aria-label="Card anterior" onclick="visaoDeckGo(vfDeckIndex-1)"'+(current===0?' disabled':'')+'>‹</button><div class="vf-deck-heading" aria-live="polite"><strong id="vf-deck-title">'+esc(panels[current].title)+'</strong><small id="vf-deck-count">'+(current+1)+' / '+panels.length+'</small></div><button type="button" id="vf-deck-next" aria-label="Próximo card" onclick="visaoDeckGo(vfDeckIndex+1)"'+(current===panels.length-1?' disabled':'')+'>›</button></div><div class="vf-deck-tabs" role="group" aria-label="Escolher painel financeiro">'+panels.map((p,i)=>'<button type="button" aria-pressed="'+(i===current)+'" aria-controls="vf-panel-'+i+'" onclick="visaoDeckGo('+i+')">'+esc(p.title)+'</button>').join('')+'</div><div class="vf-deck-track" id="vf-deck-track" onkeydown="visaoDeckKeys(event)" tabindex="0" aria-label="Deslize ou use as setas para ver outros painéis">'+panels.map((p,i)=>visaoDeckPanel(p.title,p.body,i,current)).join('')+'</div><p class="vf-deck-hint">Deslize para os lados ou escolha um assunto</p></section>';
 }
 function visaoDeckGo(i){
-  const track=document.getElementById('vf-deck-track');if(!track)return;
-  if(!Number.isInteger(i)||i<0||i>=track.children.length)return;
-  const target=track.children[i].offsetLeft-track.children[0].offsetLeft;
-  visaoDeckUpdate(track,i);track.scrollLeft=target;
+  const track=document.getElementById('vf-deck-track');if(!track||!Number.isInteger(i)||i<0||i>=track.children.length)return;
+  const panels=Array.from(track.children);vfDeckIndex=i;
+  panels.forEach((panel,j)=>{panel.hidden=j!==i;});
+  const title=document.getElementById('vf-deck-title'),count=document.getElementById('vf-deck-count'),prev=document.getElementById('vf-deck-prev'),next=document.getElementById('vf-deck-next');
+  if(title)title.textContent=panels[i].dataset.title;if(count)count.textContent=(i+1)+' / '+panels.length;
+  if(prev)prev.disabled=i===0;if(next)next.disabled=i===panels.length-1;
+  track.parentElement.querySelectorAll('.vf-deck-tabs button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
 }
 function visaoDeckKeys(event){
   if(event.target!==event.currentTarget)return;
   if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();visaoDeckGo(vfDeckIndex+(event.key==='ArrowRight'?1:-1));}
 }
 function visaoDeckInit(){
-  if(vfDeckObserver){vfDeckObserver.disconnect();vfDeckObserver=null;}
   const track=document.getElementById('vf-deck-track');if(!track)return;
-  const i=Math.min(track.children.length-1,visaoDeckInitial());
-  visaoDeckGo(i);
-  if(typeof ResizeObserver==='function'){vfDeckObserver=new ResizeObserver(()=>{if(track.isConnected)visaoDeckUpdate(track,vfDeckIndex);});Array.from(track.children).forEach(p=>vfDeckObserver.observe(p));}
-  track.addEventListener('toggle',()=>visaoDeckUpdate(track,vfDeckIndex),true);
-  track.addEventListener('focusin',event=>{const panel=event.target.closest('.vf-deck-panel');if(panel&&panel!==track.children[vfDeckIndex])visaoDeckGo(Array.from(track.children).indexOf(panel));});
+  visaoDeckGo(Math.min(track.children.length-1,visaoDeckInitial()));
+  if(track.dataset.swipeReady)return;track.dataset.swipeReady='1';
+  let start=null;
+  track.addEventListener('touchstart',e=>{const t=e.touches[0];start=e.touches.length===1&&t&&!e.target.closest('input,textarea,select,button,a,summary')?{x:t.clientX,y:t.clientY}:null;},{passive:true});
+  track.addEventListener('touchcancel',()=>{start=null;},{passive:true});
+  track.addEventListener('touchend',e=>{const t=e.changedTouches[0],p=start;start=null;if(!p||!t)return;const dx=t.clientX-p.x,dy=t.clientY-p.y;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)visaoDeckGo(vfDeckIndex+(dx<0?1:-1));},{passive:true});
 }
 function visaoOpenArea(id){
   const node=document.getElementById(id);if(!node)return;
   const panel=node.closest('.vf-deck-panel');
-  if(panel){const track=panel.parentElement;visaoDeckGo(Array.from(track.children).indexOf(panel));}
+  if(panel)visaoDeckGo(Array.from(panel.parentElement.children).indexOf(panel));
   node.open=true;
-  if(panel)visaoDeckUpdate(panel.parentElement,vfDeckIndex);
-  if(typeof node.scrollIntoView==='function')node.scrollIntoView({block:'nearest',inline:'nearest'});
+  if(typeof node.scrollIntoView==='function')node.scrollIntoView({block:'start',inline:'nearest'});
 }
 function visaoDebtDashboard(){
   const core=window.AlicerceFinanceV2,d=core&&core.dashboard(Store,Clock.today());
