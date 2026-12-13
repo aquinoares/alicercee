@@ -3019,7 +3019,7 @@ body[data-theme="claro"]:has(.visao-financeira),body[data-theme="marinho"]:has(.
 .al-home-premium #alicerce-ai-card .alicerce-ai-launcher-cta{font-size:12px;font-weight:550}
 .hm-panel{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 94% -8%,#214f90,transparent 57%),linear-gradient(130deg,#142d50,#10223e 60%,#102039);color:#f7faff;padding:21px 20px 0;border-radius:25px;border:1px solid #8fc3ff40;box-shadow:inset 0 1px #ffffff0d,0 12px 25px -18px #020a1e88;font-variant-numeric:tabular-nums}
 .hm-wave{position:absolute;z-index:-1;top:-18px;right:0;width:74%;height:142px;pointer-events:none}
-.hm-panel button,.hm-ahead{background:none;border:0;color:inherit;cursor:pointer;text-align:left;width:100%;padding:0;font:inherit}
+.hm-panel button{background:none;border:0;color:inherit;cursor:pointer;text-align:left;width:100%;padding:0;font:inherit}
 .hm-total{display:block;position:relative;padding-right:30px!important}
 .hm-arrow{display:grid;place-items:center;position:absolute;right:-3px;top:-5px;width:33px;height:33px;background:#122c51b8;border:1px solid #d5ecff45;border-radius:50%;transform:rotate(-45deg)}
 .hm-caption{font-weight:500;font-size:14px;color:#d9e7fc}
@@ -3033,8 +3033,8 @@ body[data-theme="claro"]:has(.visao-financeira),body[data-theme="marinho"]:has(.
 .hm-pair>div:first-child span:before{background:#ff8e90}
 .hm-pair strong{display:block;font-size:clamp(15px,4.55vw,20px);font-weight:650;margin-top:5px;letter-spacing:-.035em;overflow-wrap:anywhere}
 .hm-late{color:#ffa4a5}
-.hm-panel .hm-paid,.hm-ahead{min-height:49px;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid #cadaff26;color:#c5d7f2;font-size:13px}
-.hm-paid strong,.hm-ahead strong{font-weight:600;margin-left:auto;color:white;overflow-wrap:anywhere}
+.hm-panel .hm-paid{min-height:49px;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid #cadaff26;color:#c5d7f2;font-size:13px}
+.hm-paid strong{font-weight:600;margin-left:auto;color:white;overflow-wrap:anywhere}
 .al-home-premium .al-home-actions{gap:6px;margin:16px 0}
 .al-home-premium .al-home-actions button{background:none;border:none;min-height:72px;padding:0;gap:8px;font-size:12px;font-weight:550}
 .al-home-premium .al-home-actions .ico{box-sizing:border-box;width:46px;height:46px;padding:12px;border-radius:17px;background:var(--tint-accent);border:1px solid var(--line)}
@@ -3046,8 +3046,6 @@ body[data-theme="claro"]:has(.visao-financeira),body[data-theme="marinho"]:has(.
 .al-instinct-details[open]>summary:after{transform:rotate(225deg);margin-top:4px}
 .al-home-premium .hm-next{margin:16px 0 6px;font-size:16px;letter-spacing:-.025em;color:var(--text);text-transform:none}
 .al-home-premium .hm-next button{border:none;background:none;color:var(--accent);padding:0;min-height:44px;font-size:12px}
-.al-home-premium .hm-ahead{border:none;color:var(--text2);font-size:12px;border-bottom:1px solid var(--line)}
-.al-home-premium .hm-ahead strong{color:var(--text)}
 .al-home-premium .al-home-upcoming .list-item{cursor:pointer}
 .al-home-premium .al-home-upcoming .li-amount{color:var(--text);font-size:14px;font-weight:600}
 .hm-date{display:flex;align-items:center;flex-direction:column;justify-content:center;width:42px;min-height:44px;flex-shrink:0;border-radius:12px;background:var(--tint-accent);color:var(--accent);font-size:10px;font-weight:600;text-transform:uppercase}
@@ -7314,6 +7312,27 @@ AlicerceIA.cancelarEdicao=function(token){
   this._responderNoChat('Correção cancelada.');
 };
 
+function alicerceAgenda(from,to){
+  const bills=alicerceObrigacoesEmAberto(Store).filter(i=>i.data>=from&&i.data<=to);
+  const events=(Store.commitments||[]).filter(c=>c&&!c.personId&&(!c.userId||String(c.userId)===String(Store.userId))&&c.tipo!=='lembrete'&&!(Number(c.valor)>0)&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.data||''))&&c.data>=from&&c.data<=to&&!['concluido','cancelado','pago'].includes(c.status));
+  return bills.concat(events).sort((a,b)=>a.data.localeCompare(b.data)||String(a.hora||a.horario||'99').localeCompare(String(b.hora||b.horario||'99')));
+}
+
+function alicerceConsultaAgenda(text){
+  const q=AlicerceIA._norm(text).replace(/^alicia /,'').replace(/ por favor$/,'');
+  const match=q.match(/^(?:(?:me )?(?:mostra|mostre|ver|listar|lista|consultar|quais sao|quais|tenho|eu tenho|tem) )?(?:(?:os|a|meus|minha|algum|proximos) )*(?:compromissos?|agenda)(?: (?:que tenho|tenho|eu tenho))?(?: (?:de|para|pra|do|da|nos))?(?: (hoje|amanha|proximos 7 dias))?$|^(?:o )?que (?:eu )?tenho(?: (?:na agenda|marcado|para pagar|pra pagar))?(?: (?:para|pra))? (hoje|amanha)$/);
+  if(!match)return '';
+  if(!Store.userId)return 'Entre na sua conta para consultar a agenda.';
+  const period=match[1]||match[2],today=Clock.today();
+  const day=period==='amanha'?dateShift(today,1):today;
+  const week=!period||period==='proximos 7 dias';
+  const label=week?'Próximos 7 dias':period==='amanha'?'Amanhã':'Hoje';
+  const rows=alicerceAgenda(day,week?dateShift(day,6):day).filter(i=>!q.includes('pagar')||i.valor>0);
+  return label+' · '+(rows.length?rows.length+(rows.length===1?' compromisso':' compromissos')+'\n'+rows.map(i=>
+    [formatDateBR(i.data),i.hora||i.horario,i.descricao,i.valor>0?fmtMoney(i.valor):''].filter(Boolean).join(' · ')
+  ).join('\n'):'Nenhum compromisso encontrado.');
+}
+
 AlicerceIA.enviarMensagem=async function(question){
   this._resetUser();
   this.pararAudio();
@@ -7334,6 +7353,8 @@ AlicerceIA.enviarMensagem=async function(question){
     return;
   }
   this._messages.push({role:'user',text:message});
+  const agendaReply=Store.lang==='pt'?alicerceConsultaAgenda(questionForEngine):'';
+  if(agendaReply){this._responderNoChat(agendaReply);return;}
   var conversation=window.AlicerceConversa;
   var contextTurn=Store.lang==='pt'&&conversation?conversation.turn(questionForEngine,this._spendingConversation):null;
   var awaitingReply=this._pendingExpenseDraft||this._pendingExpenseEdit||this._pendingFinancialReview||this._pendingBenefitPurchase;
@@ -10244,7 +10265,7 @@ if(Store.screen==='trafegoForm'&&!alPolAceiteTrafegoValido()){
 applyPremiumSkin();
 app.innerHTML=safeRender(()=>renderHeader()+renderScreen())+renderBottomNav();
   visaoDeckInit();
-  if(Store.screen==='gastos'){
+  if(Store.screen==='gastos'||Store.screen==='home'){
     const now=Clock.now(),midnight=new Date(now.getTime());midnight.setHours(24,0,0,100);
     registerTimer(setTimeout(refreshGastoDay,midnight-now));
   }
@@ -12034,10 +12055,9 @@ function renderHome(){
   if(window.AlicerceGuiaAlicia)smartCards=window.AlicerceGuiaAlicia.cards(Store);
   const hour=Clock.currentHour();
   const greeting=hour<12?t('greeting'):hour<18?t('goodAfternoon'):t('goodEvening');
-  const _hojeCompromissos=Clock.today();
-  const upcoming=alicerceObrigacoesEmAberto(Store).filter(i=>i.data>=_hojeCompromissos).slice(0,5);
-  const commitments=(Store.commitments||[]).filter(c=>c&&!c.personId&&(!c.userId||String(c.userId)===String(Store.userId))&&c.tipo!=='lembrete'&&!(Number(c.valor)>0)&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.data||''))&&c.data>=_hojeCompromissos&&!['concluido','cancelado','pago'].includes(c.status)).sort((a,b)=>String(a.data).localeCompare(String(b.data))).slice(0,2);
-  let html='<div class="content al-home-premium" id="alicerce-home-premium">';
+  const tomorrow=dateShift(Clock.today(),1);
+  const agenda=alicerceAgenda(tomorrow,tomorrow);
+  let html='<div class="content al-home-premium" id="alicerce-home-premium" data-day="'+Clock.today()+'">';
   html+='<h1 class="hm-sr">'+esc(greeting)+'</h1>'+AlicerceIA.renderCard();
     // ============================================================
   // ============================================================
@@ -12134,23 +12154,21 @@ function renderHome(){
   if(!instinct)html+='<div class="al-home-actions" aria-label="Acesso rápido"><button type="button" onclick="go(\'add\')">'+icon('plus')+'<span>'+esc(t('add'))+'</span></button><button type="button" onclick="go(\'gastos\')">'+icon('gastos')+'<span>'+esc(t('gastos'))+'</span></button><button type="button" onclick="go(\'calendario\')">'+icon('calendario')+'<span>'+esc(t('calendario'))+'</span></button></div>';
   html+=homeRenderComunicados();
   if(window.AlicerceBeneficios)html+=window.AlicerceBeneficios.renderHome(Store);
-  html+='<div class="section-title hm-next" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>'+t('proximosCompromissos')+'</span><button type="button" class="btn btn-secondary btn-sm" onclick="go(\'calendario\')">Ver todos</button></div>';
-  html+='<div class="al-home-upcoming">';
-  if(instinct){
-    const due=window.AliciaDebtFollowup?.getDueAlerts?.()||[];
-    const soon=due.filter(r=>r.dueDate>_hojeCompromissos),todayDue=due.filter(r=>r.dueDate===_hojeCompromissos);
-    const ahead=todayDue.length?todayDue:soon;
-    if(ahead.length>1||ahead.length===1&&!upcoming.some(i=>i.data===ahead[0].dueDate&&Number(i.valor)===Number(ahead[0].amount)))html+='<button type="button" class="hm-ahead" onclick="go(\'alerts\')"><span>'+(todayDue.length?'Vence hoje':'Próximos 7 dias')+'</span><strong>'+fmtMoney(ahead.reduce((n,r)=>n+r.amount,0))+'</strong>'+icon('arrowRight','ico-xs')+'</button>';
-  }
-  if(upcoming.length===0&&commitments.length===0){
-    html+='<div class="card"><p class="text-muted">'+t('nenhumCompromisso')+'</p></div>';
-  }else{
-    upcoming.forEach(function(i){
-      html+='<button type="button" class="list-item" style="width:100%;text-align:left;color:inherit;background:transparent" data-date="'+esc(i.data)+'" data-id="'+esc(String(i.id||''))+'" data-source="'+esc(i.obligationSource)+'" onclick="alicerceAbrirGastoCompromisso(this.dataset.date,this.dataset.id,this.dataset.source)"><div class="li-left">'+(instinct?homeDueDate(i.data):icon('calendario','ico-sm'))+'<div class="li-info"><div class="li-name">'+esc(i.descricao)+'</div><div class="li-sub">'+(instinct?(i.data===_hojeCompromissos?'Hoje':'Em aberto'):fmtDate(i.data))+'</div></div></div><div class="li-right"><div class="li-amount">'+fmtMoney(i.valor)+'</div></div></button>';
+  if(agenda.length){
+    const pt=Store.lang==='pt';
+    const title=pt?'Amanhã':Store.lang==='es'?'Mañana':'Tomorrow';
+    const action=pt&&Store.userId
+      ?'<button type="button" class="btn btn-secondary btn-sm" onclick="go(\'assistente\');AlicerceIA.enviarMensagem(\'Quais são meus compromissos de amanhã?\')">Ver com Alícia'+(agenda.length>2?' ('+agenda.length+')':'')+'</button>'
+      :'<button type="button" class="btn btn-secondary btn-sm" onclick="go(\'calendario\')">'+esc(t('proximosCompromissos'))+'</button>';
+    html+='<div class="section-title hm-next" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>'+title+'</span>'+action+'</div><div class="al-home-upcoming">';
+    agenda.slice(0,2).forEach(i=>{
+      const detail=i.hora||i.horario||'';
+      const content='<div class="li-left">'+homeDueDate(i.data)+'<div class="li-info"><div class="li-name">'+esc(i.descricao)+'</div>'+(detail?'<div class="li-sub">'+esc(detail)+'</div>':'')+'</div></div>';
+      const attrs=i.valor>0?'data-date="'+esc(i.data)+'" data-id="'+esc(String(i.id||''))+'" data-source="'+esc(i.obligationSource)+'" onclick="alicerceAbrirGastoCompromisso(this.dataset.date,this.dataset.id,this.dataset.source)"':'onclick="go(\'calendario\')"';
+      html+='<button type="button" class="list-item" style="width:100%;text-align:left;color:inherit;background:transparent" '+attrs+'>'+content+(i.valor>0?'<div class="li-right"><div class="li-amount">'+fmtMoney(i.valor)+'</div></div>':'')+'</button>';
     });
-    commitments.forEach(c=>{html+='<div class="list-item"><div class="li-left">'+icon('calendario','ico-sm')+'<div class="li-info"><div class="li-name">'+esc(c.descricao)+'</div><div class="li-sub">'+fmtDate(c.data)+'</div></div></div></div>'});
+    html+='</div>';
   }
-  html+='</div>';
   if(smartCards.length)html+='<div class="section-title">Novidades do Alicerce</div>';
   if(smartCards.length>0){html+='<div class="dynamic-card-wrap mt-2"><div class="dynamic-card-track" id="dc-track" tabindex="0" role="region" aria-label="'+esc(Store.lang==='en'?'Smart cards':Store.lang==='es'?'Tarjetas inteligentes':'Cartões inteligentes')+'">';
   smartCards.forEach(c=>{html+='<div class="dynamic-card'+(c.guide?' alicia-guide-card':'')+'">'+((c.guide||String(c.type||'').indexOf('alicia-')===0)?'<div class="alicia-guide-heading">'+aliciaOrb()+'<span>'+(c.guide?'NOVIDADES · ALICERCE':'ALICIA')+'</span></div>':'')+'<div class="dc-title">'+esc(c.title)+'</div><div class="dc-text">'+esc(c.text)+'</div>'+(c.go&&c.lbl?'<button type="button" class="btn btn-secondary btn-sm mt-2" onclick="'+esc(c.go)+'">'+esc(c.lbl)+'</button>':'')+'</div>'});
@@ -12304,6 +12322,11 @@ function filterGastoStatus(button){
   list.querySelector('.ag-filter-empty').hidden=count>0||!items.length;
 }
 function refreshGastoDay(){
+  if(Store.screen==='home'){
+    const home=document.getElementById('alicerce-home-premium');
+    if(home&&home.dataset.day!==Clock.today())render();
+    return;
+  }
   const screen=document.getElementById('alicerce-gastos-screen');
   if(!screen||Store.screen!=='gastos'||screen.dataset.day===Clock.today())return;
   refreshGastoList();

@@ -216,7 +216,7 @@ test('registra baseline axe nas quatro opções de tema, na abertura e no login'
 test('renderiza Home, Gastos, Cartões e Configurações com estado isolado', async function ({ page }) {
   await prepararTelaSemNuvem(page, 'home');
   await expect(page.locator('.balance-grid')).toBeVisible();
-  await expect(page.locator('.section-title')).toContainText(/compromissos/i);
+  await expect(page.locator('.al-home-upcoming')).toHaveCount(0);
 
   await prepararTelaSemNuvem(page, 'gastos');
   await expect(page.locator('#alicerce-gastos-screen')).toBeVisible();
@@ -1680,6 +1680,7 @@ test('Home mobile respeita a largura da tela e mantém os controles dentro do vi
 test('Home premium preserva anúncios publicados, posição, identificação e observação de visibilidade', async function ({ page }) {
   await prepararTelaSemNuvem(page, 'home');
   await page.evaluate(function () {
+    Store.commitments=[{tipo:"compromisso",data:dateShift(Clock.today(),1),descricao:"Reunião"}];
     const now=Date.now();
     const base={owner:'anunciante-teste',negocio:'Loja de teste',titulo:'Anúncio de teste',descricao:'Oferta de teste',destino:'https://example.com/',imagem:'',status:'publicado',inicioEm:new Date(now-60000).toISOString(),fimEm:new Date(now+600000).toISOString()};
     Trafego._remoto=[
@@ -4474,4 +4475,32 @@ test('Início separa atrasos, exibe o pagamento uma vez e cabe no celular', asyn
   }
   await page.locator('.hm-total').click();
   await expect.poll(() => page.evaluate(() => Store.screen)).toBe('visao');
+});
+
+test('Amanhã limita o Início a dois itens e abre a agenda completa do dia na Alícia', async ({page}) => {
+  await prepararTelaSemNuvem(page, 'home');
+  await page.evaluate(() => {
+    Store.userId='qa-agenda';
+    Store.settings.alicerceLegalAcceptance={termsVersion:ALICERCE_POLITICAS_TERMOS_VERSAO,privacyVersion:ALICERCE_POLITICAS_PRIVACIDADE_VERSAO,acceptedAt:new Date().toISOString()};
+    Store.save=()=>{};
+    Clock.setOffset(+new Date(2026,11,31,12)-Date.now());
+    Store.commitments=['Hoje cedo','Dentista','Reunião','Outra data','Privado','Cancelado'].map((descricao,i)=>({
+      id:'c'+i,tipo:'compromisso',descricao,hora:i===1?'09:00':'14:00',
+      data:dateShift(Clock.today(),i===0?0:i===3?2:1),userId:i===4?'outro':Store.userId,status:i===5?'cancelado':'pendente'
+    }));
+    Store.movements=['Luz','Já pago'].map((descricao,i)=>({id:'m'+i,tipo:'despesa',descricao,data:'2027-01-01',valor:85,status:i?'pago':'pendente'}));
+    render();
+  });
+  await expect(page.locator('.al-home-upcoming .list-item')).toHaveCount(2);
+  await expect(page.locator('.al-home-upcoming')).toContainText('Dentista');
+  await page.getByRole('button',{name:/Ver com Alícia/}).click();
+  const chat=page.locator('#alicerce-assistant-page');
+  await expect(chat).toContainText('3 compromissos');
+  for(const item of ['Dentista','09:00','Reunião','Luz','85,00'])await expect(chat).toContainText(item);
+  await expect(chat).not.toContainText(/Hoje cedo|Outra data|Privado|Cancelado|Já pago/);
+  await page.evaluate(()=>AlicerceIA.enviarMensagem('O que tenho hoje?'));
+  await expect(chat).toContainText('Hoje cedo');
+  await page.evaluate(()=>{go("home");Clock.setOffset(+new Date(2027,0,1,12)-Date.now());refreshGastoDay();});
+  await expect(page.locator(".al-home-upcoming")).toContainText("Outra data");
+  await expect(page.locator(".al-home-upcoming .list-item")).toHaveCount(1);
 });
