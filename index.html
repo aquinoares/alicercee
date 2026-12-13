@@ -11045,6 +11045,7 @@ function renderScreen(){
       case 'insuranceAdd':return renderInsuranceAdd();
       case 'insuranceDetail':return renderInsuranceDetail();
       case 'rendaExtra':return renderRendaExtra();
+      case 'spendingReview':return renderSpendingReview();
       case 'financiamento':return renderFinanciamento();
       case 'consorcio':return renderConsorcio();
       case 'diagnostico':return renderDiagnostico();
@@ -11841,6 +11842,45 @@ function alicerceAbrirGastoCompromisso(date,id,source){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date)))return;
   go('gastos',{month:Number(date.slice(5,7)),year:Number(date.slice(0,4)),movementId:id,obligationSource:source});
 }
+function alicerceSpendingReviewSummary(){
+  const core=window.AlicerceFinanceV2,r=core&&core.spendingReview(Store,Clock.today());
+  if(!r)return '';
+  return '<div class="ai-muted" style="margin-top:8px">Conferência de gastos: '+(r.unexplainedCents>0?fmtMoney(r.unexplainedCents/100)+' ainda sem registro identificado':r.excessCents>0?'Os registros superam o valor declarado':'Valores coincidem no período')+'. Não entra no saldo.</div>';
+}
+function alicerceSpendingReviewHTML(r){
+  if(!r)return '<p>Informe quanto gastou ao todo e o período. Use somente despesas efetivamente pagas, sem transferências, benefícios ou compras no crédito ainda não pagas.</p>';
+  const money=n=>fmtMoney(n/100);
+  let out='<h3>Conferência do período</h3><div class="al-recovery-row"><span>Total informado por você</span><strong>'+money(r.declaredCents)+'</strong></div><div class="al-recovery-row"><span>Despesas pagas registradas</span><strong>'+money(r.recordedCents)+'</strong></div>';
+  if(r.unexplainedCents>0)out+='<p style="color:var(--negative);font-weight:750">'+money(r.unexplainedCents)+' ainda sem registro identificado.</p>';
+  else if(r.excessCents>0)out+='<p>Os registros superam o informado em '+money(r.excessCents)+'. Confira o período e o total.</p>';
+  else out+='<p>O total informado coincide com os registros. Confira se as despesas são as mesmas.</p>';
+  return out+'<p>Comparação aproximada. Não cria receita, despesa, dívida nem altera saldo. Pagamentos registrados como transferências não entram nesta comparação.</p>';
+}
+function alicerceSpendingReviewDraft(){
+  const core=window.AlicerceFinanceV2;
+  if(!core||!Store.userId)return null;
+  const read=id=>document.getElementById(id)?.value||'';
+  return {userId:String(Store.userId),start:read('sr-start'),end:read('sr-end'),amountCents:core.cents(read('sr-total'))};
+}
+function alicerceSpendingReviewUpdate(){
+  const core=window.AlicerceFinanceV2,target=document.getElementById('sr-preview');
+  if(target&&core)target.innerHTML=alicerceSpendingReviewHTML(core.spendingReview(Store,Clock.today(),alicerceSpendingReviewDraft()||{}));
+}
+function renderSpendingReview(){
+  const core=window.AlicerceFinanceV2,now=Clock.today(),r=core&&core.spendingReview(Store,now);
+  const start=r?r.start:dateShift(now,-13),end=r?r.end:now;
+  return '<div class="content al-add-premium al-add-form">'+alAddPremiumHead('Recuperar gastos','gastos','add','')+'<section class="al-add-fields"><p class="text-muted text-sm">Não lembra de cada compra? Informe o total de despesas pagas no período para comparar com seu histórico.</p><div class="form-group"><label class="form-label" for="sr-total">Total gasto (R$)</label><input id="sr-total" type="number" min="0.01" step="0.01" inputmode="decimal" value="'+(r?r.declaredCents/100:'')+'" oninput="alicerceSpendingReviewUpdate()"></div><div class="form-row"><div class="form-group"><label class="form-label" for="sr-start">De</label><input id="sr-start" type="date" max="'+now+'" value="'+esc(start)+'" onchange="alicerceSpendingReviewUpdate()"></div><div class="form-group"><label class="form-label" for="sr-end">Até</label><input id="sr-end" type="date" max="'+now+'" value="'+esc(end)+'" onchange="alicerceSpendingReviewUpdate()"></div></div><section id="sr-preview" class="al-recovery-preview" aria-live="polite">'+alicerceSpendingReviewHTML(r)+'</section><button type="button" class="btn btn-primary btn-block" onclick="alicerceSaveSpendingReview()">Guardar conferência</button>'+(r?'<button type="button" class="btn btn-secondary btn-block mt-2" onclick="alicerceRemoveSpendingReview()">Remover conferência</button>':'')+'<button type="button" class="btn btn-secondary btn-block mt-2" onclick="go(\'addGasto\')">Registrar compra que lembrei</button></section></div>';
+}
+function alicerceSaveSpendingReview(){
+  const core=window.AlicerceFinanceV2,d=alicerceSpendingReviewDraft();
+  if(!core||!d||!core.spendingReview(Store,Clock.today(),d)){showToast('Confira o valor e as datas (até 366 dias, sem data futura).');return;}
+  if(!confirm('Guardar esta conferência no lugar da anterior? Nenhum lançamento financeiro será criado.'))return;
+  Store.settings=Store.settings||{};Store.settings.spendingReviewV1=d;Store.save();showToast('Conferência guardada.');render();
+}
+function alicerceRemoveSpendingReview(){
+  if(!Store.userId||!Store.settings||!confirm('Remover somente a conferência? Seus lançamentos serão mantidos.'))return;
+  delete Store.settings.spendingReviewV1;Store.save();render();
+}
 function alicerceBehaviorLabel(row){
   return Interpreter.subDisplay(row.subcategory)||row.subcategory;
 }
@@ -11870,6 +11910,7 @@ function alicerceInstinctCard(scope){
   else if(view.unclassifiedCents>0)html+='<div class="ai-muted">'+money(view.unclassifiedCents)+' em gastos ainda sem finalidade confirmada. Não foram classificados como desperdício.</div>';
   if(view.extraIncomeCents>0)html+='<div class="ai-muted ai-green" style="margin-top:7px">Renda extra identificada no mês: '+money(view.extraIncomeCents)+'</div>';
   html+='<button type="button" class="ai-link" onclick="go(\'rendaExtra\')">Recuperação financeira · Renda extra '+icon('arrowRight','ico-xs')+'</button>';
+  if(scope==='home'||scope==='vision')html+=alicerceSpendingReviewSummary()+'<button type="button" class="ai-link" onclick="go(\'spendingReview\')">Recuperar gastos esquecidos '+icon('arrowRight','ico-xs')+'</button>';
   if(scope==='home')html+='<button type="button" class="ai-link" onclick="go(\'visao\')">Entender minhas finanças '+icon('arrowRight','ico-xs')+'</button>';
   return html+'</section>';
 }
@@ -12214,6 +12255,7 @@ function renderGastos(){
   html+='<section class="ag-hero"><small>Total pago no mês</small><strong>'+money(totalMonth)+'</strong><div class="ag-hero-foot"><span>'+allItems.length+' lançamento(s)</span><button type="button" onclick="generateGastosPDF()" aria-label="Exportar extrato em PDF">'+icon('file','ico-sm')+' PDF</button></div></section>';
   html+='<section class="ag-pending" style="padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span><small style="display:block">Em aberto neste mês</small><strong>'+money(futureTotal)+'</strong></span><span class="ag-pending-count">'+futurePending.length+' pendência(s)</span></div><p class="ag-note" style="margin-top:8px">As pendências estão na lista abaixo e não entram no total pago.</p></section>';
   if(ledger&&ledger.unknown.length)html+='<section class="ag-pending" style="padding:12px"><strong>A confirmar: '+money(ledger.unknownCents/100)+'</strong><p class="ag-note">'+ledger.unknown.length+' registro(s) sem situação confiável. Não entram nos totais pago ou em aberto.</p></section>';
+  html+='<button type="button" class="btn btn-secondary btn-block mt-2" onclick="go(\'spendingReview\')">Conferir gastos esquecidos</button>';
   html+='<section class="ag-card" id="ag-categories"><div class="ag-section-head"><h2>Por categoria</h2><span>'+categoryKeys.length+' categorias</span></div>';
   const catEntries=categoryKeys.filter(cat=>categories[cat].total>0);
   const catTotal=catEntries.reduce((sum,cat)=>sum+categories[cat].total,0);
@@ -16319,7 +16361,7 @@ function alAddPremiumHead(title,ico,back,sub){
 }
 function renderAdd(){
   const groups=[
-    {title:Store.lang==='en'?'Daily records':Store.lang==='es'?'Registros diarios':'Dia a dia',items:[['addGasto','gastos',t('gasto'),t('registrarPagou')],['addEntrada','trend',t('entrada'),t('registrarRecebeu')],['addEmprestimo','emprestimos',t('emprestimos'),t('empresteiPeguei')],['addCompromisso','calendario',t('compromisso'),t('algoFuturo')],['addLembrete','alert',t('lembrete'),t('algoLembrar')]]},
+    {title:Store.lang==='en'?'Daily records':Store.lang==='es'?'Registros diarios':'Dia a dia',items:[['addGasto','gastos',t('gasto'),t('registrarPagou')],['spendingReview','history','Recuperar gastos','Conferir compras esquecidas'],['addEntrada','trend',t('entrada'),t('registrarRecebeu')],['addEmprestimo','emprestimos',t('emprestimos'),t('empresteiPeguei')],['addCompromisso','calendario',t('compromisso'),t('algoFuturo')],['addLembrete','alert',t('lembrete'),t('algoLembrar')]]},
     {title:Store.lang==='en'?'Planning and protection':Store.lang==='es'?'Planificación y protección':'Planejamento e proteção',items:[['rendaExtra','trend',t('rendaExtra'),''],['financiamento','credit',t('financiamento'),''],['consorcio','handshake',t('consorcio'),''],['insurance','shield',t('seguroVeiculo'),'']]}
   ];
   let html='<div class="content al-add-premium al-add-menu">'+alAddPremiumHead(t('oQueAdicionar'),'plus','home','');

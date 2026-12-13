@@ -1230,6 +1230,14 @@
     document.addEventListener('touchend',function(e){if(!touchOrigin||!e.changedTouches.length)return;var dx=e.changedTouches[0].clientX-touchOrigin.x,dy=e.changedTouches[0].clientY-touchOrigin.y;touchOrigin=null;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)planningSwitch(planningTab+(dx<0?1:-1));},{passive:true});
   }
 
+  function spendingReviewAnswer(n){
+    if(!/\b(?:gastos esquecidos|recuperar gastos|conferir gastos esquecidos|gastei tudo|nao lembro (?:de )?(?:todos|todas|onde|quanto|as compras|os gastos))\b/.test(n))return null;
+    var core=root.AlicerceFinanceV2,r=core&&core.spendingReview(Store,today());
+    if(!core)return null;
+    var reply='Abra + > Recuperar gastos. Informe o total de despesas pagas e o período; vou comparar com os gastos registrados sem criar compras fictícias, receitas ou dívidas.';
+    if(r)reply+=' Sua conferência de '+formatDate(r.start)+' a '+formatDate(r.end)+': '+formatMoney(r.declaredCents/100)+' informados, '+formatMoney(r.recordedCents/100)+' registrados. '+(r.unexplainedCents?'Diferença ainda não identificada: '+formatMoney(r.unexplainedCents/100)+'.':r.excessCents?'Os registros superam o informado; confira o total.':'Os totais coincidem.');
+    return reply;
+  }
   function behaviorAnswer(n){
     if(!/\b(?:padroes? de (?:consumo|gastos?)|habitos? (?:financeiros?|de consumo|de gastos?)|memoria (?:financeira|comportamental)|gastos? repetitivos?|gastos? recorrentes?)\b/.test(n))return null;
     if(/\b(?:anote|cadastre|registre|adicione|paguei|quitei|comprei)\b/.test(n))return null;
@@ -1279,6 +1287,7 @@
     if (prior && prior.owner === Store.userId && prior.day === today() && /^e ate (?:o )?(?:dia )?\d/.test(n))
       raw = 'Tenho R$ ' + prior.amount.toFixed(2).replace('.',',') + ' ' + raw.replace(/^e\s+/i,'') + '. Vai dar?';
     if(!assistant._pendingExpenseDraft&&!assistant._pendingFinancialReview&&!assistant._pendingExpenseEdit){
+      var forgotten=spendingReviewAnswer(n);if(forgotten!==null)return forgotten;
       var habits=behaviorAnswer(n);if(habits!==null)return habits;
     }
     var planning = planningAnswer(raw, assistant);

@@ -183,3 +183,14 @@ assert.equal(bh.opportunity.fullCount,1);
 assert.equal(F.behavior({userId:'u'},day).changePercent,null);
 assert.equal(JSON.stringify(habits),habitsBefore);
 console.log('Behavioral memory: equal periods, distinct days, confirmed flexibility and isolation.');
+
+const reviewStore={userId:'u',movements:[m('known',700,'pago',{data:'2026-12-01'}),m('open',100,'pendente'),m('other',999,'pago',{userId:'v'}),m('transfer',500,'pago',{tipo:'transferencia',direction:'saida'}),m('future',200,'pago',{data:'2026-12-04'})],settings:{spendingReviewV1:{userId:'u',start:'2026-11-20',end:day,amountCents:200000}}};
+const reviewBefore=JSON.stringify(reviewStore);
+let review=F.spendingReview(reviewStore,day);
+assert.equal(review.recordedCents,70000);assert.equal(review.unexplainedCents,130000);assert.equal(JSON.stringify(reviewStore),reviewBefore);
+reviewStore.movements.push(m('remembered',200,'pago',{data:'2026-12-02'}));
+assert.equal(F.spendingReview(reviewStore,day).unexplainedCents,110000);
+assert.equal(F.spendingReview(reviewStore,day,{userId:'v',start:'2026-12-01',end:day,amountCents:10000}),null);
+assert.equal(F.spendingReview(reviewStore,day,{userId:'u',start:'2026-12-01',end:'2026-12-04',amountCents:10000}),null);
+assert.equal(F.spendingReview(reviewStore,day,{userId:'u',start:'2026-12-01',end:day,amountCents:10000}).excessCents,80000);
+console.log('Forgotten spending review: isolated, recalculated and excluded from ledger.');

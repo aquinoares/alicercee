@@ -735,3 +735,10 @@ testCase('Alícia responde sobre hábitos sem cadastrar despesas ou inferir desp
   assert.match(answer,/30,00/);assert.match(answer,/não vou presumir desperdício/);
   assert.equal(Store.saveCalls,0);assert.equal(Store.movements.length,1);
 });
+
+testCase('relato de dinheiro gasto sem detalhes não gera lançamento financeiro',()=>{
+  const {api,Store,sandbox,AlicerceIA}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  const answer=api.handleMessage(AlicerceIA,'Recebi 2 mil e gastei tudo, não lembro das compras');
+  assert.match(answer,/Recuperar gastos/);assert.equal(Store.movements.length,0);assert.equal(Store.saveCalls,0);
+});

@@ -416,10 +416,21 @@
       comparable,changePercent:comparable?Math.round((total-prior)/prior*100):null,
       flexibleCents:optional,unclassifiedCents:unclassified,patterns,opportunity:recovery(store,today,optional)};
   }
+  // A declaration is a reconciliation aid, not a ledger transaction.
+  function spendingReview(store,asOf,input){
+    const today=date(asOf),r=input||(store&&store.settings&&store.settings.spendingReviewV1);
+    if(!store||!store.userId||!today||!r||String(r.userId)!==String(store.userId))return null;
+    const start=date(r.start),end=date(r.end),declared=r.amountCents;
+    if(!start||!end||start>end||end>today||!Number.isSafeInteger(declared)||declared<=0)return null;
+    if((new Date(end+'T00:00:00Z')-new Date(start+'T00:00:00Z'))/86400000>365)return null;
+    const rows=cash(store,today).rows.filter(x=>x.cashDirection==='out'&&x.tipo==='despesa'&&x.cashDate>=start&&x.cashDate<=end);
+    const recorded=sum(rows),difference=subtractCents(declared,recorded);
+    return {start,end,declaredCents:declared,recordedCents:recorded,differenceCents:difference,unexplainedCents:Math.max(0,difference),excessCents:Math.max(0,-difference),count:rows.length};
+  }
   function planUnlink(store,id){
     const matches=list(store,'movements').filter(r=>owner(store,r)&&String(r.id)===String(id));
     if(!store.userId||matches.length!==1||!matches[0].reconciliationV2||refs(matches[0]).length!==1)return {ok:false,error:'payment-unavailable'};
     return {ok:true,movementId:String(id),field:refs(matches[0])[0]};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,behavior,planUnlink});
+  root.AlicerceFinanceV2=Object.freeze({version:2,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,behavior,spendingReview,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);
