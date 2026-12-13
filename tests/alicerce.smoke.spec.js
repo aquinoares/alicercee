@@ -4448,3 +4448,30 @@ test('Gastos rápidos quita parcelas e compromissos uma única vez',async({page}
   }
   expect(await page.evaluate(()=>[Store.getMotorFinanceiro().disponivel,Store.getMotorFinanceiro().position.openCents,Store.movements.length])).toEqual([50,25900,5]);
 });
+
+test('Início separa atrasos, exibe o pagamento uma vez e cabe no celular', async ({ page }) => {
+  await prepararTelaSemNuvem(page, 'home');
+  await page.evaluate(() => {
+    Store.userId = 'qa-home';
+    Store.settings.alicerceLegalAcceptance = { termsVersion: ALICERCE_POLITICAS_TERMOS_VERSAO, privacyVersion: ALICERCE_POLITICAS_PRIVACIDADE_VERSAO, acceptedAt: new Date().toISOString() };
+    Store.save = () => {};
+    Clock.setOffset(new Date(2026, 11, 13, 12).getTime() - Date.now());
+    Store.movements = [
+      ['Luz', 10, 100], ['Internet', 16, 150], ['Mercado', 13, 50]
+    ].map(([descricao, day, valor], i) => ({
+      id: 'qa-' + i, tipo: 'despesa', descricao, valor,
+      status: i === 2 ? 'pago' : 'pendente', data: '2026-12-' + day
+    }));
+    document.getElementById('app').innerHTML = renderHeader() + renderHome() + renderBottomNav();
+  });
+  await expect(page.locator('.hm-total strong')).toHaveText('R$ 250,00');
+  await expect(page.locator('.hm-pair strong')).toHaveText(['R$ 100,00', 'R$ 150,00']);
+  await expect(page.locator('.hm-paid strong')).toHaveText('R$ 50,00');
+  await expect(page.locator('.hm-ahead')).toHaveCount(0);
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.locator('.hm-panel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await page.locator('.hm-total').click();
+  await expect.poll(() => page.evaluate(() => Store.screen)).toBe('visao');
+});
