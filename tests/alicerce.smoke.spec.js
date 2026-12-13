@@ -4618,3 +4618,35 @@ test('NFC-e SP recebe o link no chat sem gravar a chave nem consultar antes do t
   expect(calls).toBe(1);
   expect(await page.evaluate(()=>JSON.stringify(AlicerceIA._messages))).not.toContain(couponKey);
 });
+
+test('Alícia trata a recusa do portal e pede confirmação da quantidade encoberta',async({page})=>{
+  await openFiscalChat(page);
+  let calls=0;
+  await page.route('**/api/nfce',route=>{calls++;return route.fulfill({status:502,json:{available:false,reason:'portal_rejected'}})});
+  await page.evaluate(x=>AlicerceIA.enviarMensagem(x),couponLink);
+  await page.getByRole('button',{name:'Conferir nota'}).click();
+  await expect(page.locator('#nfce-import')).toContainText('A SEFAZ recusou');
+  await expect(page.locator('#nfce-import a')).toBeHidden();
+  await expect(page.locator('#nfce-import textarea')).toHaveValue('');
+  await page.evaluate(()=>{
+    AlicerceIA._scanQRCodeFile=()=>{window.scanUnexpected=true};
+    const text='DOCUMENTO AUXILIAR DA NOTA FISCAL DE CONSUMIDOR\nSUPERMERCADO TESTE\nCNPJ: 12.345.678/0001-99\nBISC TESTE (Código: 18 ) VI. Total\nQtde.:1 UN: UNOO01 VI. Unit.: 2,19 2,19\nBISC TESTE (Código: 18 ) VI. Total\nQtde, ? *** 2,19\nValor a pagar R$: 4,38';
+    AlicerceIA._loadPhotoOcr=async()=>({createWorker:async()=>({recognize:async()=>({data:{text}}),terminate:async()=>{}})});
+  });
+  const picker=page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'Usar captura da nota'}).click();
+  await (await picker).setFiles({name:'screen.png',mimeType:'image/png',buffer:Buffer.from('screen')});
+  await expect(page.locator('#ocr-v2-amount')).toHaveValue('4.38');
+  expect(calls).toBe(1);
+  expect(await page.evaluate(()=>!!window.scanUnexpected)).toBe(false);
+  await expect(page.locator('#ocr-v2-date')).toHaveValue('');
+  await page.locator('#ocr-v2-date').fill('2025-01-02');
+  await page.getByRole('radio',{name:'Em aberto'}).check();
+  await page.locator('#ocr-v2-confirm').check();
+  const save=page.getByRole('button',{name:'Salvar lançamento'});
+  await save.click();
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(0);
+  await page.locator('#nfce-check-repeat').check();
+  await save.click();
+  expect(await page.evaluate(()=>Store.movements[0].analysis.items.length)).toBe(2);
+});

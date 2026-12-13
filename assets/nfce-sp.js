@@ -61,5 +61,40 @@
     const complete=items.length>0&&items.length<=200&&items.length===rows.length-1&&(!count||count===items.length)&&sum-discount===amountCents;
     return {merchant:header[1].trim().slice(0,100),date,amountCents,items:complete?items:[],key,discount:complete?discount:0};
   }
-  root.AlicerceNfceSP=Object.freeze({link,parse,plain});
+  // Mobile DANFE: the right-hand total can precede the quantity in OCR reading order.
+  function screenshot(raw){
+    if(!/documento auxiliar da nota fiscal de consumidor|NFC-?e/i.test(raw)||!/C[oó]digo\s*:/i.test(raw))return null;
+    const note=parse(raw);
+    if(!note||note.items.length)return note;
+    const text=raw.replace(/\r/g,'').replace(/[ \t]+/g,' ').replace(/ *\n+ */g,'\n');
+    const rows=text.split(/\(\s*C[oó]digo\s*:/i);
+    const listed=Number(text.match(/Qtd(?:e)?\.?\s*total\s+de\s+itens\s*:?\s*(\d+)/i)?.[1]||0);
+    if(rows.length>201||(listed&&listed!==rows.length-1))return note;
+    const items=[];
+    for(let i=1;i<rows.length;i++){
+      const name=rows[i-1].trim().split('\n').pop().replace(/\s+V[Il1]\.\s*Total$/i,'').trim();
+      const line=rows[i].slice(0,360).match(/^\s*([\w.-]{1,48})\s*\)\s*(?:V[Il1]\.\s*Total\s*)?(\d[\d.]*,\d{2})?\s*(Qtde?[^\n]*)/i);
+      if(!line||!name||name.length>120||/cpf|cnpj|chave de acesso|@|\d{11}/i.test(name))return note;
+      const [,code,before,qtyLine]=line;
+      const found=qtyLine.match(/^Qtde?\.?\s*:\s*(\d+(?:,\d+)?)\s*["—-]?\s*UN\s*:\s*(UN|KG|LT|PC|CX|PCT|L)[O0\d]*\s*V[Il1]\.\s*Unit\.?\s*:\s*([\d.]+,\d{1,10})(?:\s+([\d.]+,\d{2}))?\s*$/i);
+      if(!found){
+        // A covered row can only suggest a repeat of an already verified single unit.
+        const visible=qtyLine.match(/\s(\d+,\d{2})\s*$/);
+        const repeat=items.find(it=>!it.suggested&&it.name===name&&it.code===code&&it.unit==='UN'&&it.quantity===1);
+        if(!repeat||!visible||before||number(visible[1])!==repeat.total||/Qtde?\.?\s*:\s*\d/i.test(qtyLine))return note;
+        items.push({...repeat,suggested:true});
+        continue;
+      }
+      if(!!before===!!found[4])return note;
+      const quantity=number(found[1]),unitPrice=number(found[3]),total=number(before||found[4]);
+      if(!(quantity>0&&unitPrice>0&&total>0&&Math.abs(quantity*unitPrice-total)<0.021))return note;
+      items.push({name,code,quantity,unit:found[2].toUpperCase(),unitPrice,total});
+    }
+    if(items.reduce((sum,it)=>sum+Math.round(it.total*100),0)===note.amountCents)note.items=items;
+    return note;
+  }
+  function rejected(text){
+    return /the requested url was rejected|<title>\s*request rejected\s*<\/title>/i.test(text);
+  }
+  root.AlicerceNfceSP=Object.freeze({link,parse,plain,screenshot,rejected});
 })(globalThis);

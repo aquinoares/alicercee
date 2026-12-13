@@ -22,6 +22,7 @@ export default async function nfce(req,res){
     if(++limits.get(id).count>10)return fail(429);
     // Never forward credentials, redirects or arbitrary URLs to the fiscal portal.
     const response=await fetch(qr.url,{redirect:'error',signal:AbortSignal.timeout(6500),headers:{Accept:'text/html'}});
+    if(response.status===403)return res.status(502).json({available:false,reason:'portal_rejected'});
     if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))return fail(502);
     let size=0;
     const chunks=[];
@@ -32,6 +33,7 @@ export default async function nfce(req,res){
     }
     const bytes=Buffer.concat(chunks);
     const html=bytes.toString('utf8');
+    if(globalThis.AlicerceNfceSP.rejected(html))return res.status(502).json({available:false,reason:'portal_rejected'});
     const text=globalThis.AlicerceNfceSP.plain(html.includes('\uFFFD')?bytes.toString('latin1'):html);
     const note=globalThis.AlicerceNfceSP.parse(text,qr.key);
     if(!note)return fail(422);
