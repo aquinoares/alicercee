@@ -1757,6 +1757,7 @@ test('Assistente Alicerce apresenta saudação personalizada, cartão compacto, 
 
   await expect(page.locator('#alicerce-home-premium')).toBeVisible();
   await expect(page.locator('.al-home-premium .balance-grid .balance-item')).toHaveCount(4);
+  await page.locator('.al-instinct-details > summary').click();
   await expect(page.locator('.al-home-hero-link')).toBeVisible();
   await expect(page.locator('.al-home-actions button')).toHaveCount(3);
   await expect(page.locator('#alicerce-ai-card')).toBeVisible();
@@ -1930,21 +1931,28 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
     return { monthInsight: AlicerceIA.insight(), total: AlicerceIA._sum(AlicerceIA._periodRows(0)) };
   });
 
-  await expect(page.locator('#vf-flow')).toBeVisible();
+  await page.evaluate(()=>visaoDeckInit());
+  await page.getByRole('button',{name:'Fluxo',exact:true}).click();
+  await expect(page.locator('#vf-flow')).toBeInViewport();
   await expect(page.locator('#vf-flow .vf-flow-totals')).toContainText('150,00');
   await expect(page.locator('#vf-flow .vf-month')).toHaveCount(6);
   await page.locator('#vf-flow button').filter({hasText:'12M'}).click();
   await expect(page.locator('#vf-flow .vf-month')).toHaveCount(12);
   await page.locator('#vf-flow .vf-month button').nth(10).click();
   await expect(page.locator('#vf-chart-detail')).toContainText('100,00');
+  await page.getByRole('button',{name:'Dívidas',exact:true}).click();
   await expect(page.locator('#vf-obligations')).toBeVisible();
+  await page.getByRole('button',{name:'Futuro',exact:true}).click();
   await expect(page.locator('#vf-year .vf-year-cell')).toHaveCount(12);
+  await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   await expect(page.locator('#vf-categories')).toContainText('Comida');
   await expect(page.locator('#visao-alicia-open .alicia-orb')).toBeVisible();
+  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
   await expect(page.locator('#visao-planejamento')).toBeVisible();
   await expect(page.locator('#visao-planejamento')).not.toHaveAttribute('open', '');
   await expect(page.locator('#alicerce-planning')).toBeHidden();
   await expect(page.locator('#alicerce-ai-dashboard')).toBeHidden();
+  await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   await page.locator('#visao-analises > summary').click();
   await expect(page.locator('#alicerce-ai-dashboard')).toBeVisible();
   await expect(page.locator('#visao-ai-total')).toContainText('150,00');
@@ -1962,6 +1970,7 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
   await page.locator('#visao-ai-merchant-0').click();
   await expect(page.locator('#visao-ai-answer')).toContainText('Mercado Bom');
   await expect(page.locator('#visao-ai-answer')).toContainText('150,00');
+  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
   await page.locator('#visao-planejamento > summary').click();
   await expect(page.locator('#alicerce-planning')).toBeVisible();
   await expect(page.locator('#alicerce-planning .vf-plan-tabs button')).toHaveCount(3);
@@ -1969,7 +1978,7 @@ test('Visão Financeira apresenta pontos principais e permite abrir análises co
   await page.locator('#alicerce-planning .vf-plan-sim > summary').click();
   await expect(page.locator('#alicerce-planning-value')).toBeVisible();
   await page.locator('#alicerce-planning-value').fill('300');
-  await expect(page.locator('#alicerce-planning-result')).toContainText('Simulação');
+  await expect(page.locator('#alicerce-planning-result')).toContainText('Sem contas em aberto');
   await page.locator('#alicerce-planning .vf-plan-tabs button').filter({hasText:'Histórico'}).click();
   await expect(page.locator('#alicerce-planning .vf-plan-hero')).toContainText('Tempo médio');
   await page.locator('#alicerce-planning .vf-plan-tabs button').filter({hasText:'Futuro'}).click();
@@ -3074,6 +3083,7 @@ test('Alicia permite confirmar a natureza e a finalidade de um gasto sem alterar
     go('visao');
   });
 
+  await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   if (await page.locator('#visao-analises').getAttribute('open') === null) await page.locator('#visao-analises > summary').click();
   await expect(page.locator('#visao-ai-review-undetermined')).toBeVisible();
   await page.locator('#visao-ai-review-undetermined').click();
@@ -3155,6 +3165,7 @@ test('A confirmação de uma compra no cartão é aplicada a todas as parcelas d
     go('visao');
   });
 
+  await page.getByRole('button',{name:'Comportamento',exact:true}).click();
   if (await page.locator('#visao-analises').getAttribute('open') === null) await page.locator('#visao-analises > summary').click();
   await expect(page.locator('#visao-ai-review-undetermined')).toBeVisible();
   await page.locator('#visao-ai-review-undetermined').click();
@@ -4188,7 +4199,59 @@ test('Visão Financeira V3 apresenta saldo de dívida e projeção interativa se
   await expect(page.locator('#vf-debt-v3 .vf-debt-total')).toContainText('200,00');
   await expect(page.locator('#vf-debt-v3 .vf-review')).toContainText('50,00');
   await expect(page.locator('#vf-projection-v3 .vf-proj-col')).toHaveCount(12);
+  await page.evaluate(()=>visaoDeckInit());
+  await page.getByRole('button',{name:'Futuro',exact:true}).click();
   await page.locator('#vf-projection-v3 .vf-proj-col button').nth(1).click();
   await expect(page.locator('#vf-projection-v3 .vf-proj-col button').nth(1)).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#vf-projection-detail')).toContainText('A vencer');
+});
+
+test('Instinto Superior simula impacto de compra sem registrar movimentação', async ({page})=>{
+  await prepararTelaSemNuvem(page,'home');
+  await page.evaluate(()=>{
+    Store.userId='impact-test';Store.movements=[{id:'one',tipo:'despesa',descricao:'Energia',valor:150,status:'pendente',data:Clock.today()},{id:'two',tipo:'despesa',descricao:'Internet',valor:150,status:'pendente',data:Clock.today()}];
+    Store.installments=[];Store.commitments=[];Store.screen='gastoManual';Store.screenData={};
+    document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();
+  });
+  await page.locator('#gm-val').fill('50');
+  await page.locator('#gm-payment-status').selectOption('pendente');
+  await expect(page.locator('#al-purchase-impact')).toContainText('350,00');
+  await expect(page.locator('#al-purchase-impact')).toContainText('compromisso futuro');
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(2);
+});
+
+test('Instinto Superior em seis cards mantém navegação e simulação sem alterar dívidas',async({page})=>{
+  await prepararTelaSemNuvem(page,'visao');
+  await page.evaluate(()=>{
+    Store.userId='instinct-deck-test';Store.lang='pt';Store.movements=[{id:'a',tipo:'despesa',descricao:'Energia',valor:150,status:'pendente',data:Clock.today()},{id:'b',tipo:'despesa',descricao:'Internet',valor:150,status:'pendente',data:Clock.today()}];Store.installments=[];Store.commitments=[];
+    document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();visaoDeckInit();
+  });
+  await expect(page.locator('.vf-deck-panel')).toHaveCount(6);
+  await expect(page.locator('#vf-deck-title')).toHaveText('Realidade');
+  await page.locator('#vf-deck-next').click();
+  await expect(page.locator('#vf-deck-title')).toHaveText('Dívidas');
+  await page.getByRole('button',{name:'Recuperação',exact:true}).click();
+  await page.locator('#vf-recovery-amount').fill('300');
+  await expect(page.locator('#vf-recovery-result')).toContainText('2 conta(s)');
+  await page.evaluate(()=>{const t=document.getElementById('vf-deck-track');t.dispatchEvent(new TouchEvent('touchstart',{touches:[new Touch({identifier:1,target:t,clientX:280,clientY:100})],bubbles:true}));t.dispatchEvent(new TouchEvent('touchend',{changedTouches:[new Touch({identifier:1,target:t,clientX:100,clientY:105})],bubbles:true}));});
+  await expect(page.locator('#vf-deck-title')).toHaveText('Comportamento');
+  await expect(page.locator('#vf-panel-3')).toBeVisible();
+  await expect(page.locator('#vf-panel-2')).toBeHidden();
+  await page.evaluate(()=>{document.getElementById('app').innerHTML=renderHeader()+renderScreen()+renderBottomNav();visaoDeckInit();});
+  await expect(page.locator('#vf-deck-title')).toHaveText('Comportamento');
+  expect(await page.evaluate(()=>Store.movements.length)).toBe(2);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
+});
+
+test('Alertas mostram dívidas parcialmente pagas, contas de hoje e lembretes vencidos sem duplicar',async({page})=>{
+  await prepararTelaSemNuvem(page,'home');
+  const alerts=await page.evaluate(()=>{
+    Store.userId='alert-instinct-test';Store.movements=[{id:'bill',tipo:'despesa',descricao:'Energia',valor:300,status:'pendente',data:dateShift(Clock.today(),-1)},{id:'part',tipo:'despesa',descricao:'Pagamento energia',valor:100,status:'pago',data:Clock.today(),obligationMovementId:'bill'}];Store.installments=[{id:'card',tipo:'cartao',descricao:'Fatura',valor:150,status:'pendente',data:Clock.today()}];
+    Store.commitments=[{id:'rem',tipo:'lembrete',descricao:'Lembrar documento',data:dateShift(Clock.today(),-1),avisos:[0],status:'pendente',repeticao:'nenhuma'},{id:'paid',tipo:'compromisso',descricao:'Já pago',valor:99,data:Clock.today(),status:'pago',avisos:[1440]}];
+    return getAlerts();
+  });
+  expect(alerts.filter(a=>a.debtKey)).toHaveLength(2);
+  expect(alerts.find(a=>a.text.includes('Energia')).text).toContain('200,00');
+  expect(alerts.some(a=>a.reminderId==='rem')).toBeTruthy();
+  expect(alerts.some(a=>a.text.includes('Já pago'))).toBeFalsy();
 });

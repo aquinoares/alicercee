@@ -132,3 +132,65 @@ assert.equal(JSON.stringify(vision),beforeVision);
 assert.equal(F.dashboard({userId:'u'},day).openCents,0);
 assert.equal(F.dashboard({},day),null);
 console.log('Dashboard V3: balances, partial payments, unknown dates, forecast and ownership.');
+
+const instinct={userId:'u',movements:[
+m('food',800,'pago',{analysis:{expenseProfile:{source:'user_confirmed',nature:'essential'}}}),
+m('optional',900,'pago',{analysis:{expenseProfile:{source:'user_confirmed',nature:'discretionary'}}}),
+m('unknown-spend',300,'pago'),m('bill',300,'pendente',{data:'2026-12-02'}),m('bill2',150,'pendente',{data:'2026-12-08'}),
+m('part',100,'pago',{obligationMovementId:'bill'}),m('unknown-debt',80,undefined),m('foreign',999,'pago',{userId:'v'}),
+m('extra',300,'pago',{tipo:'receita',incomeKind:'extra'}),m('other-income',500,'pago',{tipo:'receita'}),
+m('transfer',1000,'pago',{tipo:'transferencia',direction:'saida'})],extraIncome:[{id:'legacy',valor:300,status:'pendente',data:day}]};
+const beforeInstinct=JSON.stringify(instinct), awareness=F.awareness(instinct,day);
+assert.equal(awareness.openCents,35000);assert.equal(awareness.overdueCents,20000);
+assert.equal(awareness.spentCents,210000);assert.equal(awareness.debtPaymentsCents,10000);
+assert.equal(awareness.essentialCents,80000);assert.equal(awareness.discretionaryCents,90000);assert.equal(awareness.unclassifiedCents,30000);
+assert.equal(awareness.unknownDebtCents,8000);assert.equal(awareness.extraIncomeCents,30000);
+const rec=F.recovery(instinct,day,30000);
+assert.equal(rec.fullCount,1);assert.equal(rec.allocations[0].allocationCents,20000);assert.equal(rec.allocations[1].allocationCents,10000);assert.equal(rec.remainingCents,0);
+assert.equal(F.recovery(instinct,day,50000).remainingCents,15000);
+assert.equal(F.recovery(instinct,day,-1),null);
+assert.equal(JSON.stringify(instinct),beforeInstinct);
+console.log('Instinto Superior: separate actual expenses, debt balances, confirmed context and recovery simulations.');
+
+const impactStore={userId:'u',movements:[m('one',150,'pendente',{data:day}),m('two',150,'pendente',{data:'2026-12-10'})]};
+const beforeImpact=JSON.stringify(impactStore);
+const purchase=F.purchaseImpact(impactStore,day,{amount:50,mode:'cash',date:day,balanceCents:30000});
+assert.equal(purchase.balanceAfterCents,25000);assert.equal(purchase.beforeCount,2);assert.equal(purchase.afterCount,1);assert.equal(purchase.lostCount,1);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'cash',date:'2026-12-01',balanceCents:30000}).balanceAfterCents,null);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'cash',date:day}).balanceAfterCents,null);
+const creditImpact=F.purchaseImpact(impactStore,day,{amount:50,mode:'credit',date:day,balanceCents:30000});
+assert.equal(creditImpact.projectedOpenCents,35000);assert.equal(creditImpact.balanceAfterCents,null);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'pending',date:day}).projectedOpenCents,35000);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:50,mode:'benefit',date:day,balanceCents:30000}).alternatives,null);
+assert.equal(F.purchaseImpact(impactStore,day,{amount:0,mode:'cash'}),null);
+assert.equal(JSON.stringify(impactStore),beforeImpact);
+console.log('Purchase impact: no double subtraction for past expenses, credit and benefit isolation, read-only simulation.');
+
+const confirmedFlexible={expenseProfile:{source:'user_confirmed',nature:'discretionary',flexibility:'high',commitment:'non_contractual'}};
+const habits={userId:'u',movements:[
+m('h1',20,'pago',{data:'2026-12-01',categoria:'alimentacao',subcategoria:'lanche',analysis:confirmedFlexible}),
+m('h2',30,'pago',{data:'2026-12-02',categoria:'alimentacao',subcategoria:'lanche',analysis:confirmedFlexible}),
+m('h3',50,'pago',{data:'2026-12-03',categoria:'alimentacao',subcategoria:'lanche'}),
+m('h4',10,'pago',{data:'2026-11-08'}),m('h5',10,'pago',{data:'2026-11-09'}),m('h6',20,'pago',{data:'2026-11-10'}),
+m('duplicate',900,'pago',{data:'2026-12-02',userId:'other'}),
+m('h2',30,'pago',{data:'2026-12-02',categoria:'alimentacao',subcategoria:'lanche'}),
+m('linked',100,'pago',{data:'2026-12-03',commitmentId:'bill'}),
+m('open',50,'pendente',{data:'2026-12-03'}),m('future',999,'pago',{data:'2026-12-04'})]};
+const habitsBefore=JSON.stringify(habits), bh=F.behavior(habits,day);
+assert.equal(bh.totalCents,10000);assert.equal(bh.previousCents,4000);assert.equal(bh.changePercent,150);
+assert.equal(bh.flexibleCents,5000);assert.equal(bh.unclassifiedCents,5000);assert.equal(bh.patterns[0].count,3);assert.equal(bh.patterns[0].days,3);
+assert.equal(bh.opportunity.fullCount,1);
+assert.equal(F.behavior({userId:'u'},day).changePercent,null);
+assert.equal(JSON.stringify(habits),habitsBefore);
+console.log('Behavioral memory: equal periods, distinct days, confirmed flexibility and isolation.');
+
+const reviewStore={userId:'u',movements:[m('known',700,'pago',{data:'2026-12-01'}),m('open',100,'pendente'),m('other',999,'pago',{userId:'v'}),m('transfer',500,'pago',{tipo:'transferencia',direction:'saida'}),m('future',200,'pago',{data:'2026-12-04'})],settings:{spendingReviewV1:{userId:'u',start:'2026-11-20',end:day,amountCents:200000}}};
+const reviewBefore=JSON.stringify(reviewStore);
+let review=F.spendingReview(reviewStore,day);
+assert.equal(review.recordedCents,70000);assert.equal(review.unexplainedCents,130000);assert.equal(JSON.stringify(reviewStore),reviewBefore);
+reviewStore.movements.push(m('remembered',200,'pago',{data:'2026-12-02'}));
+assert.equal(F.spendingReview(reviewStore,day).unexplainedCents,110000);
+assert.equal(F.spendingReview(reviewStore,day,{userId:'v',start:'2026-12-01',end:day,amountCents:10000}),null);
+assert.equal(F.spendingReview(reviewStore,day,{userId:'u',start:'2026-12-01',end:'2026-12-04',amountCents:10000}),null);
+assert.equal(F.spendingReview(reviewStore,day,{userId:'u',start:'2026-12-01',end:day,amountCents:10000}).excessCents,80000);
+console.log('Forgotten spending review: isolated, recalculated and excluded from ledger.');
