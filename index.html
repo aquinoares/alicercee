@@ -17676,9 +17676,9 @@ function getAlerts(){
     // A missed one-off stays actionable, even years later. Repeating reminders
     // look back at most one year, newest uncompleted occurrence first.
     const recurring=c.repeticao&&c.repeticao!=='nenhuma';
-    if(!recurring&&c.data<=todayStr&&!reminderDone(c,c.data)&&diffFor(c.data)<=0){add(c.data,c.data<todayStr?'Pendente desde '+fmtDate(c.data):t('avisoAgora'));return;}
+    if(!recurring&&c.data<=todayStr&&(c.tipo==='lembrete'||c.data<todayStr)&&!reminderDone(c,c.data)&&diffFor(c.data)<=0){add(c.data,c.data<todayStr?'Pendente desde '+fmtDate(c.data):t('avisoAgora'));return;}
     if(recurring&&c.data<=todayStr){
-      for(let n=0;n<=366;n++){const day=dateShift(todayStr,-n);if(day<c.data)break;if(occursOn(c,day)&&!reminderDone(c,day)&&diffFor(day)<=0){add(day,day<todayStr?'Pendente desde '+fmtDate(day):t('avisoAgora'));return;}}
+      for(let n=0;n<=366;n++){const day=dateShift(todayStr,-n);if(day<c.data)break;if((c.tipo==='lembrete'||day<todayStr)&&occursOn(c,day)&&!reminderDone(c,day)&&diffFor(day)<=0){add(day,day<todayStr?'Pendente desde '+fmtDate(day):t('avisoAgora'));return;}}
     }
     for(let n=0;n<=7;n++){const day=dateShift(todayStr,n);if(!occursOn(c,day)||reminderDone(c,day))continue;const diff=diffFor(day),hit=mins.filter(x=>diff>=0&&diff<=x).sort((a,b)=>a-b)[0];
       if(mins.length?hit!==undefined:n<2){let label=n===0?t('hoje'):n===1?t('amanha'):t('avisoSemana');if(hit!==undefined)label=hit===0?t('avisoAgora'):hit===10?t('aviso10'):hit===30?t('aviso30'):hit===60?t('avisoHora'):hit===1440?t('avisoAmanha'):t('avisoSemana');add(day,label);break;}}
