@@ -132,3 +132,22 @@ assert.equal(JSON.stringify(vision),beforeVision);
 assert.equal(F.dashboard({userId:'u'},day).openCents,0);
 assert.equal(F.dashboard({},day),null);
 console.log('Dashboard V3: balances, partial payments, unknown dates, forecast and ownership.');
+
+const instinct={userId:'u',movements:[
+m('food',800,'pago',{analysis:{expenseProfile:{source:'user_confirmed',nature:'essential'}}}),
+m('optional',900,'pago',{analysis:{expenseProfile:{source:'user_confirmed',nature:'discretionary'}}}),
+m('unknown-spend',300,'pago'),m('bill',300,'pendente',{data:'2026-12-02'}),m('bill2',150,'pendente',{data:'2026-12-08'}),
+m('part',100,'pago',{obligationMovementId:'bill'}),m('unknown-debt',80,undefined),m('foreign',999,'pago',{userId:'v'}),
+m('extra',300,'pago',{tipo:'receita',incomeKind:'extra'}),m('other-income',500,'pago',{tipo:'receita'}),
+m('transfer',1000,'pago',{tipo:'transferencia',direction:'saida'})],extraIncome:[{id:'legacy',valor:300,status:'pendente',data:day}]};
+const beforeInstinct=JSON.stringify(instinct), awareness=F.awareness(instinct,day);
+assert.equal(awareness.openCents,35000);assert.equal(awareness.overdueCents,20000);
+assert.equal(awareness.spentCents,210000);assert.equal(awareness.debtPaymentsCents,10000);
+assert.equal(awareness.essentialCents,80000);assert.equal(awareness.discretionaryCents,90000);assert.equal(awareness.unclassifiedCents,30000);
+assert.equal(awareness.unknownDebtCents,8000);assert.equal(awareness.extraIncomeCents,30000);
+const rec=F.recovery(instinct,day,30000);
+assert.equal(rec.fullCount,1);assert.equal(rec.allocations[0].allocationCents,20000);assert.equal(rec.allocations[1].allocationCents,10000);assert.equal(rec.remainingCents,0);
+assert.equal(F.recovery(instinct,day,50000).remainingCents,15000);
+assert.equal(F.recovery(instinct,day,-1),null);
+assert.equal(JSON.stringify(instinct),beforeInstinct);
+console.log('Instinto Superior: separate actual expenses, debt balances, confirmed context and recovery simulations.');
