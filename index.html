@@ -8563,7 +8563,8 @@ AlicerceIA._mostrarDocumentoV2=function(text,qrRaw,unavailable){
   this._receiptOCR=doc&&doc.kind==='receipt'?String(text||'').slice(0,30000):'';
   let msg;
   {
-    const type={bill:'Conta de consumo',receipt:'Nota de compra',pix:'Comprovante Pix'}[doc.kind];
+    const type={bill:'Conta de consumo',receipt:'Nota de compra',pix:'Comprovante Pix',debit:'Comprovante de débito'}[doc.kind];
+    const proof=doc.kind==='pix'||doc.kind==='debit';
     const facts=[type,doc.merchant,doc.amountCents!==null?fmtMoney(doc.amountCents/100):'',doc.date?(doc.kind==='bill'?'Vence em ':'')+fmtDate(doc.date):''];
     msg=facts.filter(Boolean).join(' · ');
     if(doc.kind==='pix'){
@@ -8571,12 +8572,14 @@ AlicerceIA._mostrarDocumentoV2=function(text,qrRaw,unavailable){
       if(doc.direction==='in')msg+='\nDireção sugerida: Pix recebido.';
       if(doc.purpose)msg+='\nFinalidade indicada: '+doc.purpose+'.';
     }
-    if(doc.kind==='pix'&&(doc.direction!=='out'||doc.state!=='completed')){
-      msg+=doc.direction==='in'?'\nConfira o recebimento no extrato.':doc.state!=='completed'?'\nConfira no extrato se o Pix foi concluído.':'\nConfira quem pagou e quem recebeu.';
+    // A declined/pending payment or a confirmed incoming Pix is not an expense.
+    // A partially recognized outgoing proof stays editable; it is never silently discarded.
+    if(proof&&(doc.direction==='in'||doc.state==='unconfirmed')){
+      msg+=doc.direction==='in'?'\nEste comprovante indica recebimento, não uma despesa.': '\nO comprovante não indica um pagamento concluído. Confira o extrato antes de cadastrar.';
     }else{
-      this._documentDraftV2={ownerId:String(Store.userId||''),kind:doc.kind,purpose:doc.purpose,amountCents:doc.amountCents,date:doc.date,merchant:doc.merchant,category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,token:Store._uid()};
+      this._documentDraftV2={ownerId:String(Store.userId||''),kind:doc.kind,purpose:doc.purpose,amountCents:doc.amountCents,date:doc.date,merchant:doc.merchant,category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,method:doc.method||'',paymentSuggested:doc.state==='completed'&&(doc.direction==='out'||doc.kind==='receipt'),proofDirection:doc.direction,proofState:doc.state,token:Store._uid()};
       const missing=[doc.amountCents===null?'o valor':'',!doc.date?(doc.kind==='bill'?'o vencimento':'a data'):''].filter(Boolean);
-      msg+='\n'+(missing.length?(doc.conflict||doc.dateConflict?'Encontrei dados diferentes. Confira ':'Não consegui ler ')+missing.join(' e ')+'.':'Já pagou ou ainda está em aberto?');
+      msg+='\n'+(missing.length?(doc.conflict||doc.dateConflict?'Encontrei dados diferentes. Confira ':'Não consegui ler ')+missing.join(' e ')+'. Corrija apenas esses dados abaixo.':proof?'Confira o valor, a data e confirme que o pagamento saiu da sua conta.':this._documentDraftV2.paymentSuggested?'O documento indica pagamento. Confira os dados.':'Confira se já pagou ou ainda está em aberto.');
     }
   }
   if(unavailable)msg='Usei a foto da nota.\n'+msg;
@@ -8598,11 +8601,13 @@ AlicerceIA.confirmacaoDireta=function(d){
 AlicerceIA.renderDocumentoV2=function(){
   const d=this._documentDraftV2;
   if(!d||!Store.userId||d.ownerId!==String(Store.userId))return '';
-  const cats=Object.keys(ALICERCE_CATEGORIES),c=cats.includes(d.category)?d.category:'';
+  const cats=Object.keys(ALICERCE_CATEGORIES),validCategory=alicerClassificationPairIsValid(d.category,d.subcategory);
+  const c=validCategory?d.category:'outros',sub=validCategory?d.subcategory:'nao_identificado';
   const options=cats.map(k=>'<option value="'+esc(k)+'"'+(k===c?' selected':'')+'>'+esc(Interpreter.catDisplay(k))+'</option>').join('');
-  const subs=(ALICERCE_CATEGORIES[c]?.subs||[]).map(k=>'<option value="'+esc(k)+'"'+(k===d.subcategory?' selected':'')+'>'+esc(Interpreter.subDisplay(k))+'</option>').join('');
-  const title=d.kind==='bill'?'Conta de consumo':d.kind==='receipt'?'Nota de compra':d.purpose?'Pagamento via Pix · '+d.purpose:'Despesa via Pix';
-  const classified=alicerClassificationPairIsValid(c,d.subcategory);
+  const subs=(ALICERCE_CATEGORIES[c]?.subs||[]).map(k=>'<option value="'+esc(k)+'"'+(k===sub?' selected':'')+'>'+esc(Interpreter.subDisplay(k))+'</option>').join('');
+  const proof=d.kind==='pix'||d.kind==='debit';
+  const title=d.kind==='bill'?'Conta de consumo':d.kind==='receipt'?'Nota de compra':d.kind==='debit'?'Compra no débito':d.purpose?'Pagamento via Pix · '+d.purpose:'Despesa via Pix';
+  const classified=validCategory&&c!=='outros';
   const quick=this.confirmacaoDireta(d);
   let h='<section class="af-card" id="ocr-v2-review"><h2>Conferir documento</h2><p class="ocr-hint">Leitura no aparelho · Só salvo após sua confirmação.</p>';
   if(d.fiscalItems){
@@ -8618,20 +8623,26 @@ AlicerceIA.renderDocumentoV2=function(){
     }
   }
   h+='<div class="ocr-pair"><label>Valor (R$)<input id="ocr-v2-amount" inputmode="decimal" type="number" placeholder="0,00" min="0.01" step="0.01" max="1000000" value="'+(d.amountCents===null?'':(d.amountCents/100).toFixed(2))+'"></label>';
-  h+='<label>'+(d.kind==='bill'?'Vencimento':'Data')+'<input id="ocr-v2-date" type="date" value="'+esc(d.date||'')+'"></label></div>';
-  h+='<label>Descrição<input id="ocr-v2-description" maxlength="120" value="'+esc(d.kind==='receipt'&&d.merchant?d.merchant:title)+'"></label>';
-  h+='<details '+(classified?'':'open')+'><summary id="ocr-class-label">'+(classified?esc(Interpreter.catDisplay(c)+' · '+Interpreter.subDisplay(d.subcategory)):'Classificar gasto')+'</summary>';
+  h+='<label>'+(d.kind==='bill'?'Vencimento':proof?'Data do pagamento':'Data da compra')+'<input id="ocr-v2-date" type="date" '+(proof?'max="'+esc(Clock.today())+'" ':'')+'value="'+esc(d.date||'')+'"></label></div>';
+  h+='<label>Descrição<input id="ocr-v2-description" maxlength="120" value="'+esc(d.merchant||title)+'"></label>';
+  h+='<details><summary id="ocr-class-label">'+(classified?esc(Interpreter.catDisplay(c)+' · '+Interpreter.subDisplay(sub)):'Categoria a revisar (opcional agora)')+'</summary>';
   h+='<div class="ocr-pair"><label>Categoria<select id="ocr-v2-category" onchange="AlicerceIA.atualizarSubDocumento(this)"><option value="">Selecione</option>'+options+'</select></label><label>Subcategoria<select id="ocr-v2-subcategory" onchange="AlicerceIA.rotuloDocumento()"><option value="">Selecione</option>'+subs+'</select></label></div>';
   h+='<label>Estabelecimento (opcional)<input id="ocr-v2-merchant" maxlength="100" value="'+esc(d.merchant||'')+'"></label></details>';
-  h+='<fieldset><legend>Pagamento</legend><div class="ocr-pair"><label><input type="radio" name="ocr-status" value="pendente" onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=true"><span>Em aberto</span></label><label><input type="radio" name="ocr-status" value="pago" onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=false"><span>Pago</span></label></div></fieldset>';
-  h+='<div id="ocr-v2-paid-fields" hidden><label>Data do pagamento<input id="ocr-v2-paid-date" type="date" max="'+esc(Clock.today())+'"></label><label>Forma de pagamento<select id="ocr-v2-method"><option value="">Selecione</option><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Débito</option></select></label><p class="ag-note">Para compras no crédito ou benefícios, use o cadastro específico. Não registre novamente uma compra já lançada.</p></div>';
-  if(!quick)h+='<label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="ocr-v2-confirm" style="width:auto"> Conferi os dados no documento.</label>';
+  if(proof){
+    h+='<div class="ag-detail-line"><strong>'+(d.kind==='debit'?'Débito':'Pix')+'</strong> · '+(d.paymentSuggested?'Pagamento identificado':'Confirme a situação no extrato')+'</div>';
+    h+='<label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="ocr-v2-confirm" style="width:auto;flex-shrink:0"> Conferi o valor e a data. Confirmo que o pagamento foi concluído e saiu da minha conta.</label>';
+  }else{
+    const suggested=d.paymentSuggested&&d.method&&['pix','dinheiro','debito'].includes(d.method);
+    h+='<fieldset><legend>Pagamento</legend><div class="ocr-pair"><label><input type="radio" name="ocr-status" value="pendente" onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=true"><span>Em aberto</span></label><label><input type="radio" name="ocr-status" value="pago" '+(suggested?'checked ':'')+'onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=false"><span>Pago</span></label></div></fieldset>';
+    h+='<div id="ocr-v2-paid-fields"'+(suggested?'':' hidden')+'><label>Data do pagamento<input id="ocr-v2-paid-date" type="date" max="'+esc(Clock.today())+'" value="'+esc(suggested&&d.date&&d.date<=Clock.today()?d.date:'')+'"></label><label>Forma de pagamento<select id="ocr-v2-method"><option value="">Selecione</option>'+[['pix','Pix'],['dinheiro','Dinheiro'],['debito','Débito']].map(([value,label])=>'<option value="'+value+'"'+(suggested&&d.method===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="ag-note">Para compras no crédito ou benefícios, use o cadastro específico. Não registre novamente uma compra já lançada.</p></div>';
+    if(!quick)h+='<label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="ocr-v2-confirm" style="width:auto"> Conferi os dados no documento.</label>';
+  }
   h+='<button type="button" class="btn btn-primary btn-block mt-2" onclick="AlicerceIA.salvarDocumentoV2(this)">'+(quick?'Confirmar e salvar':'Salvar lançamento')+'</button><button type="button" class="btn btn-secondary btn-block mt-2" onclick="AlicerceIA.descartarDocumentoV2()">Descartar leitura</button></section>';
   return h;
 };
 AlicerceIA.rotuloDocumento=function(){
   const cat=document.getElementById('ocr-v2-category').value,sub=document.getElementById('ocr-v2-subcategory').value;
-  document.getElementById('ocr-class-label').textContent=sub?Interpreter.catDisplay(cat)+' · '+Interpreter.subDisplay(sub):'Classificar gasto';
+  document.getElementById('ocr-class-label').textContent=cat==='outros'&&sub==='nao_identificado'?'Categoria a revisar (opcional agora)':sub?Interpreter.catDisplay(cat)+' · '+Interpreter.subDisplay(sub):'Classificar gasto';
 };
 AlicerceIA.atualizarSubDocumento=function(select){
   const sub=document.getElementById('ocr-v2-subcategory');if(!sub)return;
@@ -8646,7 +8657,9 @@ AlicerceIA.salvarDocumentoV2=function(btn){
   if(this._photoBusy){showToast('Aguarde a leitura da nova foto.');return;}
   if(!d||!parser||!Store.userId||d.ownerId!==String(Store.userId)||btn.disabled)return;
   const read=id=>document.getElementById('ocr-v2-'+id)?.value||'';
-  const status=document.querySelector('#ocr-v2-review input[name=ocr-status]:checked')?.value||'',amount=Number(read('amount')),description=read('description').trim(),merchant=read('merchant').trim(),date=read('date'),paidDate=read('paid-date'),category=read('category'),subcategory=read('subcategory'),method=read('method');
+  const proof=d.kind==='pix'||d.kind==='debit',confirmed=!!document.getElementById('ocr-v2-confirm')?.checked;
+  if(proof&&(d.proofDirection==='in'||d.proofState==='unconfirmed')){showToast('Não foi identificado um pagamento de saída concluído.');return;}
+  const status=proof?(confirmed?'pago':''):(document.querySelector('#ocr-v2-review input[name=ocr-status]:checked')?.value||''),amount=Number(read('amount')),description=read('description').trim(),merchant=read('merchant').trim(),date=read('date'),paidDate=proof?date:read('paid-date'),category=read('category'),subcategory=read('subcategory'),method=proof?(d.kind==='debit'?'debito':'pix'):read('method');
   const validation=parser.validateReview({amount,date,status:d.kind==='bill'?'pendente':status,description,merchant},Clock.today());
   if(validation||!['pago','pendente'].includes(status)||!alicerClassificationPairIsValid(category,subcategory)||(!this.confirmacaoDireta(d)&&!document.getElementById('ocr-v2-confirm')?.checked)){showToast(validation||'Confira categoria, situação e confirmação do documento.');return;}
   if(status==='pago'&&(!window.AlicerceFinanceV2.date(paidDate)||paidDate>Clock.today()||!['pix','dinheiro','debito'].includes(method))){showToast('Confirme a data real e a forma de pagamento.');return;}
@@ -8660,7 +8673,7 @@ AlicerceIA.salvarDocumentoV2=function(btn){
   }
   if(includeItems&&Math.round(amount*100)!==d.amountCents){showToast('O valor mudou. Confira o total ou desmarque a inclusão dos produtos.');return;}
   btn.disabled=true;
-  const payload={tipo:'despesa',descricao:description,estabelecimento:merchant,valor:amount,data:date,status,categoria:category,subcategoria:subcategory,forma:status==='pago'?method:'',source:'ocr-v2',documentToken:d.token};
+  const payload={tipo:'despesa',descricao:description,estabelecimento:merchant,valor:amount,data:date,status,paymentStatus:status,categoria:category,subcategoria:subcategory,forma:status==='pago'?method:'',classificationConfirmed:category!=='outros'||subcategory!=='nao_identificado',source:'ocr-v2',documentToken:d.token};
   if(d.fiscalItems){
     payload.source=d.paper?'ocr-v2':'nfce-sp';
     payload.analysis={origin:'receipt_ocr',financialRole:'consumption',purchaseId:d.token,items:includeItems?d.fiscalItems:[]};

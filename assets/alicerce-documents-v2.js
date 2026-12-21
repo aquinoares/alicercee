@@ -9,7 +9,7 @@
   }
   function dates(s){
     const found=[];
-    for(const m of String(s||'').matchAll(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\b/g)){
+    for(const m of String(s||'').matchAll(/\b(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(20\d{2})\b/g)){
       const iso=m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'),d=new Date(iso+'T00:00:00Z');
       if(Number.isFinite(+d)&&d.toISOString().slice(0,10)===iso)found.push(iso);
     }
@@ -26,6 +26,8 @@
       let values=extract(tail);
       const next=lines[i+1]||'';
       if(!values.length&&/^[\s:()r$.-]*$/.test(tail)&&/^\s*(?:R\$\s*)?[\d.,\/-]+\s*$/i.test(next))values=extract(next);
+      // A transaction timestamp can be wrapped to the line below its label.
+      if(!values.length&&extract===dates&&/^[\s:()r$.-]*$/.test(tail)&&/^\s*\d{1,2}\s*[\/.-]\s*\d{1,2}\s*[\/.-]\s*20\d{2}(?:\s+(?:as|às)?\s*\d{1,2}:\d{2}(?::\d{2})?)?\s*$/i.test(next))values=dates(next);
       candidates.push(...values);
     }
     return unique(candidates);
@@ -56,14 +58,19 @@
     const water=/fatura de agua|conta de agua|sabesp|compesa|sanepar|cedae/.test(n);
     const utility=(energy||water)&&/vencimento|a pagar|competencia|referencia/.test(n);
     const pix=/\bpix\b/.test(n)&&/comprovante|transferencia|pix enviado|pix recebido|end to end/.test(n)&&!fiscal;
-    const kind=pix?'pix':utility?'bill':fiscal?'receipt':null;
+    const debit=/\bdebito\b/.test(n)&&/comprovante|compra|transacao|cartao|via cliente|via do cliente|venda/.test(n)&&!fiscal&&!pix&&!utility&&!/\b(?:credito|credit card)\b/.test(n);
+    const kind=pix?'pix':utility?'bill':fiscal?'receipt':debit?'debit':null;
     if(!kind)return null;
     // Repair spacing only within cents and full numeric dates, never infer missing digits.
-    if(kind!=='pix')for(let i=0;i<lines.length;i++){
+    for(let i=0;i<lines.length;i++){
       lines[i]=lines[i].replace(/(\d),\s+(\d{2})(?!\d)/g,'$1,$2')
         .replace(/\b(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2})\b/g,'$1/$2/$3');
     }
-    let total,when,paid={value:null,conflict:false},merchant='',direction='unknown',state='unknown';
+    let total,when,paid={value:null,conflict:false},merchant='',direction='unknown',state='unknown',method='';
+    const unconfirmed=/agendad|pendente|em processamento|nao (?:realizad|aprovad|autorizad|concluid|efetivad)|cancelad|recusad|negad|falh[ao]|estornad/;
+    const completed=/concluid|efetivad|realizad[oa]\s+(?:em|com sucesso)|sucesso|aprovad[oa]|autorizad[oa]|pagamento realizado/;
+    // Permit only harmless OCR glyphs in front of an explicit transaction-date label.
+    const transactionDate=/^(?:(?:[o0@©●•✓✔]|\(o\))\s+)?(?:data(?:\s+d[ao]\s+(?:pix|pagamento|transferencia|transacao|compra|venda|operacao))?|realizad[oa]\s+em|pago\s+em|autorizad[oa]\s+em|emissao)\s*[:\-]?\s*/;
     if(kind==='pix'){
       total=labeled(lines,/^(?:valor\s+(?:d[oa]\s+(?:pix|pagamento|transferencia|transacao)|enviado|transferido|recebido|pago)|total\s+(?:enviado|transferido|recebido|pago)|valor|total)\s*[:\-]?\s*/,money,excluded);
       const headerAmounts=lines.flatMap((line,i)=>{
@@ -72,13 +79,33 @@
         return /^R\$\s*(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}$/i.test(next)?money(next):[];
       });
       if(!total.conflict)total=unique([...headerAmounts,...(total.value===null?[]:[total.value])]);
-      when=labeled(lines,/^(?:data(?:\s+d[ao]\s+(?:pix|pagamento|transferencia|transacao))?|(?:[o0✓✔]\s+)?realizado em|pago em)\s*[:\-]?\s*/,dates);
+      when=labeled(lines,transactionDate,dates);
       const incoming=/pix recebido|voce recebeu|transferencia recebida|valor recebido/.test(n),outgoing=/pix enviado|voce enviou|transferencia enviada|valor enviado|valor transferido|pix realizado/.test(n);
       direction=incoming===outgoing?'unknown':incoming?'in':'out';
       const byProfile=pixProfileDirection(lines,profileName);
       if(byProfile!=='unknown')direction=(incoming||outgoing)&&direction!==byProfile?'unknown':byProfile;
-      state=/agendad|pendente|em processamento|nao realizado|cancelad|falh[ao]/.test(n)?'unconfirmed':/concluid|efetivad|realizad|sucesso/.test(n)?'completed':'unknown';
+      state=unconfirmed.test(n)?'unconfirmed':completed.test(n)?'completed':'unknown';
+      method='pix';
       // Do not expose account numbers, CPF, personal payee names or transaction IDs in OCR chat.
+    }else if(kind==='debit'){
+      total=labeled(lines,/^(?:valor\s+(?:total|pago|d[ao]\s+(?:compra|venda|transacao|pagamento))|total\s*(?:pago|da compra|da venda)?|valor)\s*[:\-]?\s*/,money,excluded);
+      if(!total.value&&!total.conflict){
+        // Typical card slips have the amount on its own line directly after the debit heading.
+        const candidates=lines.flatMap((line,j)=>/^\s*(?:compra(?:\s+n[oa])?\s+|cartao\s+de\s+)?debito\s*$/i.test(norm(line))&&/^\s*R\$\s*\d[\d.]*,\d{2}\s*$/i.test(lines[j+1]||'')?money(lines[j+1]):[]);
+        total=unique(candidates);
+      }
+      when=labeled(lines,transactionDate,dates);
+      if(!when.value&&!when.conflict)when=unique(lines.flatMap(dates));
+      const names=[];
+      for(let j=0;j<lines.length;j++){
+        const match=lines[j].match(/^\s*(?:estabelecimento|nome fantasia|loja|comerciante)\s*[:\-]\s*(.*)$/i);
+        if(!match)continue;
+        const candidate=(match[1]||lines[j+1]||'').trim();
+        if(candidate.length>=2&&candidate.length<=80&&!/cpf|cnpj|cartao|endereco|agencia|conta\s|@|\d{5,}/i.test(norm(candidate)))names.push(candidate);
+      }
+      merchant=unique(names).value||'';
+      direction='out';method='debito';
+      state=unconfirmed.test(n)?'unconfirmed':completed.test(n)?'completed':'unknown';
     }else if(kind==='bill'){
       total=labeled(lines,/\b(?:total\s*(?:a\s*)?pagar|valor\s*(?:total|a\s*pagar|da\s*fatura)|total\s*da\s*fatura|total\s*geral)\s*[:\-]?\s*/,money,excluded);
       when=labeled(lines,/\b(?:data\s*de\s*)?vencimento\s*[:\-]?\s*/,dates);
@@ -90,11 +117,15 @@
       if(!when.value&&!when.conflict)when=unique(lines.flatMap(dates));
       const candidate=lines.slice(0,8).find(l=>/super\s*[mn]ercad|mercado|atacadao|assai|padaria/i.test(norm(l))&&!/cnpj|cpf|endereco|rua|avenida|nota fiscal|danfe|cupom|documento auxiliar|chave|protocolo/.test(norm(l))&&!/\d{4,}/.test(l)&&l.length<=80);
       merchant=candidate||'';
+      if(/\b(?:cartao\s+de\s+debito|cartao\s+debito|debito)\b/.test(n)&&!/\bcredito\b/.test(n)){
+        method='debito';
+        state=unconfirmed.test(n)?'unconfirmed':paid.value&&total.value===paid.value&&!paid.conflict&&!total.conflict||completed.test(n)?'completed':'unknown';
+      }
     }
     const conflict=total.conflict||paid.conflict||!!(total.value&&paid.value&&total.value!==paid.value);
-    const food=kind==='receipt'&&merchant?(/padaria/i.test(merchant)?'padaria':'mercado'):'';
+    const food=(kind==='receipt'||kind==='debit')&&merchant&&/mercado|atacad|assai|padaria/i.test(norm(merchant))?(/padaria/i.test(merchant)?'padaria':'mercado'):'';
     const barberPix=kind==='pix'&&lines.some(l=>/^identificador\s*:\s*barbearia$/.test(norm(l)));
-    return {kind,purpose:barberPix?'Barbearia':'',amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,category:food?'comida':kind==='bill'?'moradia':barberPix&&direction==='out'?'beleza':'',subcategory:food||(kind==='bill'?(water&&!energy?'agua':'energia'):barberPix&&direction==='out'?'barbearia':''),direction,state};
+    return {kind,purpose:barberPix?'Barbearia':'',amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,category:food?'comida':kind==='bill'?'moradia':barberPix&&direction==='out'?'beleza':'',subcategory:food||(kind==='bill'?(water&&!energy?'agua':'energia'):barberPix&&direction==='out'?'barbearia':''),direction,state,method};
   }
   function validateReview(input,today){
     const x=input||{},amount=Number(x.amount),date=String(x.date||''),d=new Date(date+'T00:00:00Z');

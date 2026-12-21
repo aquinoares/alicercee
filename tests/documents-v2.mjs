@@ -41,3 +41,96 @@ assert.deepEqual([spaced.amountCents,spaced.date,spaced.category,spaced.subcateg
 assert.equal(D.parse('DANFE NFC-e\nVLR. TOTAL 139,90').amountCents,13990);
 assert.equal(D.parse('DANFE NFC-e\nTOTAL DE TRIBUTOS 15,90\nSubtotal 18,00').amountCents,null);
 assert.equal(D.parse('DANFE NFC-e\nTOTAL 28,00\nTOTAL 25,00').amountCents,null);
+
+/* Regression fixtures are synthetic; no real receipt, account identifier or name is committed. */
+const artifactPix='Comprovante de Pix\nR$ 63,40\n@ Realizado em 09/12/2026 às 13:45:10\nPix enviado';
+const repaired=D.parse(artifactPix);
+assert.deepEqual([repaired.kind,repaired.amountCents,repaired.date,repaired.state,repaired.direction,repaired.method],['pix',6340,'2026-12-09','completed','out','pix']);
+assert.equal(D.parse(artifactPix.replace('09/12/2026','09 / 12 / 2026')).date,'2026-12-09');
+assert.equal(D.parse(artifactPix.replace('em 09','em\n09')).date,'2026-12-09');
+assert.equal(D.parse(artifactPix+'\nData do Pix: 10/12/2026').date,'');
+assert.equal(D.parse(artifactPix.replace('Realizado em','Não realizado em')).state,'unconfirmed');
+
+const debit='COMPROVANTE DE VENDA\nVIA CLIENTE\nCARTÃO DE DÉBITO\nEstabelecimento: PADARIA EXEMPLO\nValor: R$ 42,90\nData: 21/12/2026\nTransação aprovada';
+const parsedDebit=D.parse(debit);
+assert.deepEqual([parsedDebit.kind,parsedDebit.amountCents,parsedDebit.date,parsedDebit.merchant,parsedDebit.category,parsedDebit.subcategory,parsedDebit.method,parsedDebit.state,parsedDebit.direction],['debit',4290,'2026-12-21','PADARIA EXEMPLO','comida','padaria','debito','completed','out']);
+assert.equal(D.parse(debit.replace('aprovada','recusada')).state,'unconfirmed');
+assert.equal(D.parse(debit.replace('aprovada','não autorizada')).state,'unconfirmed');
+assert.equal(D.parse(debit.replace('DÉBITO','CRÉDITO')),null);
+assert.equal(D.parse(debit+'\nValor total: R$ 10,00').conflict,true);
+assert.equal(D.parse(debit.replace('21/12/2026','31/02/2026')).date,'');
+assert.equal(D.parse(debit.replace('Estabelecimento: PADARIA EXEMPLO','Estabelecimento: CPF 000.000.000-00')).merchant,'');
+const paidReceipt=D.parse('DANFE NFC-e\nPADARIA EXEMPLO\nData da compra: 21/12/2026\nValor total: R$ 42,90\nValor pago: R$ 42,90\nCartão de débito');
+assert.equal(paidReceipt.kind,'receipt');
+assert.equal(paidReceipt.method,'debito');
+assert.equal(paidReceipt.state,'completed');
+assert.equal(D.parse('DANFE NFC-e\nCartão de débito\nValor total: R$ 42,90').state,'unknown');
+console.log('Regressions: receipt date glyph, wrapped timestamps, explicit debit, ambiguous or declined payments, and conflicting totals passed.');
+
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+function extractFunction(start,end){
+  const a=html.indexOf(start),b=html.indexOf(end,a);
+  assert.ok(a>=0&&b>a);
+  return html.slice(a,b);
+}
+const ctx={
+ Store:{userId:'test',settings:{displayName:''},movements:[],_uid:()=> 'test-token',addMovement(m){this.movements.push(m);return {...m,id:'saved'};}},
+ AlicerceIA:{_validarQRNfce:()=>null,_messages:[]},document:{querySelector:()=>null,getElementById:()=>null},
+ Clock:{today:()=> '2026-12-21'},render(){},fmtMoney:n=>'R$ '+n.toFixed(2),fmtDate:d=>d,
+ esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
+ alicerClassificationPairIsValid:(c,s)=>c==='comida'&&s==='padaria'||c==='outros'&&s==='nao_identificado',
+ ALICERCE_CATEGORIES:{comida:{subs:['padaria']},outros:{subs:['nao_identificado']}},
+ Interpreter:{catDisplay:c=>c,subDisplay:s=>s},
+ alicerceDocumentoOCRSuspeito:()=>false,showToast(){},go(){}
+};
+ctx.window=ctx;ctx.AlicerceDocumentsV2=D;ctx.AlicerceFinanceV2={date:d=>/^\d{4}-\d{2}-\d{2}$/.test(d)?d:''};
+vm.createContext(ctx);
+vm.runInContext(extractFunction('AlicerceIA._mostrarDocumentoV2=function','AlicerceIA._mostrarLeituraDocumento=function'),ctx);
+vm.runInContext(extractFunction('AlicerceIA.confirmacaoDireta=function','AlicerceIA.rotuloDocumento=function'),ctx);
+vm.runInContext(extractFunction('AlicerceIA.salvarDocumentoV2=function','AlicerceIA._responderOcrIndeterminado=function'),ctx);
+const A=ctx.AlicerceIA;
+assert.equal(A._mostrarDocumentoV2(debit,''),true);
+assert.equal(A._documentDraftV2.kind,'debit');
+assert.equal(A._documentDraftV2.paymentSuggested,true);
+let review=A.renderDocumentoV2();
+assert.match(review,/Data do pagamento/);
+assert.match(review,/Confirmo que o pagamento foi concluído/);
+assert.doesNotMatch(review,/id="ocr-v2-paid-date"/);
+assert.match(review,/42.90/);
+const fields={'ocr-v2-amount':{value:'42.90'},'ocr-v2-date':{value:'2026-12-21'},'ocr-v2-description':{value:'Padaria exemplo'},'ocr-v2-merchant':{value:'Padaria exemplo'},'ocr-v2-category':{value:'comida'},'ocr-v2-subcategory':{value:'padaria'},'ocr-v2-confirm':{checked:false}};
+ctx.document.getElementById=id=>fields[id]||null;
+A.salvarDocumentoV2({disabled:false});
+assert.equal(ctx.Store.movements.length,0);
+fields['ocr-v2-confirm'].checked=true;
+A.salvarDocumentoV2({disabled:false});
+assert.equal(ctx.Store.movements.length,1);
+assert.equal(ctx.Store.movements[0].forma,'debito');
+assert.equal(ctx.Store.movements[0].status,'pago');
+assert.equal(ctx.Store.movements[0].dataPagamento,'2026-12-21');
+assert.equal(ctx.Store.movements[0].paymentStatus,'pago');
+assert.equal(A._mostrarDocumentoV2(artifactPix.replace('Pix enviado','Pix recebido'),''),true);
+assert.equal(A._documentDraftV2,null);
+assert.equal(A._mostrarDocumentoV2(debit.replace('aprovada','recusada'),''),true);
+assert.equal(A._documentDraftV2,null);
+assert.equal(A._mostrarDocumentoV2(artifactPix.replace('Pix enviado',''),''),true);
+assert.equal(A._documentDraftV2.kind,'pix');
+assert.equal(A._documentDraftV2.proofDirection,'unknown');
+assert.equal(ctx.Store.movements.length,1);
+console.log('Document review: real save path requires confirmation, creates one paid debit movement, and never saves incoming/declined proofs.');
+
+const unknownDebit=debit.replace('Estabelecimento: PADARIA EXEMPLO','Estabelecimento: LOJA EXEMPLO');
+assert.equal(A._mostrarDocumentoV2(unknownDebit,''),true);
+review=A.renderDocumentoV2();
+assert.match(review,/Categoria a revisar/);
+assert.match(review,/value="outros" selected/);
+assert.match(review,/value="nao_identificado" selected/);
+fields['ocr-v2-amount'].value='44.90';
+fields['ocr-v2-category'].value='outros';
+fields['ocr-v2-subcategory'].value='nao_identificado';
+A.salvarDocumentoV2({disabled:false});
+assert.equal(ctx.Store.movements.length,2);
+assert.equal(ctx.Store.movements[1].classificationConfirmed,false);
+assert.equal(ctx.Store.movements[1].categoria,'outros');
+console.log('A recognized paid document with an unknown category remains saveable, explicitly marked for later classification.');
