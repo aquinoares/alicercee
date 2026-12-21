@@ -97,7 +97,10 @@ function createContext(overrides) {
 
 testCase('interpreta uma conta antiga com vencimento no passado sem mudar a data original', () => {
   const { Store, AlicerceIA, api } = createContext();
-  const answer = api.handleMessage(AlicerceIA, 'Alicia, tenho uma conta antiga de energia de R$ 150,00 que venceu em 20/10');
+  const question = api.handleMessage(AlicerceIA, 'Alicia, tenho uma conta antiga de energia de R$ 150,00 que venceu em 20/10');
+  assert.match(question, /já foi paga/);
+  assert.equal(Store.commitments.length,0);
+  const answer=api.handleMessage(AlicerceIA,'Em aberto');
   assert.match(answer, /Cadastrei/);
   assert.equal(Store.commitments.length, 1);
   assert.equal(Store.commitments[0].descricao, 'energia');
@@ -352,10 +355,10 @@ testCase('não marca conta antiga como paga quando o lançamento da saída falha
     AlicerceIA,
     'Alicia, tenho uma conta antiga de energia de R$ 150,00 que venceu em 20/10 e já paguei ontem'
   );
-  assert.match(answer, /Mantive a conta como pendente/i);
+  assert.match(answer, /A confirmar/i);
   assert.equal(Store.commitments.length, 1);
-  assert.equal(Store.commitments[0].status, 'pendente');
-  assert.equal(Store.commitments[0].paymentStatus, 'pendente');
+  assert.equal(Store.commitments[0].status, 'indefinido');
+  assert.equal(Store.commitments[0].paymentStatus, 'indefinido');
   assert.equal(Store.movements.length, 0);
 });
 
@@ -398,25 +401,17 @@ testCase('usa a hora local na abertura e no oi, respeita o cumprimento explícit
   assert.equal(AlicerceIA._answer,'Bom dia! Quanto você pagou nessa compra?');
 });
 
-testCase('revisa conta importada e exige confirmação para excluir o pagamento vinculado', () => {
-  const { Store, AlicerceIA, api } = createContext();
-  const say = message => api.handleMessage(AlicerceIA, message);
-  const bill = { id: 'energia', tipo: 'conta', descricao: 'DANFE energia CNPJ exemplo', valor: 0.25, data: '2026-10-14', status: 'concluido', dataPagamento: '2026-11-12' };
+testCase('conta importada com saída vinculada não altera nem exclui pagamento na revisão conversacional', () => {
+  const {Store,AlicerceIA,api}=createContext();
+  const say=message=>api.handleMessage(AlicerceIA,message);
+  const bill={id:'energia',tipo:'conta',descricao:'DANFE energia CNPJ exemplo',valor:0.25,data:'2026-10-14',status:'concluido',dataPagamento:'2026-11-12'};
   Store.commitments.push(bill);
-  Store.movements.push({ id: 'pagamento', commitmentId: bill.id, valor: 0.25 }, { id: 'outro' });
-  assert.doesNotMatch(say('Quais minhas contas?'), /CNPJ/);
-  assert.match(say('Essa conta está errada'), /Conta de energia.*0,25/);
-  assert.match(say('280,25'), /Alterar/);
-  assert.equal(bill.valor, 0.25);
-  assert.match(say('sim'), /280,25/);
-  assert.equal(Store.movements[0].valor, 280.25);
-  assert.match(say('Apague essa conta'), /Confirma excluir.*pagamento vinculado/);
-  assert.match(say('não'), /cancelada/);
-  assert.equal(Store.commitments.length, 1);
-  say('Apague essa conta');
-  assert.match(say('sim'), /Excluí/);
-  assert.equal(Store.commitments.length, 0);
-  assert.deepEqual(Store.movements.map(row => row.id), ['outro']);
+  Store.movements.push({id:'pagamento',commitmentId:bill.id,valor:0.25},{id:'outro'});
+  const before=JSON.stringify(Store);
+  assert.doesNotMatch(say('Quais minhas contas?'),/CNPJ/);
+  assert.match(say('Essa conta está errada'),/pagamento vinculado/);
+  assert.match(say('Apague essa conta'),/pagamento vinculado/);
+  assert.equal(JSON.stringify(Store),before);
 });
 
 testCase('escolhe pelo número e revalida a conta antes da confirmação', () => {
@@ -551,7 +546,9 @@ testCase('pagamento parcial não quita a dívida integral', () => {
 
 testCase('pagamento explícito preserva data real e não fica pendente', () => {
   const { Store, AlicerceIA, api } = createContext();
-  api.handleMessage(AlicerceIA, 'Paguei ontem aluguel de R$ 700');
+  assert.match(api.handleMessage(AlicerceIA, 'Paguei ontem aluguel de R$ 700'),/vencimento/);
+  assert.equal(Store.commitments.length,0);
+  api.handleMessage(AlicerceIA,'30/10');
   assert.equal(Store.commitments.length, 1);
   assert.equal(Store.commitments[0].paymentStatus, 'pago');
   assert.equal(Store.movements.length, 1);
@@ -751,7 +748,8 @@ testCase('vencimento em linguagem natural, passado, ISO e data inválida',()=>{
   assert.equal(api.dueDateForMessage('vence 2026-12-13'),'2026-12-13');
   assert.equal(api.dueDateForMessage('vence dia 31/11'),'');
   assert.equal(api.dueDateForMessage('vence dia 20 e vou pagar amanhã'),'2026-11-20');
-  const answer=api.handleMessage(AlicerceIA,'A conta de internet de R$ 100 vence dia 20');
+  assert.match(api.handleMessage(AlicerceIA,'A conta de internet de R$ 100 vence dia 20'),/já foi paga/);
+  const answer=api.handleMessage(AlicerceIA,'Em aberto');
   assert.match(answer,/Cadastrei/);
   assert.equal(Store.commitments[0].dataVencimento,'2026-11-20');
   assert.equal(Store.movements.length,0);
@@ -824,5 +822,92 @@ testCase('visão unificada inclui cartão, faltas de data e valores a confirmar 
   assert.match(api.handleMessage(AlicerceIA,'Conferir contas futuras'),/Responda com o número/);
   assert.match(api.handleMessage(AlicerceIA,'1'),/Cartões/);
   assert.equal(AlicerceIA._pendingPaymentCheck,null);
+  assert.equal(JSON.stringify(Store),before);
+});
+
+testCase('cadastro exige situação e data real e aceita a confirmar sem saída financeira',()=>{
+  const {api,Store,AlicerceIA,sandbox}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  const ask=q=>api.handleMessage(AlicerceIA,q);
+  assert.match(ask('Tenho uma conta de internet de R$ 100 que vence em 20/11'),/já foi paga/);
+  assert.equal(Store.commitments.length,0);
+  assert.match(ask('A confirmar'),/A confirmar/);
+  assert.equal(Store.commitments[0].paymentStatus,'indefinido');
+  assert.equal(Store.movements.length,0);
+  assert.equal(api.getOverview().unknownTotal,100);
+  assert.match(ask('Paguei aluguel de R$ 500 que venceu em 30/10'),/data você pagou/);
+  assert.equal(Store.commitments.length,1);
+  assert.match(ask('05/11'),/futuro/);
+  assert.equal(Store.commitments.length,1);
+  assert.match(ask('Ontem'),/como paga/);
+  assert.equal(Store.movements[0].data,'2026-11-03');
+});
+testCase('correção manual valida parâmetros, conserva vínculos e revalida alterações',()=>{
+  const {api,Store,sandbox}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  const item={id:'d',tipo:'conta',descricao:'Aluguel',valor:600,data:'2026-11-01',status:'pendente'};
+  Store.commitments=[item,{id:'foreign',userId:'other',tipo:'conta',descricao:'Privado',valor:1,data:'2026-11-02',status:'pendente'}];
+  const base={source:'commitment',id:item.id,signature:api.correctionSignature('commitment',item),description:'Aluguel corrigido',amount:'650.00',dueDate:'2026-11-02',status:'pendente',paidDate:''};
+  const before=JSON.stringify(Store);
+  assert.equal(api.correctionPlan({...base,status:''}).ok,false);
+  assert.equal(api.correctionPlan({...base,dueDate:''}).ok,false);
+  assert.equal(api.correctionPlan({...base,status:'pago',paidDate:'2026-11-05'}).ok,false);
+  assert.equal(api.correctionPlan({...base,id:'foreign'}).ok,false);
+  assert.equal(api.correctionPlan({...base,signature:'stale'}).ok,false);
+  const plan=api.correctionPlan(base);
+  assert.equal(plan.ok,true);
+  assert.equal(plan.patch.valor,650);
+  assert.equal(plan.patch.dataVencimento,'2026-11-02');
+  assert.equal(JSON.stringify(Store),before);
+  Store.movements.push({id:'paid',tipo:'despesa',commitmentId:'d',valor:200,status:'pago',data:'2026-11-03'});
+  assert.equal(api.correctionPlan(base).ok,false);
+  const fresh={...base,signature:api.correctionSignature('commitment',item)};
+  assert.equal(api.correctionPlan({...fresh,amount:'100'}).ok,false);
+  assert.equal(api.correctionPlan({...fresh,status:'pago',paidDate:'2026-11-03'}).ok,false);
+  assert.equal(api.correctionPlan({...fresh,amount:'200',status:'pago',paidDate:'2026-11-03'}).ok,true);
+  assert.equal(api.correctionPlan(fresh).ok,true);
+  assert.equal(Store.movements[0].valor,200);
+  assert.match(api.renderFinancialSummary(),/Nova dívida/);
+  assert.match(api.renderFinancialSummary(),/Corrigir dados/);
+  const create=api.correctionPlan({description:'Conta nova',amount:'50',dueDate:'2026-11-20',status:'indefinido'});
+  assert.equal(create.ok,true);
+  assert.equal(create.record.status,'indefinido');
+  assert.equal(create.record.paymentStatus,'indefinido');
+});
+
+testCase('formulário salva correção manual sem duplicar saídas e permite reabrir a dívida',()=>{
+  const {api,Store,sandbox}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  sandbox.confirm=()=>true;
+  const err={textContent:''},event={preventDefault(){}};
+  function form(x){
+    const elements={};for(const [key,value] of Object.entries(x))elements[key]={value};
+    return {dataset:{owner:'user-test',source:x.source||'',id:x.id||'',signature:x.signature||''},elements,querySelector:()=>err};
+  }
+  const x={description:'Internet',amount:'50',dueDate:'2026-11-03',status:'pago',paidDate:'2026-11-02'};
+  api.saveDebtForm(form(x),event);
+  assert.equal(Store.commitments.length,1);
+  assert.equal(Store.commitments[0].paymentStatus,'pago');
+  assert.equal(Store.movements.length,0);
+  const record=Store.commitments[0];
+  api.saveDebtForm(form({...x,source:'commitment',id:record.id,signature:api.correctionSignature('commitment',record),status:'pendente',amount:'60',paidDate:''}),event);
+  assert.equal(record.status,'pendente');
+  assert.equal(record.paymentStatus,'pendente');
+  assert.equal(record.dataPagamento,'');
+  assert.equal(api.getOverview().pendingTotal,60);
+  assert.equal(Store.movements.length,0);
+  const invalid=form({...x,status:''});
+  api.saveDebtForm(invalid,event);
+  assert.match(err.textContent,/Escolha/);
+  assert.equal(Store.commitments.length,1);
+});
+
+testCase('repetir mesma conta não cria outra dívida nem pagamento',()=>{
+  const {api,Store,AlicerceIA,sandbox}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  Store.commitments.push({id:'old',tipo:'conta',descricao:'Internet',valor:100,data:'2026-11-20',status:'pendente'});
+  const before=JSON.stringify(Store);
+  assert.match(api.handleMessage(AlicerceIA,'Ainda não paguei a conta de internet de R$ 100 que vence em 20/11'),/Já existe/);
+  assert.equal(api.correctionPlan({description:'Internet',amount:'100',dueDate:'2026-11-20',status:'pendente'}).ok,false);
   assert.equal(JSON.stringify(Store),before);
 });
