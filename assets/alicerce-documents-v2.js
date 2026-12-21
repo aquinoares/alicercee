@@ -50,6 +50,71 @@
     const matches=partyName=>partyName===name||partyName.startsWith(name+' ');
     return matches(sender)===matches(recipient)?'unknown':matches(sender)?'out':'in';
   }
+  // Apple Wallet card transactions may use a decimal point and a US-style timestamp.
+  // Scope those formats to the recognizable wallet layout, not to arbitrary OCR.
+  function walletAmount(text,allowWeakSymbol){
+    const m=String(text||'').trim().match(/^r\s*([$s])\s*((?:\d{1,3}(?:[.,]\d{3})+|\d+)[.,]\d{2})$/i);
+    if(!m||(m[1]!=='$'&&!allowWeakSymbol))return null;
+    const raw=m[2],sep=raw.slice(-3,-2),whole=raw.slice(0,-3);
+    if(!(sep===','?/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/:/^(?:\d+|\d{1,3}(?:,\d{3})+)$/).test(whole))return null;
+    const cents=Number(whole.replace(/[.,]/g,''))*100+Number(raw.slice(-2));
+    return Number.isSafeInteger(cents)&&cents>0&&cents<=100000000?cents:null;
+  }
+  function walletTimestamp(line){
+    const m=String(line||'').trim().match(/^(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2}|\d{2})(?:\s*[,–-]?\s+(\d{1,2}):([0-5]\d)(?::[0-5]\d)?\s*(AM|PM)?)?$/i);
+    if(!m)return null;
+    const a=Number(m[1]),b=Number(m[2]),year=m[3].length===2?'20'+m[3]:m[3],period=(m[6]||'').toUpperCase();
+    // AM/PM provides the locale clue. Otherwise resolve only unambiguous dates.
+    const month=period?a:a>12?b:b>12?a:a===b?a:0;
+    const day=period?b:a>12?a:b>12?b:a===b?b:0;
+    if(month<1||month>12||day<1||day>31)return null;
+    const date=year+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0'),d=new Date(date+'T00:00:00Z');
+    if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date)return null;
+    let time='';
+    if(m[4]){
+      let h=Number(m[4]);
+      if(period){if(h<1||h>12)return null;h=h%12+(period==='PM'?12:0);}
+      else if(h>23)return null;
+      time=String(h).padStart(2,'0')+':'+m[5];
+    }
+    return {date,time};
+  }
+  function walletMerchant(value){
+    const merchant=String(value||'').replace(/,\s*[^,\d]{2,60},\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s*$/i,'').trim();
+    return merchant.length>=2&&merchant.length<=100&&/[a-z]/i.test(norm(merchant))&&!/cpf|cnpj|cartao|endereco|agencia|conta\s|(?:estado|status|total|valor)\s*:|@|\d{5,}/i.test(norm(merchant))?merchant:'';
+  }
+  function parseWallet(lines){
+    const normalized=lines.map(norm);
+    const cardIndex=normalized.findIndex(l=>/\b(?:mastercard|master\s*card|visa|elo|maestro)\b/.test(l)&&/\bdebito\b/.test(l)&&!/\bcredito\b/.test(l));
+    const statusIndex=normalized.findIndex(l=>/^(?:estado|status)\s*:/.test(l));
+    const totalIndex=normalized.findIndex(l=>/^total(?:\s*$|\s*[:\-]?\s*r\s*[$s]\s*\d)/.test(l));
+    if(cardIndex<0||statusIndex<0||totalIndex<0||Math.abs(statusIndex-cardIndex)>3||totalIndex<=Math.max(cardIndex,statusIndex)||totalIndex-Math.min(cardIndex,statusIndex)>8)return null;
+    const stamps=[];
+    for(let i=Math.max(0,statusIndex-24);i<statusIndex;i++){
+      const stamp=walletTimestamp(lines[i]+' '+(lines[i+1]||''))||walletTimestamp(lines[i]);
+      if(stamp)stamps.push({...stamp,index:i});
+    }
+    const when=unique(stamps.map(s=>s.date)),stamp=when.value?stamps.find(s=>s.date===when.value):null;
+    const merchant=stamp?walletMerchant(lines[stamp.index-1]):'';
+    const candidates=[];
+    for(let i=totalIndex;i<Math.min(lines.length,totalIndex+5);i++){
+      const match=lines[i].match(/^total\s*[:\-]?\s*(.*)$/i);
+      if(!match)continue;
+      const amount=walletAmount(match[1]||lines[i+1],false);
+      if(amount!==null)candidates.push(amount);
+    }
+    if(stamp){
+      const strong=walletAmount(lines[stamp.index-2],false);
+      const weak=walletAmount(lines[stamp.index-2],true);
+      if(strong!==null)candidates.push(strong);
+      else if(weak!==null&&candidates.length)candidates.push(weak);
+    }
+    const total=unique(candidates);
+    const statuses=normalized.slice(Math.min(statusIndex,cardIndex),Math.min(lines.length,totalIndex+3)).filter(l=>/^(?:estado|status)\s*:/.test(l)).map(l=>l.replace(/^(?:estado|status)\s*:\s*/,''));
+    const rejected=statuses.some(l=>/recus|negad|cancel|estorn|reembols|penden|processamento|falh|nao (?:aprovad|autorizad|concluid|efetivad)/.test(l));
+    const state=rejected?'unconfirmed':statuses.length&&statuses.every(l=>/^(?:aprovad[oa]|autorizad[oa]|concluid[oa]|efetivad[oa])$/.test(l))?'completed':'unknown';
+    return {kind:'debit',layout:'wallet',purpose:'',amountCents:total.value,paidCents:state==='completed'?total.value:null,date:when.value||'',time:stamp?.time||'',dateConflict:when.conflict,conflict:total.conflict,merchant,category:'',subcategory:'',direction:'out',state,method:'debito'};
+  }
   function parse(raw,profileName){
     const lines=String(raw||'').slice(0,30000).replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
     const n=norm(lines.join(' '));if(n.length<20)return null;
@@ -58,6 +123,8 @@
     const water=/fatura de agua|conta de agua|sabesp|compesa|sanepar|cedae/.test(n);
     const utility=(energy||water)&&/vencimento|a pagar|competencia|referencia/.test(n);
     const pix=/\bpix\b/.test(n)&&/comprovante|transferencia|pix enviado|pix recebido|end to end/.test(n)&&!fiscal;
+    const wallet=!fiscal&&!pix&&!utility?parseWallet(lines):null;
+    if(wallet)return wallet;
     const debit=/\bdebito\b/.test(n)&&/comprovante|compra|transacao|cartao|via cliente|via do cliente|venda/.test(n)&&!fiscal&&!pix&&!utility&&!/\b(?:credito|credit card)\b/.test(n);
     const kind=pix?'pix':utility?'bill':fiscal?'receipt':debit?'debit':null;
     if(!kind)return null;
