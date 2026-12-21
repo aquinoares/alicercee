@@ -252,7 +252,7 @@ testCase('pergunta todos os vencimentos do dia na Home, sem misturar com lembret
   const paymentCards = cards.filter(item => item.type === 'alicia-payment-check');
   assert.equal(paymentCards.length, 2);
   assert.ok(paymentCards.every(item => /A casa conseguiu pagar/.test(item.text)));
-  assert.ok(paymentCards.every(item => item.go.indexOf('openPaymentCheck') >= 0));
+  assert.ok(paymentCards.every(item => item.go.indexOf('openWorkspace') >= 0));
 });
 
 testCase('confirma pagamento de compromisso atualizando movimentação já vinculada sem duplicar saída', () => {
@@ -910,4 +910,51 @@ testCase('repetir mesma conta não cria outra dívida nem pagamento',()=>{
   assert.match(api.handleMessage(AlicerceIA,'Ainda não paguei a conta de internet de R$ 100 que vence em 20/11'),/Já existe/);
   assert.equal(api.correctionPlan({description:'Internet',amount:'100',dueDate:'2026-11-20',status:'pendente'}).ok,false);
   assert.equal(JSON.stringify(Store),before);
+});
+
+testCase('central de Gastos reúne dívidas de todos os períodos sem encaminhar pagamento ao chat',()=>{
+  const {api,Store,sandbox}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  Store.screen='gastos';Store.screenData={gastosView:'debts',debtKey:'commitment:d'};
+  Store.commitments=[{id:'d',tipo:'conta',descricao:'Energia antiga',valor:100,data:'2026-10-01',status:'pendente'},{id:'f',tipo:'conta',descricao:'Internet futura',valor:250,data:'2026-12-01',status:'pendente'},{id:'u',tipo:'conta',descricao:'Incerta',valor:30,data:'2026-11-04'}];
+  sandbox.alicerceConciliacaoHTML=(r)=>'<button data-reconcile="'+r.id+'">Registrar pagamento</button>';
+  const before=JSON.stringify(Store),html=api.workspaceDebtSummary();
+  assert.match(html,/Total a pagar/);
+  assert.match(html,/350,00/);
+  assert.match(html,/Energia antiga/);
+  assert.match(html,/Internet futura/);
+  assert.match(html,/data-reconcile="d"/);
+  assert.match(html,/Corrigir dados/);
+  assert.match(html,/A confirmar: R\$ 30,00/);
+  assert.doesNotMatch(html,/openPaymentCheck|go\('assistente'\)/);
+  assert.equal(JSON.stringify(Store),before);
+  api.setWorkspaceFilter('confirmar');
+  assert.match(api.workspaceDebtSummary(),/Incerta/);
+  assert.doesNotMatch(api.workspaceDebtSummary(),/Energia antiga/);
+  assert.equal(Store.saveCalls,0);
+});
+testCase('corrigir compra comum paga preserva natureza financeira e não vira dívida',()=>{
+  const {api,Store,sandbox}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  const raw={id:'m',tipo:'despesa',descricao:'Mercado',valor:50,data:'2026-11-03',status:'pago',categoria:'alimentacao'};
+  Store.movements=[raw];
+  const row=sandbox.AlicerceFinanceV2.snapshot(Store,'2026-11-04').rows[0];
+  assert.match(api.workspaceCorrection(row),/Corrigir dados/);
+  assert.match(api.workspaceCorrection(row),/Data do lançamento/);
+  const plan=api.correctionPlan({id:'m',source:'movement',signature:api.correctionSignature('movement',raw),description:'Mercado corrigido',amount:'55',status:'pago',dueDate:'2026-11-03',paidDate:'2026-11-03'});
+  assert.equal(plan.ok,true);
+  assert.equal(plan.patch.naturezaFinanceira,undefined);
+  Object.assign(raw,plan.patch);
+  assert.equal(api.getOverview().paid.length,0);
+  assert.equal(sandbox.AlicerceFinanceV2.month(Store,'2026-11','2026-11-04').paidCents,5500);
+  assert.equal(raw.categoria,'alimentacao');
+});
+testCase('Gastos tem cadastro e abas locais; corrigir e pagar não exigem outro destino',()=>{
+  assert.match(indexHtml,/function changeGastosWorkspace\(view\)/);
+  assert.match(indexHtml,/Gastos do mês/);
+  assert.match(indexHtml,/Todas as dívidas/);
+  assert.match(indexHtml,/html\+=renderGastoManual\(true\)/);
+  assert.match(indexHtml,/workspaceCorrection\(m\)/);
+  assert.match(indexHtml,/explicit==='pago'&&date>Clock.today\(\)/);
+  assert.match(source,/Gerenciar contas em Gastos/);
 });
