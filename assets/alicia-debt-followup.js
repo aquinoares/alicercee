@@ -1571,7 +1571,7 @@
     var options=[['','Selecione'],['pendente','Em aberto'],['pago','Pago'],['indefinido','A confirmar']].map(function(opt){
       return '<option value="'+opt[0]+'"'+(state===opt[0]?' selected':'')+'>'+opt[1]+'</option>';
     }).join('');
-    return '<details class="ag-category-edit" style="margin:10px 0"><summary style="cursor:pointer;font-weight:700">'+(raw?'Corrigir dados':'Nova dívida')+'</summary>'+
+    return '<details class="'+(raw?'ag-category-edit':'ag-inline-add')+'" style="margin:10px 0"><summary style="cursor:pointer;font-weight:700">'+(raw?'Corrigir dados':'+ Nova dívida')+'</summary>'+
       '<form style="display:grid;gap:10px;margin-top:12px" data-source="'+escaped(source)+'" data-id="'+escaped(id)+'" data-owner="'+escaped(String(Store.userId||''))+'" data-signature="'+escaped(signature)+'" onsubmit="return AliciaDebtFollowup.saveDebtForm(this,event)">'+
       '<label>Descrição<input name="description" required maxlength="120" value="'+escaped(name)+'" placeholder="Ex.: aluguel, internet"></label>'+
       '<label>Valor original (R$)<input type="number" name="amount" required min="0.01" max="1000000" step="0.01" inputmode="decimal" value="'+escaped(amount)+'"></label>'+
@@ -1621,13 +1621,37 @@
     var item={source:source,id:id,status:row.status,dueDate:row.dueDate||row.data||'',paidDate:ordinary?(row.paidDate||''):(detail&&detail.paidDate||'')};
     return debtFormHTML(item);
   }
+  // Shared read-only presentation for monthly expenses and debts across periods.
+  // A due date is never displayed as an actual payment date for legacy debts.
+  function workspaceDisplay(item,isDebt){
+    var r=item||{},raw=isDebt?(r.record||{}):r,paid=r.status==='pago',pending=r.status==='pendente';
+    var due=validIso(r.dueDate)?r.dueDate:'';
+    var payment=isDebt?r.paidDate:(raw.dataPagamento||raw.paidAt||raw.paid_at||'');
+    payment=validIso(payment)&&payment<=today()?payment:'';
+    var ordinary=!isDebt&&raw.obligationSource==='movement'&&!raw.dataVencimento&&!raw.vencimentoOriginal&&raw.naturezaFinanceira!=='divida';
+    var reference=validIso(raw.periodDate||raw.data)?(raw.periodDate||raw.data):'';
+    var original=isDebt?cents(r.originalAmount||r.amount):Number(r.originalAmountCents)||cents(raw.valor);
+    var remaining=isDebt?cents(r.amount):Number(r.amountCents)||cents(raw.valor);
+    var settled=isDebt?cents(r.paidAmount):Math.max(0,original-remaining);
+    var partial=pending&&settled>0&&remaining>0&&original>0&&settled+remaining===original;
+    var dateLine=paid?(payment?'Pago em '+formatDate(payment):ordinary&&reference?'Lançado em '+formatDate(reference):'Pagamento sem data informada'):
+      pending?(due?(due===today()?'Vence hoje':'Vence em '+formatDate(due)):'Sem vencimento'):
+      due&&!ordinary?'Vencimento: '+formatDate(due):reference?'Data: '+formatDate(reference):'Data não informada';
+    return {dateLine:dateLine,dueLine:paid&&due&&(!ordinary||isDebt)&&due!==payment?'Vencimento: '+formatDate(due):'',
+      amountLabel:partial?'Restante':'',partial:partial,partialLabel:partial?'Pago '+formatMoney(settled/100)+' de '+formatMoney(original/100):'',
+      percent:partial?Math.min(100,Math.round(settled/original*100)):0};
+  }
   function workspaceDebtSummary(){
     var v=getOverview(),selected=(Store.screenData||{}).debtKey||'';
     var money=formatMoney,safe=escaped;
-    var html='<section class="ag-hero" aria-label="Dívidas de todos os períodos"><div class="ag-hero-foot"><div><small>Total a pagar</small><strong>'+money(v.pendingTotal)+'</strong></div><span class="ag-note">'+v.pendingCount+' em aberto</span></div>'+
-      '<div class="ag-pending ag-split"><div><small>No prazo / sem data</small><strong>'+money(v.pendingTotal-v.overdueTotal)+'</strong></div><div data-late="'+(v.overdueTotal>0)+'"><small>Em atraso</small><strong>'+money(v.overdueTotal)+'</strong></div></div></section>';
-    if(v.unknown.length)html+='<p class="ag-note">A confirmar: '+money(v.unknownTotal)+' · fora do total a pagar.</p>';
-    html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Contas e dívidas</h2></div>'+debtFormHTML(null);
+    var dated=Math.max(0,v.pendingTotal-v.overdueTotal-v.undatedTotal);
+    var html='<section class="ag-hero ag-finance-hero" aria-label="Dívidas de todos os períodos"><div class="ag-hero-foot"><div><small>Total a pagar · todos os períodos</small><strong>'+money(v.pendingTotal)+'</strong></div><span class="ag-hero-count">'+v.pendingCount+' em aberto</span></div>'+
+      '<div class="ag-pending ag-split"><div><small>Com vencimento no prazo</small><strong>'+money(dated)+'</strong></div><div data-late="'+(v.overdueTotal>0)+'"><small>Em atraso</small><strong>'+money(v.overdueTotal)+'</strong></div></div>'+
+      (v.undated.length?'<button class="ag-hero-unknown" type="button" onclick="AliciaDebtFollowup.setWorkspaceFilter(\'semdata\')"><span>Sem vencimento</span><strong>'+money(v.undatedTotal)+'</strong></button>':'')+
+      '<button class="ag-hero-unknown" type="button" onclick="AliciaDebtFollowup.setWorkspaceFilter(\'pagas\')"><span>Dívidas quitadas · histórico</span><strong>'+money(v.paidTotal)+'</strong></button>'+
+      (v.unknown.length?'<button class="ag-hero-unknown" type="button" onclick="AliciaDebtFollowup.setWorkspaceFilter(\'confirmar\')"><span>A confirmar: '+money(v.unknownTotal)+'<small>Fora do total a pagar</small></span><strong>'+v.unknown.length+' ›</strong></button>':'')+'</section>';
+    html+=debtFormHTML(null);
+    html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Contas e dívidas</h2><span class="ag-visible-count">'+filterPayments(paymentFilter).length+' itens</span></div><label class="ag-search">'+(typeof root.icon==='function'?root.icon('search','ico-sm'):'')+'<input type="search" placeholder="Buscar dívida" aria-label="Buscar dívida" oninput="gastoSearch(this)"></label>';
     html+='<div class="ag-debt-filters" role="group" aria-label="Filtrar dívidas">'+Object.keys(paymentFilters).map(function(filter){
       return '<button type="button" class="btn btn-sm '+(paymentFilter===filter?'btn-primary':'btn-secondary')+'" aria-pressed="'+(paymentFilter===filter)+'" onclick="AliciaDebtFollowup.setWorkspaceFilter(\''+filter+'\')">'+safe(paymentFilters[filter])+'</button>';
     }).join('')+'</div>';
@@ -1635,13 +1659,15 @@
     var ledger=core?core.snapshot(Store,today()).rows:[];
     var ledgerMap=new Map(ledger.map(function(r){return [r.ledgerKey,r];}));
     if(!rows.length)html+='<p class="ag-note">Nenhuma conta neste filtro.</p>';
+    html+='<p hidden class="ag-filter-empty ag-note">Nenhuma conta encontrada.</p>';
     rows.forEach(function(item){
       var state=item.overdue?'atrasado':item.status;
       var label=item.status==='pago'?'Pago':item.status==='indefinido'?'A confirmar':item.overdue?'Atrasado':'Em aberto';
-      var date=item.status==='pago'?(item.paidDate?'Pago em '+formatDate(item.paidDate):'Data do pagamento não informada'):(item.dueDate?'Vencimento: '+formatDate(item.dueDate):'Sem vencimento');
+      var display=workspaceDisplay(item,true);
       var row=ledgerMap.get(item.key),edit=debtFormHTML(item);
-      html+='<details class="ag-item"'+(selected===item.key?' open':'')+'><summary class="gastos-item-summary"><span class="ag-item-icon">'+(typeof root.gastosIconeCategoria==='function'?root.gastosIconeCategoria(row&&row.categoria||'outros'):'')+'</span><span class="gastos-item-copy"><span class="ag-badge" data-state="'+safe(state)+'">'+label+'</span><span class="gastos-item-title">'+safe(item.description)+'</span><span class="gastos-item-subtitle">'+safe(date)+'</span></span><span class="gastos-item-side"><span class="gastos-item-amount">'+money(item.amount)+'</span><span class="gastos-item-detail-hint">⌄</span></span></summary><div class="gastos-item-details">';
-      if(item.paidAmount>0&&item.status!=='pago')html+='<div>Já pago: '+money(item.paidAmount)+' · restante: '+money(item.amount)+'</div>';
+      html+='<details class="ag-item" data-search="'+safe(item.description+' '+display.dateLine)+'"'+(selected===item.key?' open':'')+'><summary class="gastos-item-summary"><span class="ag-item-icon">'+(typeof root.gastosIconeCategoria==='function'?root.gastosIconeCategoria(row&&row.categoria||'outros'):'')+'</span><span class="gastos-item-copy"><span class="ag-badge" data-state="'+safe(state)+'">'+label+'</span><span class="gastos-item-title">'+safe(item.description)+'</span><span class="gastos-item-subtitle">'+safe(display.dateLine)+'</span>'+(display.partial?'<span class="ag-row-progress"><span style="width:'+display.percent+'%"></span></span><span class="ag-row-paid">'+safe(display.partialLabel)+'</span>':'')+'</span><span class="gastos-item-side">'+(display.amountLabel?'<span class="ag-amount-label">'+display.amountLabel+'</span>':'')+'<span class="gastos-item-amount">'+money(item.amount)+'</span><span class="gastos-item-detail-hint">⌄</span></span></summary><div class="gastos-item-details">';
+      if(display.dueLine)html+='<div class="ag-detail-line">'+safe(display.dueLine)+'</div>';
+      if(item.paidAmount>0&&item.status!=='pago')html+='<div class="ag-detail-line">Já pago: '+money(item.paidAmount)+' · restante: '+money(item.amount)+'</div>';
       if(item.paymentHistory.length)html+='<details class="ag-category-edit"><summary>Histórico de pagamentos</summary>'+item.paymentHistory.map(function(p){return '<div>'+safe(formatDate(p.date))+' · '+money(p.amountCents/100)+'</div>';}).join('')+'</details>';
       var reconcile=row&&typeof root.alicerceConciliacaoHTML==='function'?root.alicerceConciliacaoHTML(row,safe,money):'';
       if(reconcile)html+=reconcile;
@@ -1899,6 +1925,7 @@
     markPaid: markPaid,
     renderFinancialSummary: renderFinancialSummary,
     workspaceDebtSummary: workspaceDebtSummary,
+    workspaceDisplay: workspaceDisplay,
     workspaceCorrection: workspaceCorrection,
     setWorkspaceFilter: setWorkspaceFilter,
     openWorkspace: openWorkspace,

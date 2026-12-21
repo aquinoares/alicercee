@@ -958,3 +958,104 @@ testCase('Gastos tem cadastro e abas locais; corrigir e pagar não exigem outro 
   assert.match(indexHtml,/explicit==='pago'&&date>Clock.today\(\)/);
   assert.match(source,/Gerenciar contas em Gastos/);
 });
+
+testCase('Gastos mostra datas distintas, saldo pago e restante sem inventar quitação',()=>{
+  const {api,Store,sandbox}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  Store.commitments=[
+    {id:'partial',tipo:'conta',descricao:'Internet',valor:100,data:'2026-11-01',status:'pendente'},
+    {id:'paid',tipo:'conta',descricao:'Financiamento quitado',valor:75,data:'2026-10-01',status:'pago',dataPagamento:'2026-11-02'},
+    {id:'legacy',tipo:'conta',descricao:'Antiga',valor:80,data:'2026-11-01',status:'pago'}
+  ];
+  Store.movements=[{id:'p',tipo:'despesa',commitmentId:'partial',descricao:'Pagamento Internet',valor:30,data:'2026-11-02',status:'pago'}];
+  const before=JSON.stringify(Store);
+  const row=sandbox.AlicerceFinanceV2.snapshot(Store,'2026-11-04').rows.find(r=>r.id==='partial');
+  const m=api.workspaceDisplay(row,false);
+  assert.equal(m.partial,true);
+  assert.equal(m.percent,30);
+  assert.match(m.partialLabel,/30,00.*100,00/);
+  assert.equal(m.amountLabel,'Restante');
+  assert.match(m.dateLine,/2026-11-01/);
+  const legacy=sandbox.AlicerceFinanceV2.snapshot(Store,'2026-11-04').rows.find(r=>r.id==='legacy');
+  assert.match(api.workspaceDisplay(legacy,false).dateLine,/sem data informada/);
+  const paid=api.getOverview().paid.find(r=>r.id==='paid');
+  assert.match(api.workspaceDisplay(paid,true).dateLine,/2026-11-02/);
+  assert.match(api.workspaceDisplay(paid,true).dueLine,/2026-10-01/);
+  const html=api.workspaceDebtSummary();
+  assert.match(html,/ag-row-progress/);
+  assert.match(html,/Restante/);
+  assert.match(html,/Buscar dívida/);
+  assert.equal(JSON.stringify(Store),before);
+});
+testCase('filtro local combina texto sem acentos e situação, com atrasadas incluídas em aberto',()=>{
+  const from=indexHtml.indexOf('function gastoNormalizeSearch(');
+  const to=indexHtml.indexOf('function applyGastoFilters(',from);
+  const sandbox={};
+  vm.createContext(sandbox);
+  vm.runInContext(indexHtml.slice(from,to),sandbox);
+  const match=sandbox.gastoRowMatches;
+  assert.equal(match('pendente','atrasado','energia','Energia elétrica'),true);
+  assert.equal(match('pendente','pago','energia','Energia elétrica'),false);
+  assert.equal(match('','indefinido','cartao','Parcela do cartão'),true);
+  assert.equal(match('atrasado','pendente','','Internet'),false);
+});
+testCase('cadastro de gasto separa vencimento, quitação e meio informado sem adivinhar',()=>{
+  const from=indexHtml.indexOf('function gastoManualPaymentDetails(');
+  const to=indexHtml.indexOf('function updateGastoManualPayment(',from);
+  const sandbox={};
+  vm.createContext(sandbox);
+  vm.runInContext(indexHtml.slice(from,to),sandbox);
+  const plan=sandbox.gastoManualPaymentDetails;
+  const paid=plan('pago','2026-11-02','2026-10-28','pix','2026-11-04');
+  assert.equal(paid.dataPagamento,'2026-11-02');
+  assert.equal(paid.dataVencimento,'2026-10-28');
+  assert.equal(paid.forma,'pix');
+  assert.equal(paid.naturezaFinanceira,'divida');
+  const ordinary=plan('pago','2026-11-02','','','2026-11-04');
+  assert.equal(ordinary.forma,undefined);
+  assert.equal(ordinary.naturezaFinanceira,undefined);
+  const open=plan('pendente','2026-12-04','','pix','2026-11-04');
+  assert.equal(open.dataVencimento,'2026-12-04');
+  assert.equal(open.dataPagamento,undefined);
+  assert.equal(open.forma,undefined);
+  assert.equal(plan('indefinido','2026-11-02','','pix','2026-11-04').dataPagamento,undefined);
+  assert.equal(plan('pago','2026-11-05','','pix','2026-11-04'),null);
+  assert.equal(plan('pago','2026-11-02','2026-02-31','pix','2026-11-04'),null);
+  assert.equal(plan('','2026-11-02','','','2026-11-04'),null);
+});
+
+testCase('renderização mensal combina resumo, parcelas em aberto, pesquisa e categorias sem alterar dados',()=>{
+  const {api,Store,sandbox}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  Store.screen='gastos';Store.screenData={month:11,year:2026};
+  Store.cards=[];
+  Store.movements=[
+    {id:'m',tipo:'despesa',descricao:'Mercado',valor:32,categoria:'comida',data:'2026-11-02',status:'pago',dataPagamento:'2026-11-02'},
+    {id:'p',tipo:'despesa',descricao:'Pagamento de energia',valor:30,data:'2026-11-02',status:'pago',commitmentId:'d'}
+  ];
+  Store.commitments=[
+    {id:'d',tipo:'conta',descricao:'Energia',valor:100,categoria:'moradia',data:'2026-11-01',status:'pendente'},
+    {id:'u',tipo:'conta',descricao:'Conta incerta',valor:25,categoria:'servicos',data:'2026-11-08'}
+  ];
+  sandbox.Clock.now=()=>new Date('2026-11-04T12:00:00');
+  Object.assign(sandbox,{
+    alicerceObrigacoesEmAberto:()=>[],Interpreter:{catDisplay:x=>x,subDisplay:x=>x},
+    gastosIconeCategoria:()=>'',aliciaOrb:()=>'',icon:()=>'',renderGastoManual:()=>'<div>Novo gasto</div>',
+    alicerceGastoStatus:r=>r.status,gastoState:r=>r.status==='pendente'&&r.dueDate<'2026-11-04'?'atrasado':r.status,
+    alicerceGastoStatusHTML:r=>'<span class="ag-badge" data-state="'+r.status+'">'+r.status+'</span>',
+    alicerceDocumentoOCRSuspeito:()=>false,gastoQuickHTML:()=>'',alicerceConciliacaoHTML:()=>'',alicerceEditarCategoriaHTML:()=>''
+  });
+  const from=indexHtml.indexOf('function renderGastos(){');
+  const to=indexHtml.indexOf('/* ALICERCE_GASTOS_RECOVERY_V2',from);
+  vm.runInContext(indexHtml.slice(from,to),sandbox);
+  const before=JSON.stringify(Store),html=sandbox.renderGastos();
+  assert.match(html,/Pago no mês<\/small><strong>R\$ 62,00/);
+  assert.match(html,/Falta pagar no mês<\/small><strong class="ag-tot-open">R\$ 70,00/);
+  assert.match(html,/A confirmar/);
+  assert.match(html,/Buscar gasto/);
+  assert.match(html,/data-cat="servicos"/);
+  assert.match(html,/Pago R\$ 30,00 de R\$ 100,00/);
+  assert.match(html,/Restante/);
+  assert.match(html,/Pago em 2026-11-02/);
+  assert.equal(JSON.stringify(Store),before);
+});
