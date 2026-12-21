@@ -75,21 +75,23 @@ function extractFunction(start,end){
   assert.ok(a>=0&&b>a);
   return html.slice(a,b);
 }
+let tokenCounter=0,navigations=0;
 const ctx={
- Store:{userId:'test',settings:{displayName:''},movements:[],_uid:()=> 'test-token',addMovement(m){this.movements.push(m);return {...m,id:'saved'};}},
+ Store:{userId:'test',settings:{displayName:''},movements:[],_uid:()=> 'test-token-'+(++tokenCounter),addMovement(m){this.movements.push(m);return {...m,id:'saved'};}},
  AlicerceIA:{_validarQRNfce:()=>null,_messages:[]},document:{querySelector:()=>null,getElementById:()=>null},
  Clock:{today:()=> '2026-12-21'},render(){},fmtMoney:n=>'R$ '+n.toFixed(2),fmtDate:d=>d,
  esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
  alicerClassificationPairIsValid:(c,s)=>c==='comida'&&s==='padaria'||c==='outros'&&s==='nao_identificado',
  ALICERCE_CATEGORIES:{comida:{subs:['padaria']},outros:{subs:['nao_identificado']}},
  Interpreter:{catDisplay:c=>c,subDisplay:s=>s},
- alicerceDocumentoOCRSuspeito:()=>false,showToast(){},go(){}
+ alicerceDocumentoOCRSuspeito:()=>false,showToast(){},go(){navigations++}
 };
 ctx.window=ctx;ctx.AlicerceDocumentsV2=D;ctx.AlicerceFinanceV2={date:d=>/^\d{4}-\d{2}-\d{2}$/.test(d)?d:''};
 vm.createContext(ctx);
+vm.runInContext(extractFunction('AlicerceIA._capturarCamposDocumentoV2=function','AlicerceIA.revisarFiscal=async function'),ctx);
 vm.runInContext(extractFunction('AlicerceIA._mostrarDocumentoV2=function','AlicerceIA._mostrarLeituraDocumento=function'),ctx);
 vm.runInContext(extractFunction('AlicerceIA.confirmacaoDireta=function','AlicerceIA.rotuloDocumento=function'),ctx);
-vm.runInContext(extractFunction('AlicerceIA.salvarDocumentoV2=function','AlicerceIA._responderOcrIndeterminado=function'),ctx);
+vm.runInContext(extractFunction('AlicerceIA.descartarDocumentoV2=function','AlicerceIA._responderOcrIndeterminado=function'),ctx);
 const A=ctx.AlicerceIA;
 assert.equal(A._mostrarDocumentoV2(debit,''),true);
 assert.equal(A._documentDraftV2.kind,'debit');
@@ -120,6 +122,7 @@ assert.equal(A._documentDraftV2.proofDirection,'unknown');
 assert.equal(ctx.Store.movements.length,1);
 console.log('Document review: real save path requires confirmation, creates one paid debit movement, and never saves incoming/declined proofs.');
 
+A.descartarDocumentoV2();
 const unknownDebit=debit.replace('Estabelecimento: PADARIA EXEMPLO','Estabelecimento: LOJA EXEMPLO');
 assert.equal(A._mostrarDocumentoV2(unknownDebit,''),true);
 review=A.renderDocumentoV2();
@@ -176,4 +179,60 @@ assert.equal(savedWallet.classificationConfirmed,false);
 assert.equal(A._mostrarDocumentoV2(wallet.replace('Aprovado','Recusado'),''),true);
 assert.equal(A._documentDraftV2,null);
 assert.equal(ctx.Store.movements.length,3);
+assert.equal(navigations,0);
 console.log('Wallet OCR format and review: correct cents, locale date, merchant, payment status, safe confirmation and refusal cases passed.');
+
+assert.equal(D.parse(wallet.replace('MP * COPIA EXEMPLO, Cidade, PE','MP * COPIA EXEMPLO,\nCidade, PE')).merchant,'MP * COPIA EXEMPLO');
+assert.equal(D.parse(wallet.replace('MP * COPIA EXEMPLO, Cidade, PE','Cidade, PE')).merchant,'');
+assert.equal(D.parse(wallet.replace('12/19/26, 12:21PM','12/19/26,12:21 P M')).date,'2026-12-19');
+assert.equal(D.parse(wallet.replace('12/19/26, 12:21PM','ilegível')).merchant,'MP * COPIA EXEMPLO');
+assert.equal(D.parse(wallet.replace('12/19/26, 12:21PM','ilegível')).date,'');
+A._pendingFinancialReview={current:{id:'old-expense'},handled:[]};
+const first=wallet.replaceAll('7.25','22.00').replace('12/19/26, 12:21PM','ilegível');
+const second=wallet.replaceAll('7.25','25.00');
+assert.equal(A._mostrarDocumentoV2(first,''),true);
+assert.equal(A._documentDraftV2.amountCents,2200);
+assert.equal(A._documentDraftV2.date,'');
+assert.equal(A._pendingFinancialReview,null);
+const firstToken=A._documentDraftV2.token;
+fields['ocr-v2-review']={dataset:{token:firstToken}};
+fields['ocr-v2-amount'].value='22.00';
+fields['ocr-v2-date'].value='2026-12-18';
+fields['ocr-v2-description'].value='Cópias';
+fields['ocr-v2-merchant'].value='Loja Teste';
+fields['ocr-v2-confirm'].checked=false;
+assert.equal(A._mostrarDocumentoV2(second,''),true);
+assert.equal(A._documentDraftV2.token,firstToken);
+assert.equal(A._documentQueueV2.length,1);
+assert.match(A.renderDocumentoV2(),/2 a conferir/);
+assert.match(A.renderDocumentoV2(),/2026-12-18/);
+assert.match(A.renderDocumentoV2(),/Cópias/);
+assert.equal(A._mostrarDocumentoV2(second.replace('Aprovado','Recusado'),''),true);
+assert.equal(A._documentDraftV2.token,firstToken);
+assert.equal(A._documentQueueV2.length,1);
+A.salvarDocumentoV2({disabled:false,dataset:{token:firstToken}});
+assert.equal(ctx.Store.movements.length,3);
+fields['ocr-v2-confirm'].checked=true;
+A.salvarDocumentoV2({disabled:false,dataset:{token:firstToken}});
+assert.equal(ctx.Store.movements.length,4);
+assert.equal(ctx.Store.movements.at(-1).valor,22);
+assert.equal(ctx.Store.movements.at(-1).dataPagamento,'2026-12-18');
+assert.equal(A._documentDraftV2.amountCents,2500);
+assert.equal(A._documentQueueV2.length,0);
+assert.match(A.renderDocumentoV2(),/25.00/);
+assert.doesNotMatch(A.renderDocumentoV2(),/id="ocr-v2-confirm" checked/);
+A.salvarDocumentoV2({disabled:false,dataset:{token:firstToken}});
+assert.equal(ctx.Store.movements.length,4);
+fields['ocr-v2-amount'].value='25.00';
+fields['ocr-v2-date'].value='2026-12-19';
+fields['ocr-v2-description'].value='Segunda compra';
+fields['ocr-v2-merchant'].value='Loja Teste 2';
+fields['ocr-v2-confirm'].checked=true;
+A.salvarDocumentoV2({disabled:false,dataset:{token:A._documentDraftV2.token}});
+assert.equal(ctx.Store.movements.length,5);
+assert.equal(ctx.Store.movements.at(-1).valor,25);
+assert.equal(ctx.Store.movements.at(-1).hora,'12:21');
+assert.equal(A._documentDraftV2,null);
+assert.equal(navigations,0);
+assert.equal(A._messages.at(-1).savedDocument.date,'2026-12-19');
+console.log('Two-document queue: preserves manual dates/merchant; failed scan keeps earlier draft; one paid movement per confirmation; no redirects or carried-over confirmation.');

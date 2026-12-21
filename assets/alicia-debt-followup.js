@@ -1510,7 +1510,7 @@
         source==='installment'&&String(m.installmentId||'')===String(record.id)||
         [record.expenseMovementId,record.cashMovementId,record.settlementId,record.paymentMovementId].some(function(id){return id&&String(id)===String(m.id);}));
     });
-    return JSON.stringify([String(Store.userId),source,String(record.id),record.descricao,record.valor,record.data,record.dataVencimento,record.vencimentoOriginal,record.status,record.paymentStatus,record.dataPagamento,links.map(function(m){return [m.id,m.valor,m.status,m.paymentStatus,m.data,m.dataPagamento];}),state&&state.paidCents]);
+    return JSON.stringify([String(Store.userId),source,String(record.id),record.descricao,record.estabelecimento,record.valor,record.data,record.dataVencimento,record.vencimentoOriginal,record.status,record.paymentStatus,record.dataPagamento,links.map(function(m){return [m.id,m.valor,m.status,m.paymentStatus,m.data,m.dataPagamento];}),state&&state.paidCents]);
   }
   function correctionPlan(input){
     var core=root.AlicerceFinanceV2,x=input||{};
@@ -1549,6 +1549,11 @@
       if(status!==expected||status==='pago'&&paidDate!==lastPayment)
         return {ok:false,error:'A situação e a data precisam refletir os pagamentos vinculados. Corrija o pagamento na origem, sem duplicar saídas.'};
     }
+    if(x.source==='movement'&&x.merchant!==undefined&&raw.naturezaFinanceira!=='divida'&&!raw.dataVencimento&&!raw.vencimentoOriginal){
+      var merchant=String(x.merchant||'').trim();
+      if(merchant.length>100||(typeof root.alicerceDocumentoOCRSuspeito==='function'&&root.alicerceDocumentoOCRSuspeito(merchant)))return {ok:false,error:'Informe apenas o nome do estabelecimento.'};
+      patch.estabelecimento=merchant;
+    }
     if(x.source==='commitment'||x.source==='installment')patch.data=due;
     else {
       patch.data=status==='pago'?paidDate:due;
@@ -1574,6 +1579,7 @@
     return '<details class="'+(raw?'ag-category-edit':'ag-inline-add')+'" style="margin:10px 0"><summary style="cursor:pointer;font-weight:700">'+(raw?'Corrigir dados':'+ Nova dívida')+'</summary>'+
       '<form style="display:grid;gap:10px;margin-top:12px" data-source="'+escaped(source)+'" data-id="'+escaped(id)+'" data-owner="'+escaped(String(Store.userId||''))+'" data-signature="'+escaped(signature)+'" onsubmit="return AliciaDebtFollowup.saveDebtForm(this,event)">'+
       '<label>Descrição<input name="description" required maxlength="120" value="'+escaped(name)+'" placeholder="Ex.: aluguel, internet"></label>'+
+      (ordinary?'<label>Estabelecimento (opcional)<input name="merchant" maxlength="100" value="'+escaped(raw.estabelecimento||'')+'"></label>':'')+
       '<label>Valor original (R$)<input type="number" name="amount" required min="0.01" max="1000000" step="0.01" inputmode="decimal" value="'+escaped(amount)+'"></label>'+
       '<label>'+(ordinary?'Data do lançamento':'Vencimento original')+'<input type="date" name="dueDate" required value="'+escaped(due)+'"></label>'+
       '<label>Situação<select name="status" required onchange="AliciaDebtFollowup.toggleDebtDate(this.form)">'+options+'</select></label>'+
@@ -1589,7 +1595,7 @@
     event.preventDefault();
     if(!Store.userId||String(Store.userId)!==form.dataset.owner)return false;
     var values={id:form.dataset.id,source:form.dataset.source,signature:form.dataset.signature,description:form.elements.description.value,
-      amount:form.elements.amount.value,dueDate:form.elements.dueDate.value,status:form.elements.status.value,paidDate:form.elements.paidDate.value};
+      amount:form.elements.amount.value,dueDate:form.elements.dueDate.value,status:form.elements.status.value,paidDate:form.elements.paidDate.value,merchant:form.elements.merchant?form.elements.merchant.value:undefined};
     var plan=correctionPlan(values),error=form.querySelector('[data-debt-error]');
     if(!plan.ok){error.textContent=plan.error;return false;}
     var note=plan.kind==='create'?'Cadastrar esta dívida com a situação informada? Uma dívida marcada como paga nesta tela é um registro de situação; não cria outra saída de caixa.':

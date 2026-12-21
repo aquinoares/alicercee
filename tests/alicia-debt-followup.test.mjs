@@ -941,13 +941,15 @@ testCase('corrigir compra comum paga preserva natureza financeira e não vira d�
   const row=sandbox.AlicerceFinanceV2.snapshot(Store,'2026-11-04').rows[0];
   assert.match(api.workspaceCorrection(row),/Corrigir dados/);
   assert.match(api.workspaceCorrection(row),/Data do lançamento/);
-  const plan=api.correctionPlan({id:'m',source:'movement',signature:api.correctionSignature('movement',raw),description:'Mercado corrigido',amount:'55',status:'pago',dueDate:'2026-11-03',paidDate:'2026-11-03'});
+  assert.match(api.workspaceCorrection(row),/name="merchant"/);
+  const plan=api.correctionPlan({id:'m',source:'movement',signature:api.correctionSignature('movement',raw),description:'Mercado corrigido',merchant:'Estabelecimento correto',amount:'55',status:'pago',dueDate:'2026-11-03',paidDate:'2026-11-03'});
   assert.equal(plan.ok,true);
   assert.equal(plan.patch.naturezaFinanceira,undefined);
   Object.assign(raw,plan.patch);
   assert.equal(api.getOverview().paid.length,0);
   assert.equal(sandbox.AlicerceFinanceV2.month(Store,'2026-11','2026-11-04').paidCents,5500);
   assert.equal(raw.categoria,'alimentacao');
+  assert.equal(raw.estabelecimento,'Estabelecimento correto');
 });
 testCase('Gastos tem cadastro e abas locais; corrigir e pagar não exigem outro destino',()=>{
   assert.match(indexHtml,/function changeGastosWorkspace\(view\)/);

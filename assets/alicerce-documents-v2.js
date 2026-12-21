@@ -61,9 +61,9 @@
     return Number.isSafeInteger(cents)&&cents>0&&cents<=100000000?cents:null;
   }
   function walletTimestamp(line){
-    const m=String(line||'').trim().match(/^(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2}|\d{2})(?:\s*[,–-]?\s+(\d{1,2}):([0-5]\d)(?::[0-5]\d)?\s*(AM|PM)?)?$/i);
+    const m=String(line||'').trim().match(/^(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2}|\d{2})(?:(?:\s*[,–-]\s*|\s+)(\d{1,2}):([0-5]\d)(?::[0-5]\d)?\s*([AP]\s*M)?)?$/i);
     if(!m)return null;
-    const a=Number(m[1]),b=Number(m[2]),year=m[3].length===2?'20'+m[3]:m[3],period=(m[6]||'').toUpperCase();
+    const a=Number(m[1]),b=Number(m[2]),year=m[3].length===2?'20'+m[3]:m[3],period=(m[6]||'').replace(/\s/g,'').toUpperCase();
     // AM/PM provides the locale clue. Otherwise resolve only unambiguous dates.
     const month=period?a:a>12?b:b>12?a:a===b?a:0;
     const day=period?b:a>12?a:b>12?b:a===b?b:0;
@@ -79,7 +79,10 @@
     }
     return {date,time};
   }
+  const walletLocation=/^[^,\d]{2,60},\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s*$/i;
   function walletMerchant(value){
+    if(walletLocation.test(String(value||'').trim()))return '';
+
     const merchant=String(value||'').replace(/,\s*[^,\d]{2,60},\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s*$/i,'').trim();
     return merchant.length>=2&&merchant.length<=100&&/[a-z]/i.test(norm(merchant))&&!/cpf|cnpj|cartao|endereco|agencia|conta\s|(?:estado|status|total|valor)\s*:|@|\d{5,}/i.test(norm(merchant))?merchant:'';
   }
@@ -95,7 +98,28 @@
       if(stamp)stamps.push({...stamp,index:i});
     }
     const when=unique(stamps.map(s=>s.date)),stamp=when.value?stamps.find(s=>s.date===when.value):null;
-    const merchant=stamp?walletMerchant(lines[stamp.index-1]):'';
+    // OCR commonly puts the city and state on the next line. City alone is not a merchant.
+    let merchant='',headerIndex=-1;
+    if(stamp){
+      const i=stamp.index-1;
+      if(walletLocation.test(lines[i]||'')){
+        const previous=lines[i-1]||'';
+        const joined=previous.replace(/,\s*$/,'')+', '+lines[i];
+        if(!walletLocation.test(previous)&&(/,\s*$/.test(previous)||/^MP\s*\*/i.test(previous)||walletAmount(lines[i-2],true)!==null)){
+          merchant=walletMerchant(joined);headerIndex=i-2;
+        }
+      }else{merchant=walletMerchant(lines[i]);headerIndex=i-1;}
+    }else{
+      // If the timestamp is unreadable, retain the merchant only from the amount/header region.
+      const start=Math.max(0,statusIndex-10);
+      for(let i=start;i<statusIndex-1;i++){
+        if(walletAmount(lines[i],true)===null)continue;
+        const candidate=lines[i+1]||'';
+        const next=lines[i+2]||'';
+        const joined=walletLocation.test(next)&&!walletLocation.test(candidate)?candidate.replace(/,\s*$/,'')+', '+next:candidate;
+        if(/^MP\s*\*/i.test(candidate)||/,[^,]+,\s*[A-Z]{2}$/i.test(joined)){merchant=walletMerchant(joined);headerIndex=i;}
+      }
+    }
     const candidates=[];
     for(let i=totalIndex;i<Math.min(lines.length,totalIndex+5);i++){
       const match=lines[i].match(/^total\s*[:\-]?\s*(.*)$/i);
@@ -103,9 +127,9 @@
       const amount=walletAmount(match[1]||lines[i+1],false);
       if(amount!==null)candidates.push(amount);
     }
-    if(stamp){
-      const strong=walletAmount(lines[stamp.index-2],false);
-      const weak=walletAmount(lines[stamp.index-2],true);
+    if(headerIndex>=0){
+      const strong=walletAmount(lines[headerIndex],false);
+      const weak=walletAmount(lines[headerIndex],true);
       if(strong!==null)candidates.push(strong);
       else if(weak!==null&&candidates.length)candidates.push(weak);
     }
