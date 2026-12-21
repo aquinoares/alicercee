@@ -305,7 +305,7 @@
   }
 
   function billSummary(row) {
-    return row.description + ' · ' + formatMoney(row.amount) + ' · vencimento ' + formatDate(row.dueDate);
+    return row.description + ' · ' + formatMoney(row.amount) + ' · ' + (row.dueDate?'vencimento '+formatDate(row.dueDate):'sem vencimento informado');
   }
 
   function getObligations() {
@@ -387,8 +387,62 @@
     return result;
   }
 
+  // One source of truth for amounts still outstanding. The legacy list remains
+  // the source for existing write flows and confirmed settlement history.
+  function overviewRows() {
+    if(!Store.userId)return [];
+    var tracked = getObligations(), core = root.AlicerceFinanceV2;
+    if (!core) return tracked;
+    var ledger = core.snapshot(Store,today()).rows;
+    var byKey = new Map(tracked.map(function(r){return [r.key,r];}));
+    var open = ledger.filter(function(r){return r.status==='pendente'||r.status==='indefinido';});
+    var keys = new Set(open.map(function(r){return r.ledgerKey;}));
+    var rows = open.map(function(r){
+      var original = byKey.get(r.ledgerKey), due = validIso(r.dueDate)?r.dueDate:'';
+      var detail=!original&&r.id&&core.debtPaymentState?core.debtPaymentState(Store,r.obligationSource,r.id,today()):null;
+      // Card parcels and incomplete/legacy records are visible but cannot be
+      // settled by the legacy conversational write path.
+      return Object.assign({},original||{},{
+        key:r.ledgerKey, source:r.obligationSource, id:String(r.id||''),
+        description:billLabel(r.descricao), amount:r.amountCents/100,
+        dueDate:due, status:r.status, paidDate:'', paidLate:false,
+        overdue:r.status==='pendente'&&!!due&&due<today(),
+        dueToday:r.status==='pendente'&&due===today(),
+        originalAmount:r.originalAmountCents/100,
+        paidAmount:original?original.paidAmount:detail?detail.paidCents/100:0,
+        paymentHistory:original?original.paymentHistory:detail?detail.payments:[],
+        paymentMethod:original?original.paymentMethod:detail?detail.method:'',
+        readOnly:!original||!due||r.tipo==='cartao'||r.status!=='pendente',
+        record:original?original.record:r
+      });
+    });
+    tracked.filter(function(r){return r.status==='pago'&&!keys.has(r.key);}).forEach(function(r){rows.push(r);});
+    // A paid card installment remains a confirmed debt history entry even when
+    // the ledger replaces the original obligation with its linked settlement.
+    var historyKeys = new Set(rows.map(function(r){return r.key;}));
+    (Store.installments||[]).forEach(function(r){
+      if(!r||r.tipo!=='cartao'||!r.id||r.userId&&String(r.userId)!==String(Store.userId))return;
+      var key='installment:'+r.id;
+      if(historyKeys.has(key))return;
+      var detail=core.debtPaymentState(Store,'installment',r.id,today());
+      if(!detail||detail.status!=='pago')return;
+      var due=validIso(r.data)?r.data:'';
+      historyKeys.add(key);
+      rows.push({key:key,source:'installment',id:String(r.id),description:billLabel(obligationDescription(r)),
+        amount:detail.originalCents/100,dueDate:due,status:'pago',paidDate:detail.paidDate,
+        paidLate:!!(due&&detail.paidDate&&detail.paidDate>due),overdue:false,dueToday:false,
+        originalAmount:detail.originalCents/100,paidAmount:detail.paidCents/100,paymentHistory:detail.payments,
+        paymentMethod:detail.method,readOnly:true,record:r});
+    });
+    rows.sort(function(a,b){
+      var order={pendente:0,indefinido:1,pago:2};
+      return order[a.status]-order[b.status]||(a.dueDate||'9999').localeCompare(b.dueDate||'9999')||a.key.localeCompare(b.key);
+    });
+    return rows;
+  }
+
   function getOverview() {
-    var list = getObligations();
+    var list = overviewRows();
     var output = {overdue: [], dueToday: [], upcoming: [], paid: [], paidLate: [], unknown: [], all: list};
     list.forEach(function (item) {
       if (item.overdue) output.overdue.push(item);
@@ -398,38 +452,52 @@
       if (item.paidLate) output.paidLate.push(item);
       if (item.status === 'pendente' && item.dueDate > today() && item.dueDate <= shiftDate(today(), 30)) output.upcoming.push(item);
     });
-    output.overdueTotal = output.overdue.reduce(function (sum, item) { return sum + item.amount; }, 0);
-    output.dueTodayTotal = output.dueToday.reduce(function (sum, item) { return sum + item.amount; }, 0);
-    output.paidTotal = output.paid.reduce(function (sum, item) { return sum + item.amount; }, 0);
-    output.paidLateTotal = output.paidLate.reduce(function (sum, item) { return sum + item.amount; }, 0);
-    output.pendingTotal = totalRows(list.filter(function (item) { return item.status === 'pendente'; }));
+    output.overdueTotal = totalRows(output.overdue);
+    output.dueTodayTotal = totalRows(output.dueToday);
+    output.paidTotal = totalRows(output.paid);
+    output.paidLateTotal = totalRows(output.paidLate);
+    var pending = list.filter(function(item){return item.status==='pendente';});
+    var now=today(), month=now.slice(0,7);
+    output.pendingTotal = totalRows(pending);
+    output.current = pending.filter(function(r){return r.dueDate && r.dueDate>=now && r.dueDate.slice(0,7)===month;});
+    output.future = pending.filter(function(r){return r.dueDate && r.dueDate.slice(0,7)>month;});
+    output.undated = pending.filter(function(r){return !r.dueDate;});
+    output.currentTotal=totalRows(output.current);
+    output.futureTotal=totalRows(output.future);
+    output.undatedTotal=totalRows(output.undated);
+    output.pendingCount=pending.length;
     output.unknownTotal = totalRows(output.unknown);
     output.partialPaidTotal = list.filter(function (item) { return item.status !== 'pago'; }).reduce(function (sum, item) { return sum + cents(item.paidAmount || 0); }, 0) / 100;
     return output;
   }
 
   var paymentFilter = 'pendentes';
-  var paymentFilters = {pendentes:'Pendentes', vencidas:'Vencidas', hoje:'Vencem hoje', futuras:'A vencer', pagas:'Pagas', confirmar:'A confirmar'};
+  var paymentFilters = {pendentes:'Em aberto', vencidas:'Atrasadas', hoje:'Hoje', futuras:'A vencer', semdata:'Sem data', pagas:'Quitadas', confirmar:'A confirmar'};
   function filterPayments(filter) {
-    var rows = getObligations();
+    var rows = overviewRows();
     return rows.filter(function (item) {
       if (filter === 'pagas') return item.status === 'pago';
       if (filter === 'confirmar') return item.status === 'indefinido';
       if (item.status !== 'pendente' || !(item.amount > 0)) return false;
       if (filter === 'vencidas') return item.overdue;
       if (filter === 'hoje') return item.dueToday;
-      if (filter === 'futuras') return item.dueDate > today();
+      if (filter === 'futuras') return !!item.dueDate && item.dueDate > today();
+      if (filter === 'semdata') return !item.dueDate;
       return true;
     });
   }
   function paymentFilterFromMessage(n) {
     if (!/^(?:verificar|verifique|conferir|confira|revisar|revise|confirmar|confirme|filtrar|filtre)\s+(?:(?:meus|minhas|os|as)\s+)?(?:pagamentos|contas|dividas)\b/.test(n)) return '';
     if (/\b(a confirmar|sem confirmacao|indefinidas|indefinidos)\b/.test(n)) return 'confirmar';
+    if (/\b(sem data|sem vencimento)\b/.test(n)) return 'semdata';
     if (/\b(vencidas|vencidos|atrasadas|atrasados|em atraso)\b/.test(n)) return 'vencidas';
     if (/\bhoje\b/.test(n)) return 'hoje';
     if (/\b(futuras|futuros|a vencer)\b/.test(n)) return 'futuras';
     if (/\b(pagas|pagos|quitadas|quitados)\b/.test(n)) return 'pagas';
     return 'pendentes';
+  }
+  function readOnlyNotice(item){
+    return item.description+' · '+formatMoney(item.amount)+'. '+(item.record&&item.record.tipo==='cartao'?'Confira e registre o pagamento em Cartões.':'Confira o lançamento original e informe os dados faltantes.')+' Não alterei o registro.';
   }
   function startPaymentReview(assistant, filter) {
     var rows = filterPayments(filter);
@@ -440,6 +508,7 @@
       return '- ' + item.description + ' · ' + formatMoney(item.amount) + ' · ' + (item.paidDate ? 'paga em ' + formatDate(item.paidDate) : 'data de pagamento não informada');
     }).join('\n');
     if (rows.length === 1) {
+      if(rows[0].readOnly)return readOnlyNotice(rows[0]);
       assistant._pendingPaymentCheck = {key: rows[0].key, requireDate: true};
       return paymentQuestion(rows[0]);
     }
@@ -453,8 +522,9 @@
     if (!review) return null;
     if (CANCEL_WORDS.test(n) || n === 'nao') { assistant._paymentReview = null; return 'Conferência encerrada. Nenhum pagamento foi alterado.'; }
     if (!/^\d+$/.test(n) || !review.keys[Number(n) - 1]) return 'Escolha o número da conta que quer conferir ou diga cancelar.';
-    var item = findObligation(review.keys[Number(n) - 1]);
+    var item = overviewRows().find(function(r){return r.key===review.keys[Number(n)-1];});
     assistant._paymentReview = null;
+    if(item&&item.readOnly)return readOnlyNotice(item);
     if (!item || item.status !== 'pendente') return 'Essa conta não está mais pendente. Consulte o filtro novamente.';
     assistant._pendingPaymentCheck = {key: item.key, requireDate: true};
     return paymentQuestion(item);
@@ -939,39 +1009,45 @@
   }
 
   function financialAnswer(message) {
-    var n = normalize(message);
-    if (!/\b(divida|dividas|conta|contas|boleto|boletos|fatura|faturas|atraso|atrasada|atrasadas|vencida|vencidas|pagas|pagamentos)\b/.test(n)) return null;
-    if (!/\b(quais|minhas|meus|quantas|quanto|como|mostra|mostre|listar|liste|ver|tem|tenho|estao|esta|foram|pagas|pagos|paguei|atrasad|vencid|vencem|historico|situacao)\b/.test(n)) return null;
-    var view = getOverview();
-    var lines = [];
-    if (window.AlicerceFinanceV2) {
-      lines.push('Total confirmado a pagar: ' + formatMoney(view.pendingTotal) + '.');
-      if (view.unknown.length) lines.push('Sem confirmação: ' + formatMoney(view.unknownTotal) + ' em ' + view.unknown.length + ' conta(s).');
-      if (view.partialPaidTotal) lines.push('Já pago em contas ainda não quitadas: ' + formatMoney(view.partialPaidTotal) + '.');
+    var n = normalize(stripWakeWord(message));
+    var amountQuestion=/^(quanto (?:eu )?devo(?: pagar)?|qual (?:e )?o total que (?:eu )?devo)$/.test(n);
+    if (!amountQuestion&&!/\b(divida|dividas|conta|contas|boleto|boletos|fatura|faturas|atraso|atrasada|atrasadas|vencida|vencidas|pagas|pagamentos)\b/.test(n)) return null;
+    if (!amountQuestion&&!/\b(quais|minhas|meus|quantas|quanto|como|mostra|mostre|listar|liste|ver|tem|tenho|estao|esta|foram|pagas|pagos|paguei|atrasad|vencid|vencem|historico|situacao)\b/.test(n)) return null;
+    var view=getOverview(), lines=[];
+    var showPaid=/\b(pagas|pagos|quitadas|quitados|historico|ja paguei|ja quitei)\b/.test(n)&&!/\b(e|tambem)\s+(?:as )?(?:pendentes|dividas)\b/.test(n);
+    if(showPaid){
+      var late=/\b(atraso|atrasadas|atrasados|apos o vencimento)\b/.test(n);
+      var paid=late?view.paidLate:view.paid;
+      lines.push((late?'Pagamentos feitos após o vencimento':'Histórico de contas quitadas')+': '+formatMoney(totalRows(paid))+' · '+paid.length+' registro(s).');
+      paid.slice(0,5).forEach(function(r){lines.push('• '+r.description+' — '+formatMoney(r.amount)+(r.paidDate?' · '+formatDate(r.paidDate):' · sem data de pagamento'));});
+      if(paid.length>5)lines.push('Veja os demais em Dívidas > Quitadas.');
+      return lines.join('\n');
     }
-    if (view.overdue.length) {
-      lines.push('Em atraso: ' + view.overdue.length + ' conta(s), total de ' + formatMoney(view.overdueTotal) + '.');
-      view.overdue.slice(0, 5).forEach(function (x) {
-        lines.push('- ' + x.description + ': ' + formatMoney(x.amount) + ', venceu em ' + formatDate(x.dueDate) + '.');
-      });
-    } else lines.push('Não encontrei dívidas vencidas em aberto nas contas acompanhadas.');
-    if (view.dueToday.length) {
-      lines.push('Vencem hoje: ' + view.dueToday.length + ' conta(s), total de ' + formatMoney(view.dueTodayTotal) + '.');
+    if(/\b(a confirmar|sem confirmacao|indefinidas)\b/.test(n)){
+      lines.push('A confirmar: '+formatMoney(view.unknownTotal)+' · '+view.unknown.length+' registro(s), fora do total a pagar.');
+      view.unknown.slice(0,5).forEach(function(r){lines.push('• '+billSummary(r));});
+      return lines.join('\n');
     }
-    var upcoming = view.all.filter(function (item) { return item.status === 'pendente' && item.dueDate > today(); });
-    if (upcoming.length) {
-      lines.push('A pagar (vencimentos futuros): ' + upcoming.length + ' conta(s), total de ' + formatMoney(upcoming.reduce(function (sum, item) { return sum + item.amount; }, 0)) + '.');
-      upcoming.slice(0, 5).forEach(function (item) { lines.push('- ' + item.description + ': ' + formatMoney(item.amount) + ', vence em ' + formatDate(item.dueDate) + '.'); });
+    var overdueOnly=/\b(atrasadas|vencidas|em atraso)\b/.test(n)&&!/\b(todas|total|situacao)\b/.test(n);
+    if(overdueOnly){
+      lines.push('Em atraso: '+formatMoney(view.overdueTotal)+' · '+view.overdue.length+' conta(s).');
+      view.overdue.slice(0,5).forEach(function(r){lines.push('• '+billSummary(r));});
+      if(view.overdue.length>5)lines.push('Veja as demais em Dívidas > Atrasadas.');
+      return lines.join('\n');
     }
-    if (view.paid.length) {
-      lines.push('Quitadas (pagamento confirmado): ' + view.paid.length + ' conta(s), total de ' + formatMoney(view.paidTotal) + '.');
-    } else lines.push('Não encontrei contas quitadas no histórico acompanhado.');
-    if (view.paidLate.length) {
-      lines.push('Pagas após o vencimento: ' + view.paidLate.length + ' conta(s), total de ' + formatMoney(view.paidLateTotal) + '.');
-      view.paidLate.slice(0, 5).forEach(function (x) {
-        lines.push('- ' + x.description + ': vencimento ' + formatDate(x.dueDate) + ', pagamento ' + formatDate(x.paidDate) + '.');
-      });
-    } else lines.push('Ainda não há pagamentos em atraso com as duas datas confirmadas.');
+    lines.push('Falta pagar: '+formatMoney(view.pendingTotal)+' · '+view.pendingCount+' conta(s).');
+    lines.push('• Em atraso: '+formatMoney(view.overdueTotal));
+    lines.push('• A vencer neste mês: '+formatMoney(view.currentTotal));
+    lines.push('• Meses futuros: '+formatMoney(view.futureTotal));
+    if(view.undated.length)lines.push('• Sem vencimento informado: '+formatMoney(view.undatedTotal));
+    if(view.unknown.length)lines.push('A confirmar (fora do total): '+formatMoney(view.unknownTotal)+'.');
+    if(!view.pendingCount)lines.push('Nenhuma pendência confirmada nos registros disponíveis.');
+    else if(/\b(listar|liste|quais)\b/.test(n)){
+      var pending=view.all.filter(function(r){return r.status==='pendente';});
+      lines.push('Contas em aberto:');
+      pending.slice(0,8).forEach(function(r){lines.push('• '+billSummary(r));});
+      if(pending.length>8)lines.push('Mais '+(pending.length-8)+' conta(s) em Dívidas > Em aberto.');
+    }else lines.push('Posso mostrar as atrasadas, as próximas ou as quitadas.');
     return lines.join('\n');
   }
 
@@ -1378,31 +1454,9 @@
   function renderFinancialSummary() {
     var view = getOverview();
     var html = '<section class="card mt-3" aria-label="Contas e dívidas acompanhadas pela Alicia">';
-    html += '<div style="font-weight:750;margin-bottom:10px">'+planningBrand()+'Contas e dívidas acompanhadas pela Alicia</div>';
-    if (window.AlicerceFinanceV2) {
-      html += '<div class="list-item"><div class="li-info"><div class="li-name">Total confirmado a pagar</div></div><div class="li-amount">'+formatMoney(view.pendingTotal)+'</div></div>';
-      if (view.unknown.length) html += '<div class="list-item"><div class="li-info"><div class="li-name">Sem confirmação</div><div class="li-sub">'+view.unknown.length+' conta(s) · fora do total confirmado</div></div><div class="li-amount">'+formatMoney(view.unknownTotal)+'</div></div>';
-      if (view.partialPaidTotal) html += '<div class="list-item"><div class="li-info"><div class="li-name">Pagamentos parciais realizados</div></div><div class="li-amount">'+formatMoney(view.partialPaidTotal)+'</div></div>';
-    }
-    html += '<div class="list-item"><div class="li-info"><div class="li-name">Em atraso</div><div class="li-sub">' + view.overdue.length + ' conta(s)</div></div><div class="li-amount text-red">' + formatMoney(view.overdueTotal) + '</div></div>';
-    html += '<div class="list-item"><div class="li-info"><div class="li-name">Vencem hoje</div><div class="li-sub">' + view.dueToday.length + ' conta(s)</div></div><div class="li-amount">' + formatMoney(view.dueTodayTotal) + '</div></div>';
-    html += '<div class="list-item"><div class="li-info"><div class="li-name">Quitadas</div><div class="li-sub">' + view.paid.length + ' conta(s)</div></div><div class="li-amount">' + formatMoney(view.paidTotal) + '</div></div>';
-    html += '<div class="list-item"><div class="li-info"><div class="li-name">Pagas após o vencimento</div><div class="li-sub">' + view.paidLate.length + ' conta(s)</div></div><div class="li-amount">' + formatMoney(view.paidLateTotal) + '</div></div>';
-    if (view.overdue.length) {
-      html += '<div class="text-sm mt-2">';
-      view.overdue.slice(0, 4).forEach(function (item) {
-        html += '<div style="padding:7px 0;border-top:1px solid var(--line)">' + escaped(item.description) + ' · ' + formatMoney(item.amount) + ' · venceu ' + escaped(formatDate(item.dueDate)) + '</div>';
-      });
-      html += '</div>';
-    }
-    if (view.paidLate.length) {
-      html += '<div class="text-sm mt-2">';
-      view.paidLate.slice(0, 4).forEach(function (item) {
-        html += '<div style="padding:7px 0;border-top:1px solid var(--line)">' + escaped(item.description) + ' · paga em ' + escaped(formatDate(item.paidDate)) + ' (vencimento ' + escaped(formatDate(item.dueDate)) + ')</div>';
-      });
-      html += '</div>';
-    }
-    html += '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px"><div style="font-weight:750">Conferir pagamentos</div><p class="text-sm">Selecione uma conta para confirmar com a Alícia.</p>';
+    // The total and breakdown are already in the primary debt dashboard.
+    // This section is only the filtered account list, not another dashboard.
+    html += '<div style="font-weight:750;margin-bottom:10px">Conferir pagamentos</div>';
     html += '<div role="group" aria-label="Filtrar pagamentos" style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">';
     Object.keys(paymentFilters).forEach(function (filter) {
       var active = filter === paymentFilter;
@@ -1410,15 +1464,16 @@
     });
     html += '</div>';
     var filtered = filterPayments(paymentFilter);
-    html += '<p class="text-sm">'+filtered.length+' conta(s) · '+formatMoney(filtered.reduce(function (sum,item) {return sum+item.amount;},0))+'</p>';
+    html += '<p class="text-sm">'+filtered.length+' conta(s) · '+formatMoney(totalRows(filtered))+(paymentFilter==='pagas'?' · histórico':paymentFilter==='confirmar'?' · fora do total a pagar':'')+'</p>';
     if (!filtered.length) html += '<p class="text-sm">Nenhuma conta neste filtro.</p>';
     filtered.forEach(function (item) {
       var key = encodeURIComponent(item.key).replace(/'/g,'%27');
-      var label = item.status === 'pago' ? (item.paidDate?'Paga em '+formatDate(item.paidDate):'Paga · data não informada') : item.status==='indefinido'?'Pagamento sem confirmação':item.overdue?'Venceu em '+formatDate(item.dueDate):item.dueToday?'Vence hoje':'Vence em '+formatDate(item.dueDate);
+      var label = item.status === 'pago' ? (item.paidDate?'Paga em '+formatDate(item.paidDate):'Paga · data não informada') : item.status==='indefinido'?'Pagamento sem confirmação':item.overdue?'Venceu em '+formatDate(item.dueDate):item.dueToday?'Vence hoje':item.dueDate?'Vence em '+formatDate(item.dueDate):'Sem vencimento informado';
       html += '<div style="padding:12px 0;border-top:1px solid var(--line)"><div class="list-item"><div class="li-info"><div class="li-name">'+escaped(item.description)+'</div><div class="li-sub">'+escaped(label)+'</div></div><div class="li-amount">'+formatMoney(item.amount)+'</div></div>';
       if (item.status === 'pago' && item.paymentMethod) html += '<div class="text-sm">Forma: '+escaped(item.paymentMethod)+'</div>';
-      if (item.paymentHistory.length) html += '<div class="text-sm">Histórico: '+item.paymentHistory.map(function(p){return escaped(formatDate(p.date))+' · '+formatMoney(p.amountCents/100)+' · '+escaped(p.method||'forma não informada');}).join(' / ')+'</div>';
-      if (item.status === 'pendente') html += '<button type="button" class="btn btn-secondary btn-block" onclick="AliciaDebtFollowup.openPaymentCheck(\''+key+'\')">Essa dívida já foi paga? Conferir</button>';
+      if (item.paymentHistory.length) html += '<details class="text-sm"><summary>Histórico de pagamentos</summary>'+item.paymentHistory.map(function(p){return '<div>'+escaped(formatDate(p.date))+' · '+formatMoney(p.amountCents/100)+' · '+escaped(p.method||'forma não informada')+'</div>';}).join('')+'</details>';
+      if (item.status === 'pendente' && !item.readOnly) html += '<button type="button" class="btn btn-secondary btn-block" onclick="AliciaDebtFollowup.openPaymentCheck(\''+key+'\')">Conferir pagamento</button>';
+      else if(item.status==='pendente'&&item.record&&item.record.tipo==='cartao')html+='<button type="button" class="btn btn-secondary btn-block" onclick="go(\'cartoes\')">Ver em Cartões</button>';
       html += '</div>';
     });
     html += '</div></section>';
@@ -1433,7 +1488,7 @@
       if (Store.userId) cards.unshift({pr:-1,type:'alicia-planning',title:'Planejamento financeiro',text:'Organize contas e simule novos ganhos.',go:"AliciaDebtFollowup.openPlanning()",lbl:'Abrir planejamento'});
       var view = getOverview();
       var candidates = view.dueToday.concat(view.overdue).filter(function (item) {
-        return !item.record.paymentCheck || item.record.paymentCheck.askedAt !== today();
+        return !item.readOnly&&(!item.record.paymentCheck || item.record.paymentCheck.askedAt !== today());
       }).slice(0, 3);
       if (candidates.length) {
         candidates.forEach(function (candidate, index) {

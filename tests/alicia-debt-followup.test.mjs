@@ -781,3 +781,48 @@ testCase('alertas de vencimento usam o saldo restante do motor, isolam contas e 
   assert.match(api.handleMessage(AlicerceIA,'Quais contas vencem amanhã?'),/Energia/);
   assert.equal(Store.saveCalls,0);
 });
+
+testCase('visão unificada inclui cartão, faltas de data e valores a confirmar sem dupla contagem',()=>{
+  const {api,Store,sandbox,AlicerceIA}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  Store.commitments=[
+    {id:'rent',tipo:'conta',descricao:'Aluguel',valor:600,data:'2026-11-03',status:'pendente'},
+    {id:'unknown',tipo:'conta',descricao:'Conta incerta',valor:80,data:'2026-11-10'},
+    {id:'nodate',tipo:'conta',descricao:'Sem data',valor:50,status:'pendente'},
+    {id:'paid',tipo:'conta',descricao:'Antiga quitada',valor:900,status:'pago',data:'2026-04-10',dataPagamento:'2026-04-10'},
+    {id:'other',tipo:'conta',descricao:'Outra conta privada',valor:999,status:'pendente',data:'2026-11-05',userId:'other'}
+  ];
+  Store.installments=[
+    {id:'card',tipo:'cartao',descricao:'Fatura cartão',valor:200,data:'2026-11-10',status:'pendente'},
+    {id:'future',tipo:'financiamento',descricao:'Financiamento',valor:350,data:'2026-12-10',status:'pendente'},
+    {id:'cardpaid',tipo:'cartao',descricao:'Fatura quitada',valor:40,data:'2026-10-10',status:'pago',dataPagamento:'2026-10-09'}
+  ];
+  Store.movements=[{id:'part',tipo:'despesa',commitmentId:'rent',valor:100,data:'2026-11-02',status:'pago'}];
+  const before=JSON.stringify(Store);
+  const v=api.getOverview(),d=sandbox.AlicerceFinanceV2.dashboard(Store,'2026-11-04');
+  assert.equal(v.pendingTotal,1100);
+  assert.equal(v.pendingTotal,d.openCents/100);
+  assert.equal(v.overdueTotal,500);
+  assert.equal(v.currentTotal,200);
+  assert.equal(v.futureTotal,350);
+  assert.equal(v.undatedTotal,50);
+  assert.equal(v.unknownTotal,80);
+  assert.equal(v.paidTotal,940);
+  assert.equal(api.filterPayments('semdata').length,1);
+  const reply=api.handleMessage(AlicerceIA,'Quanto devo?');
+  assert.match(reply,/Falta pagar: R\$ 1100,00/);
+  assert.doesNotMatch(reply,/940,00|900,00|Outra conta privada/);
+  assert.match(api.handleMessage(AlicerceIA,'Minhas contas pagas'),/940,00/);
+  const full=api.handleMessage(AlicerceIA,'Liste todas as minhas dívidas');
+  assert.match(full,/Aluguel.*500,00/);
+  assert.match(full,/Fatura cartão.*200,00/);
+  assert.match(full,/Sem data.*50,00/);
+  assert.doesNotMatch(full,/Outra conta privada|Antiga quitada/);
+  const html=api.renderFinancialSummary();
+  assert.doesNotMatch(html,/Total confirmado a pagar|Pagas após o vencimento/);
+  assert.match(html,/Ver em Cartões/);
+  assert.match(api.handleMessage(AlicerceIA,'Conferir contas futuras'),/Responda com o número/);
+  assert.match(api.handleMessage(AlicerceIA,'1'),/Cartões/);
+  assert.equal(AlicerceIA._pendingPaymentCheck,null);
+  assert.equal(JSON.stringify(Store),before);
+});
