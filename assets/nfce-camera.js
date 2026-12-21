@@ -14,7 +14,7 @@ window.AlicerceCamera = (()=>{
     const video=dialog.querySelector('video'),status=dialog.querySelector('p');
     const shutter=dialog.querySelector('footer button');
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
-    let stream,timer,busy=false,reader;
+    let stream,timer,busy=false,reader,frames=0,scanErrors=0;
     const authorized=()=>String(Store.userId)===owner&&Store.screen==='assistente'&&!document.hidden;
     function close(){
       if(stop!==close)return;
@@ -64,14 +64,26 @@ window.AlicerceCamera = (()=>{
       if(stop!==close||busy||!authorized())return;
       if(reader&&video.readyState>=2){
         try{
-          const w=video.videoWidth,h=video.videoHeight,side=Math.min(w,h);
-          canvas.width=canvas.height=Math.min(800,side);
-          ctx.drawImage(video,(w-side)/2,(h-side)/2,side,side,0,0,canvas.width,canvas.height);
-          const frame=ctx.getImageData(0,0,canvas.width,canvas.height);
-          const qr=reader(frame.data,frame.width,frame.height,{inversionAttempts:'dontInvert'});
-          const fiscal=window.AlicerceNfceSP.link(qr?.data);
-          if(fiscal)return capture(fiscal.url);
-        }catch{reader=null;status.textContent='Toque para fotografar a nota.'}
+          const w=video.videoWidth,h=video.videoHeight;
+          if(w>0&&h>0){
+            // Alternate between the whole image and a higher-density central crop.
+            // A receipt's QR may be near an edge, upside down or inverted.
+            const centered=frames++%2===1,side=Math.min(w,h);
+            const sw=centered?side:w,sh=centered?side:h;
+            const scale=Math.min(1,(centered?800:960)/Math.max(sw,sh));
+            canvas.width=Math.max(1,Math.round(sw*scale));
+            canvas.height=Math.max(1,Math.round(sh*scale));
+            ctx.drawImage(video,(w-sw)/2,(h-sh)/2,sw,sh,0,0,canvas.width,canvas.height);
+            const frame=ctx.getImageData(0,0,canvas.width,canvas.height);
+            const qr=reader(frame.data,frame.width,frame.height,{inversionAttempts:'attemptBoth'});
+            scanErrors=0;
+            const fiscal=window.AlicerceNfceSP.link(qr?.data);
+            if(fiscal)return capture(fiscal.url);
+          }
+        }catch{
+          // Video dimensions or the canvas may be temporarily unavailable.
+          if(++scanErrors>=3){reader=null;status.textContent='Toque para fotografar a nota.'}
+        }
       }
       timer=setTimeout(scan,240);
     }

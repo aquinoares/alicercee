@@ -3,6 +3,20 @@ import handler from '../api/nfce.js';
 import {text,url,key} from './fixtures/nfce-sp.mjs';
 const {parse,plain,link}=globalThis.AlicerceNfceSP;
 assert.equal(link(url).key,key);
+// Cover every modulus-11 remainder, including the two that produce a zero digit.
+const covered=new Set();
+for(let n=0;n<1000&&covered.size<11;n++){
+  const base=key.slice(0,40)+String(n).padStart(3,'0');
+  const remainder=[...base].reverse().reduce((sum,d,i)=>sum+Number(d)*(2+i%8),0)%11;
+  if(covered.has(remainder))continue;
+  covered.add(remainder);
+  const digit=remainder<2?0:11-remainder;
+  const candidate=base+digit;
+  const fiscalUrl=url.replace(key,candidate);
+  assert.equal(link(fiscalUrl)?.key,candidate,'valid fiscal key, remainder '+remainder);
+  assert.equal(link(fiscalUrl.replace(candidate,base+((digit+1)%10))),null);
+}
+assert.equal(covered.size,11);
 assert.ok(link(url.replace('|3|1','%7C2%7C1%7C4%7C'+'A'.repeat(40))));
 for(const bad of [url.replace('www.','evil.'),url.replace('https','http'),url+'&b=1',url.replace('35','31'),url.replace('www.','www.nfce.fazenda.sp.gov.br@evil.')])assert.equal(link(bad),null);
 const note=parse(text,key);

@@ -6,7 +6,8 @@
     if(!/^35\d{18}65\d{22}$/.test(k))return false;
     let sum=0;
     for(let i=42;i>=0;i--)sum+=Number(k[i])*(2+(42-i)%8);
-    return Math.max(0,11-sum%11)%11===Number(k[43]);
+    const remainder=sum%11;
+    return (remainder<2?0:11-remainder)===Number(k[43]);
   }
   function link(raw){
     if(typeof raw!=='string'||raw.length>1500)return null;
