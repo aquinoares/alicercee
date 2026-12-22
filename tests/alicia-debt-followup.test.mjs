@@ -1067,3 +1067,34 @@ testCase('renderização mensal combina resumo, parcelas em aberto, pesquisa e c
   assert.match(html,/Pago em 2026-11-02/);
   assert.equal(JSON.stringify(Store),before);
 });
+
+testCase('novo extrato combina categoria, pesquisa, situação e revisão, sem grupos vazios ou mutação de despesas',()=>{
+  const from=indexHtml.indexOf('function gastoNormalizeSearch(');
+  const to=indexHtml.indexOf('function refreshGastoDay(',from);
+  const data=[{cat:'comida',search:'Mercado',state:'pago',review:'false'},{cat:'comida',search:'Café',state:'pago',review:'true'},{cat:'servicos',search:'Energia elétrica',state:'atrasado',review:'true'}];
+  const before=JSON.stringify(data);
+  const rows=data.map(r=>({dataset:r,hidden:false,querySelector:()=>({dataset:{state:r.state}})}));
+  const groups=[rows.slice(0,2),rows.slice(2)].map(r=>({hidden:false,querySelector:()=>r.find(x=>!x.hidden)}));
+  const count={textContent:''},empty={hidden:true},query={value:''},select={value:''};
+  let state='',review=false,scrolled=0;
+  const filterButtons=['','pago','pendente','atrasado','indefinido'].map(value=>({
+    dataset:{state:value},getAttribute:()=>String(state===value),setAttribute:(_,x)=>{if(x==='true')state=value;},closest:()=>list
+  }));
+  const reviewBtn={getAttribute:()=>String(review),setAttribute:(_,x)=>review=x==='true',closest:()=>list};
+  const list={querySelector:k=>({
+    '.ag-status-filter [data-state][aria-pressed="true"]':{dataset:{state}},'.ag-search input':query,
+    '[data-review-filter]':reviewBtn,'.ag-category-filter':select,'.ag-visible-count':count,'.ag-filter-empty':empty,
+    '[data-state="pago"]':filterButtons[1]
+  }[k]),querySelectorAll:k=>({'.ag-item':rows,'.ag-ledger-group':groups,'.ag-status-filter button[data-state]':filterButtons}[k]||[]),closest:()=>true,scrollIntoView:()=>scrolled++};
+  select.closest=()=>list;
+  const Store={screen:'gastos',screenData:{},movements:data};
+  const sandbox={Store};vm.createContext(sandbox);vm.runInContext(indexHtml.slice(from,to),sandbox);
+  sandbox.applyGastoFilters(list);assert.equal(count.textContent,'3 lançamentos');
+  select.value='comida';sandbox.gastoCategoryFilter(select);assert.equal(count.textContent,'2 lançamentos');assert.equal(groups[1].hidden,true);
+  sandbox.alicerceFiltrarRevisaoGastos(reviewBtn);assert.equal(count.textContent,'1 lançamento');assert.equal(rows[0].hidden,true);
+  query.value='CAFE';sandbox.gastoSearch({closest:()=>list});assert.equal(rows[1].hidden,false);
+  sandbox.filterGastoStatus(filterButtons[2]);assert.equal(count.textContent,'0 lançamentos');assert.equal(empty.hidden,false);assert.ok(groups.every(g=>g.hidden));
+  const categoryBtn={dataset:{cat:'comida'},closest:()=>({querySelector:()=>list})};
+  sandbox.selectGastoPaidCategory(categoryBtn);assert.equal(count.textContent,'2 lançamentos');assert.equal(query.value,'');assert.equal(review,false);assert.equal(state,'pago');assert.equal(scrolled,1);
+  assert.equal(JSON.stringify(data),before);
+});

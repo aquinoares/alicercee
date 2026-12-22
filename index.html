@@ -3563,7 +3563,111 @@ body:is([data-theme="claro"],[data-theme="marinho"]) .al-gastos-premium{--ag-pai
 @media(max-height:650px){.alicerce-login-flow .login-center{padding-top:18px}.alicerce-login-flow .login-card{padding:14px}.alicerce-login-flow .login{padding-bottom:12px}}
 @media(min-width:600px){.alicerce-login-flow .fluxo-container{max-width:480px;border-radius:26px;height:min(900px,100dvh)}}
 @media(prefers-reduced-motion:reduce){.al-auth-loading-orb .alicia-orb-spin{animation:none}}
-</style></head>
+</style>
+
+<style id="al-gastos-premium-v4">
+.ag-v4{--ag-ink:var(--text);--ag-muted:var(--text2);--ag-panel:var(--surface);--ag-outline:var(--line);--ag-space:12px;padding:14px 14px calc(105px + env(safe-area-inset-bottom,0px));}
+.ag-v4 [hidden]{display:none!important}
+.ag-v4 .ag-head{margin:0 0 12px;min-height:44px}
+.ag-v4 .ag-head h1{font-size:28px;line-height:1.1;letter-spacing:-.055em;font-weight:770;margin:0}
+.ag-v4 .ag-export{display:flex;align-items:center;justify-content:center;gap:7px;padding:0 12px;min-height:44px;border:1px solid var(--line);border-radius:12px;color:var(--text2);font-size:12px;font-weight:650}
+.ag-v4 .ag-workspace-tabs{margin:0 0 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:3px}
+.ag-v4 .ag-workspace-tabs button{min-height:40px;border-radius:9px;font-size:13px}
+.ag-v4 .ag-workspace-tabs button[aria-pressed=true]{background:var(--tint-accent);box-shadow:none;color:var(--text);border:1px solid color-mix(in srgb,var(--accent) 24%,transparent)}
+.ag-v4 .ag-finance-hero{padding:15px 16px 16px;border-radius:21px;position:relative;background:radial-gradient(ellipse at 96% 0%,rgba(93,144,226,.20),transparent 60%),linear-gradient(145deg,#101e35 0%,#142844 66%,#132b3d 100%);border:1px solid #6f9ee84d;box-shadow:0 8px 25px #0002}
+.ag-v4 .ag-period{margin:0 0 13px;background:none;border:0;padding:0;border-radius:0;color:#e5efff;gap:6px}
+.ag-v4 .ag-period button{display:flex;align-items:center;justify-content:center;width:40px;height:40px;flex:0 0 40px;background:#ffffff0b;border:1px solid #ffffff1c;border-radius:11px;color:#e5efff}
+.ag-v4 .ag-period strong{font-size:14px;text-align:center;text-transform:capitalize;letter-spacing:-.01em}
+.ag-v4 .ag-hero-total{display:grid;grid-template-columns:1fr;gap:10px;margin:0}
+.ag-v4 .ag-hero-total>button{padding:0;text-align:left;min-height:45px}
+.ag-v4 .ag-hero-total>button+button{border:0;padding:0}
+.ag-v4 .ag-hero-total small{font-size:12px;line-height:1.3;margin-bottom:4px;color:#b8cbe3}
+.ag-v4 .ag-hero-total strong{font-size:clamp(28px,9vw,39px);line-height:1.12;letter-spacing:-.055em;color:#f5f9ff}
+.ag-v4 .ag-hero-total .ag-tot-open{font-size:20px;letter-spacing:-.035em;color:#f1ca87}
+.ag-v4 .ag-hero-meter{height:6px;margin:14px 0;gap:2px}
+.ag-v4 .ag-hero-meter .ag-meter-paid{background:#84affc}.ag-v4 .ag-hero-meter .ag-meter-open{background:#efbd6c}.ag-v4 .ag-hero-meter .ag-meter-late{background:#ff969c}
+.ag-v4 .ag-balance-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;border-top:1px solid #ffffff20;padding-top:12px}
+.ag-v4 .ag-balance-grid button{min-width:0;text-align:left;min-height:44px;color:#eff5ff}
+.ag-v4 .ag-balance-grid button+button{border-left:1px solid #ffffff20;padding-left:12px}
+.ag-v4 .ag-balance-grid small{font-size:11px;display:block;color:#b8cbe3;line-height:1.4;margin-bottom:4px}
+.ag-v4 .ag-balance-grid strong{display:block;font-size:20px;font-weight:750;letter-spacing:-.035em;line-height:1.15;overflow-wrap:anywhere}
+.ag-v4 .ag-balance-grid .ag-tot-open{color:#f1ca87}.ag-v4 .ag-balance-grid [data-late=true] strong{color:#ff999f}
+.ag-v4 .ag-hero-unknown{min-height:44px;font-size:12px}
+.ag-v4 .ag-legacy-note{margin:8px 2px;color:var(--text2)}
+.ag-v4 .ag-category-panel{background:var(--surface);border:1px solid var(--line);border-radius:15px;padding:0 13px;margin:10px 0}
+.ag-v4 .ag-category-panel>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 10px;list-style:none;cursor:pointer;min-height:43px;padding:9px 0}
+.ag-v4 .ag-category-panel>summary::-webkit-details-marker{display:none}
+.ag-v4 .ag-category-panel>summary strong{font-size:13px;display:block;font-weight:720;line-height:1.3}
+.ag-v4 .ag-category-panel>summary small{display:block;font-size:11px;color:var(--text2);margin-top:3px}
+.ag-v4 .ag-category-panel[open]>summary .ag-caret{transform:rotate(180deg)}
+.ag-v4 .ag-category-panel .ag-category-bar{grid-column:1/-1;height:7px;margin:2px 0 3px;gap:2px}
+.ag-v4 .ag-category-legend{gap:0;margin:0}
+.ag-v4 .ag-category-legend>button{display:grid;grid-template-columns:8px minmax(0,1fr) auto 15px;align-items:center;gap:8px;text-align:left;border-top:1px solid var(--line);padding:10px 0;min-height:44px;color:var(--text);font-size:12px;width:100%}
+.ag-v4 .ag-category-legend>button strong{max-width:120px;overflow-wrap:anywhere}
+.ag-v4 .ag-category-legend>button span:nth-child(2){overflow-wrap:anywhere}
+.ag-v4 .ag-legend-share{display:block;color:var(--text2);font-size:10px;font-weight:500}
+.ag-v4 .ag-inline-add{border:1px solid var(--line);border-radius:13px;padding:0 13px;margin:10px 0 18px;background:var(--tint-accent)}
+.ag-v4 .ag-inline-add>summary{min-height:47px;color:var(--text);font-size:14px}
+.ag-v4 .ag-inline-add>summary::after{content:"›";font-size:20px;font-weight:500;margin-left:auto;color:var(--accent)}
+.ag-v4 .ag-inline-add[open]>summary::after{content:"−"}
+.ag-v4 .ag-inline-add>div{padding-bottom:14px}
+.ag-v4 .ag-inline-add input,.ag-v4 .ag-inline-add select{font-size:16px;min-height:44px;padding:10px}
+.ag-v4 .ag-list{background:none;border:0;padding:0;margin:0;scroll-margin-top:80px}
+.ag-v4 .ag-section-head{margin:0 1px 10px}
+.ag-v4 .ag-section-head h2{font-size:20px;line-height:1.15;letter-spacing:-.035em}
+.ag-v4 .ag-section-head>span{font-size:12px}
+.ag-v4 .ag-search{margin:0;background:var(--surface);border-radius:12px}
+.ag-v4 .ag-search input{font-size:16px;height:44px}
+.ag-v4 .ag-filter-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px;margin:8px 0}
+.ag-v4 .ag-category-select{grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0;margin:0}
+.ag-v4 .ag-category-select select{min-width:0;font-size:13px;height:44px;padding:6px 9px;appearance:auto;background-image:none}
+.ag-v4 .ag-filter-tools:has([data-review-filter]) .ag-category-select{grid-column:auto}
+.ag-v4 .ag-review-filter{min-height:44px;display:flex;align-items:center;gap:6px;padding:0 10px;background:color-mix(in srgb,var(--ag-open) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--ag-open) 30%,var(--line));border-radius:11px;color:var(--ag-open);font-weight:700;font-size:12px;white-space:nowrap}
+.ag-v4 .ag-review-filter[aria-pressed=true]{background:var(--ag-open);color:var(--bg)}
+.ag-v4 .ag-status-filter{background:none;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:5px;padding:0;margin:8px 0 12px}
+.ag-v4 .ag-status-filter button{min-height:38px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:0 7px;font-size:11px;flex:1 0 auto;white-space:nowrap}
+.ag-v4 .ag-status-filter button[aria-pressed=true]{border-color:var(--accent);background:var(--tint-accent);box-shadow:none;color:var(--text);font-weight:750}
+.ag-v4 .ag-ledger-group{margin:0 0 12px}
+.ag-v4 .ag-group-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 2px 6px;font-size:11px;color:var(--text2);font-weight:700;line-height:1.4}
+.ag-v4 .ag-group-title[data-group=atrasado]{color:var(--ag-late)}.ag-v4 .ag-group-title[data-group=pendente]{color:var(--ag-open)}
+.ag-v4 .ag-group-rows{border:1px solid var(--line);border-radius:15px;background:var(--surface);padding:0 11px;overflow:hidden}
+.ag-v4 .ag-item{border-bottom:1px solid var(--line)}
+.ag-v4 .ag-item:last-of-type{border-bottom:0}
+.ag-v4 .ag-item>summary{grid-template-columns:36px minmax(0,1fr) minmax(0,auto);gap:9px;min-height:68px;padding:12px 0;align-items:center}
+.ag-v4 .ag-item-icon{height:36px;width:36px;border-radius:12px;background:color-mix(in srgb,var(--ag-cat,var(--accent)) 14%,transparent);color:var(--ag-cat,var(--accent))}
+.ag-v4 .ag-item .gastos-item-title{font-size:14px;line-height:1.3;font-weight:690;letter-spacing:-.015em}
+.ag-v4 .ag-merchant-line{font-size:11px;color:var(--text2);display:block;overflow-wrap:anywhere;margin-top:2px}
+.ag-v4 .ag-item .gastos-item-subtitle{font-size:11px;line-height:1.35;margin-top:3px}
+.ag-v4 .ag-item .gastos-item-amount{font-size:15px;line-height:1.25;max-width:122px;letter-spacing:-.028em}
+.ag-v4 .ag-item .gastos-item-side{align-self:center;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.ag-v4 .ag-item .ag-badge{font-size:10px;white-space:nowrap;margin:0;line-height:1.4}
+.ag-v4 .ag-item .ag-badge::before{width:5px;height:5px}
+.ag-v4 .ag-item .ag-amount-label{font-size:10px}
+.ag-v4 .ag-caret,.ag-v4 .gastos-item-detail-hint{color:var(--text2);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.ag-v4 .ag-review-hint{display:flex;gap:4px;align-items:center;margin-top:5px;font-size:10px;line-height:1.3;color:var(--ag-open);font-weight:650}
+.ag-v4 .ag-item .gastos-item-details{border-top:1px solid var(--line);padding:12px 0 15px;font-size:13px;line-height:1.45}
+.ag-v4 .ag-detail-grid{display:grid;gap:0;margin-bottom:12px}
+.ag-v4 .ag-detail-grid>div{display:grid;grid-template-columns:minmax(72px,.8fr) minmax(0,1.2fr);gap:12px;align-items:start;padding:7px 0;border-bottom:1px solid var(--line)}
+.ag-v4 .ag-detail-grid>div>span:first-child{font-size:12px;color:var(--text2)}
+.ag-v4 .ag-detail-grid>div>strong{text-align:right;color:var(--text);font-weight:600;font-size:12px;overflow-wrap:anywhere}
+.ag-v4 .ag-expense-edit{padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.ag-v4 .ag-expense-edit>summary{min-height:46px;display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;color:var(--accent);font-size:14px}
+.ag-v4 .ag-expense-edit>summary::-webkit-details-marker{display:none}
+.ag-v4 .ag-expense-edit>summary::after{content:"+";margin-left:auto;font-size:18px}
+.ag-v4 .ag-expense-edit[open]>summary::after{content:"−"}
+.ag-v4 .ag-expense-edit form{padding-bottom:12px}
+.ag-v4 .ag-expense-edit label{font-size:12px;color:var(--text2);font-weight:600}
+.ag-v4 .ag-expense-edit input:not([type=checkbox]),.ag-v4 .ag-expense-edit select{display:block;margin-top:5px;min-height:45px;font-size:16px;padding:9px;color:var(--text)}
+.ag-v4 .ag-expense-edit .ocr-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px}
+.ag-v4 .ag-expense-edit .btn{min-height:44px;white-space:normal}
+.ag-v4 .ag-delete-gasto{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;width:100%;border-color:transparent!important;background:none!important;font-weight:650}
+.ag-v4 .ag-filter-empty,.ag-v4 .ag-empty-period{text-align:center;color:var(--text2);padding:24px 12px;background:var(--surface);border:1px dashed var(--line);border-radius:14px;font-size:13px}
+.ag-v4 .ag-empty-period strong{display:block;font-size:15px;color:var(--text);margin:5px 0}
+body:is([data-theme=claro],[data-theme=marinho]) .ag-v4 .ag-item-icon{color:color-mix(in srgb,var(--ag-cat,var(--accent)) 54%,#17294a)}
+@media(max-width:360px){.ag-v4{padding-left:11px;padding-right:11px}.ag-v4 .ag-finance-hero{padding:12px}.ag-v4 .ag-group-rows{padding:0 9px}.ag-v4 .ag-item>summary{grid-template-columns:29px minmax(0,1fr) minmax(0,auto);gap:7px}.ag-v4 .ag-item-icon{width:29px;height:29px;border-radius:9px}.ag-v4 .ag-item .gastos-item-amount{font-size:14px;max-width:96px}.ag-v4 .ag-category-filter{min-width:0}}
+@media(max-width:335px){.ag-v4 .ag-filter-tools{grid-template-columns:1fr}.ag-v4 .ag-filter-tools .ag-category-select{grid-column:1/-1}.ag-v4 .ag-review-filter{justify-content:center}.ag-v4 .ag-expense-edit .ocr-pair{grid-template-columns:1fr}}
+</style>
+</head>
 <body data-theme="azul">
 
 <div id="loading" class="loading-screen" role="status"><div class="al-auth-loading-orb"><svg class="alicia-orb" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="#0c192a"/><circle cx="50" cy="50" r="33" fill="#11243a" opacity=".58"/><g class="alicia-orb-spin"><circle cx="50" cy="50" r="35" fill="none" stroke="#456a8c" stroke-width="1.2"/><path d="M15 50 A35 35 0 0 0 63 82.5" fill="none" stroke="#85caff" stroke-width="1.5"/><path d="M84.7 45 A35 35 0 0 1 63 82.5" fill="none" stroke="#ffc08a" stroke-width="1.5"/><circle cx="52" cy="15.1" r="2.5" fill="#e2f4ff"/><circle cx="82" cy="35.8" r="1.9" fill="#e2f4ff"/><circle cx="78" cy="71" r="3.2" fill="#ffc08a"/><circle cx="25.2" cy="74.7" r="3" fill="#e2f4ff"/></g></svg></div><div class="al-auth-wordmark">Alicerce</div><p class="al-auth-loading-text">Carregando sua experiência</p></div>
@@ -4310,6 +4414,7 @@ sparkle:'<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1
 megafone:'<svg viewBox="0 0 24 24"><path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1z"/><path d="M15 8.5a5 5 0 0 1 0 7"/><path d="M17.5 6a8.5 8.5 0 0 1 0 12"/></svg>',
 card:'<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/></svg>',
 message:'<svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 20.5l1.6-5A8.4 8.4 0 1 1 21 11.5z"/></svg>',
+search:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>',
 chevronDown:'<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
 };
 function icon(name,cls){return '<span class="ico '+(cls||'')+'" aria-hidden="true">'+(ICONS[name]||'')+'</span>'}
@@ -10620,6 +10725,7 @@ if(Store.screen==='trafegoForm'&&!alPolAceiteTrafegoValido()){
 }
 applyPremiumSkin();
 app.innerHTML=safeRender(()=>renderHeader()+renderScreen())+renderBottomNav();
+  if(Store.screen==='gastos')applyGastoFilters(app.querySelector('.ag-v4 .ag-list'));
   visaoDeckInit();
   if(Store.screen==='gastos'||Store.screen==='home'){
     const now=Clock.now(),midnight=new Date(now.getTime());midnight.setHours(24,0,0,100);
@@ -12543,6 +12649,20 @@ function gastosIconeCategoria(categoria){
     comida:'<path d="M4 3v7a3 3 0 0 0 6 0V3"/><path d="M7 3v18"/><path d="M17 3v18"/><path d="M17 3c4 3 4 8 0 10"/>',
     vestuario:'<path d="m8 4-5 3 3 5 3-2v11h6V10l3 2 3-5-5-3-3 3z"/>',
     apostas:'<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="15" r="1"/><path d="m15 9-6 6"/>',
+    servicos:'<path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h4"/>',
+    saude:'<path d="M12 21S3 15 3 8a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 7-9 13-9 13z"/><path d="M9 12h6M12 9v6"/>',
+    trabalho:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 13h18M10 13v3h4v-3"/>',
+    lazer:'<path d="m12 3 2.6 5.4 6 .9-4.3 4.2 1 6-5.3-2.8-5.3 2.8 1-6-4.3-4.2 6-.9z"/>',
+    dividas:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h3"/>',
+    educacao:'<path d="m2 8 10-5 10 5-10 5zM6 10v7c4 3 8 3 12 0v-7M22 8v8"/>',
+    viagens:'<rect x="5" y="6" width="14" height="15" rx="2"/><path d="M9 6V3h6v3M9 10v7M15 10v7"/>',
+    beleza:'<path d="m4 20 3-3M8 16l7-12 5 3-7 12zM15 4l5 3M4 20l4-1"/>',
+    eletronicos:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    financeiro:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
+    presentes:'<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8C4 8 5 1 9 4l3 4c8 0 7-7 3-4z"/>',
+    animais:'<circle cx="6" cy="8" r="2"/><circle cx="11" cy="5" r="2"/><circle cx="16" cy="7" r="2"/><circle cx="20" cy="11" r="2"/><path d="M5 19c0-4 4-8 7-8s7 4 7 8c0 4-4 1-7 1s-7 3-7-1z"/>',
+    casa_dia_a_dia:'<path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9 21v-7h6v7"/>',
+    familia:'<circle cx="8" cy="7" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2 21v-3a6 6 0 0 1 12 0v3M15 15a5 5 0 0 1 7 5"/>',
     outros:'<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>'
   };
   const chave=String(categoria||'outros').toLowerCase();
@@ -12675,14 +12795,16 @@ function applyGastoFilters(list){
   const state=list.querySelector('.ag-status-filter [data-state][aria-pressed="true"]')?.dataset.state||'';
   const query=list.querySelector('.ag-search input')?.value||'';
   const reviewOnly=list.querySelector('[data-review-filter]')?.getAttribute('aria-pressed')==='true';
+  const category=list.querySelector('.ag-category-filter')?.value||'';
   const items=Array.from(list.querySelectorAll('.ag-item'));
   let count=0;
   for(const item of items){
-    item.hidden=!gastoRowMatches(state,item.querySelector('.ag-badge')?.dataset.state||'',query,item.dataset.search||'')||reviewOnly&&item.dataset.review!=='true';
+    item.hidden=!gastoRowMatches(state,item.querySelector('.ag-badge')?.dataset.state||'',query,item.dataset.search||'')||reviewOnly&&item.dataset.review!=='true'||!!category&&item.dataset.cat!==category;
     if(!item.hidden)count++;
   }
   const countLabel=list.querySelector('.ag-visible-count'),empty=list.querySelector('.ag-filter-empty');
-  if(countLabel)countLabel.textContent=count+(count===1?' item':' itens');
+  list.querySelectorAll('.ag-ledger-group').forEach(group=>{group.hidden=!group.querySelector('.ag-item:not([hidden])');});
+  if(countLabel)countLabel.textContent=count+(list.closest('.ag-v4')?(count===1?' lançamento':' lançamentos'):(count===1?' item':' itens'));
   if(empty)empty.hidden=count>0||!items.length;
 }
 function filterGastoStatus(button){
@@ -12693,11 +12815,38 @@ function filterGastoStatus(button){
 }
 function alicerceFiltrarRevisaoGastos(btn){btn.setAttribute('aria-pressed',String(btn.getAttribute('aria-pressed')!=='true'));applyGastoFilters(btn.closest('.ag-list'));}
 function gastoSearch(input){applyGastoFilters(input.closest('.ag-list'));}
+function gastoCategoryFilter(select){
+  if(Store.screen!=='gastos'||!select.closest('.ag-v4'))return;
+  Store.screenData={...(Store.screenData||{}),gastosCategoria:select.value};
+  applyGastoFilters(select.closest('.ag-list'));
+}
+function selectGastoPaidCategory(button){
+  const screen=button.closest('.ag-v4'),list=screen?.querySelector('.ag-list');
+  if(!list)return;
+  const select=list.querySelector('.ag-category-filter'),paid=list.querySelector('[data-state="pago"]');
+  if(!select||!paid)return;
+  const search=list.querySelector('.ag-search input'),review=list.querySelector('[data-review-filter]');
+  if(search)search.value='';
+  if(review)review.setAttribute('aria-pressed','false');
+  select.value=button.dataset.cat;
+  gastoCategoryFilter(select);
+  filterGastoStatus(paid);
+  list.scrollIntoView({block:'start',behavior:'smooth'});
+}
 function selectGastoSummaryStatus(button){
   const screen=button.closest('#alicerce-gastos-screen');
   const state=button.dataset.gastoFilter;
   const target=Array.from(screen?.querySelectorAll('.ag-status-filter button')||[]).find(b=>b.dataset.state===state);
-  if(target){target.click();target.closest('.ag-list')?.scrollIntoView({block:'start',behavior:'smooth'});}
+  if(target){
+    const list=target.closest('.ag-list');
+    if(screen.classList.contains('ag-v4')){
+      const select=list.querySelector('.ag-category-filter'),search=list.querySelector('.ag-search input'),review=list.querySelector('[data-review-filter]');
+      if(select){select.value='';gastoCategoryFilter(select);}
+      if(search)search.value='';
+      if(review)review.setAttribute('aria-pressed','false');
+    }
+    target.click();list?.scrollIntoView({block:'start',behavior:'smooth'});
+  }
 }
 function refreshGastoDay(){
   if(Store.screen==='home'){
@@ -12713,11 +12862,19 @@ function refreshGastoList(){
   const screen=document.getElementById('alicerce-gastos-screen');
   if(!screen||Store.screen!=='gastos')return;
   const filter=screen.querySelector('.ag-status-filter [aria-pressed="true"]')?.dataset.state;
-  const oldTop=screen.scrollTop;
+  const query=screen.querySelector('.ag-search input')?.value||'';
+  const review=screen.querySelector('[data-review-filter]')?.getAttribute('aria-pressed')==='true';
+  const oldTop=screen.scrollTop,windowTop=window.scrollY;
   render();
   const next=document.getElementById('alicerce-gastos-screen');
   if(next&&filter)next.querySelector('.ag-status-filter [data-state="'+filter+'"]')?.click();
-  if(next)next.scrollTop=oldTop;
+  if(next){
+    const input=next.querySelector('.ag-search input'),reviewBtn=next.querySelector('[data-review-filter]');
+    if(input)input.value=query;
+    if(review&&reviewBtn)reviewBtn.setAttribute('aria-pressed','true');
+    applyGastoFilters(next.querySelector('.ag-list'));
+    next.scrollTop=oldTop;window.scrollTo(0,windowTop);
+  }
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshGastoDay();});
 window.addEventListener('pageshow',refreshGastoDay);
@@ -12831,7 +12988,7 @@ function alicerceGastoEditorHTML(m,safe){
   const due=r.dataVencimento||r.vencimentoOriginal||(status==='pendente'?r.data:'')||'';
   const desc=alicerceDocumentoOCRSuspeito(r.descricao||'')?'':String(r.descricao||'').slice(0,120);
   const merchant=alicerceDocumentoOCRSuspeito(r.estabelecimento||r.local||'')?'':String(r.estabelecimento||r.local||'').slice(0,100);
-  let h='<details class="ag-category-edit ag-expense-edit mt-2"><summary style="font-weight:750">Editar gasto</summary><form class="ag-edit-form" data-id="'+safe(r.id)+'" data-owner="'+safe(Store.userId)+'" data-signature="'+safe(found.signature)+'" onsubmit="return alicerceSalvarGastoV3(this,event)" style="display:grid;gap:10px;margin-top:12px">';
+  let h='<details class="ag-category-edit ag-expense-edit mt-2"><summary style="font-weight:750">'+icon('edit','ico-xs')+' Editar gasto</summary><form class="ag-edit-form" data-id="'+safe(r.id)+'" data-owner="'+safe(Store.userId)+'" data-signature="'+safe(found.signature)+'" onsubmit="return alicerceSalvarGastoV3(this,event)" style="display:grid;gap:10px;margin-top:12px">';
   h+='<label>Descrição<input name="description" required maxlength="120" value="'+safe(desc)+'"></label>';
   h+='<label>Estabelecimento<input name="merchant" maxlength="100" value="'+safe(merchant)+'"></label>';
   h+='<div class="ocr-pair"><label>Valor (R$)<input name="amount" type="number" required min="0.01" max="1000000" step="0.01" inputmode="decimal" value="'+safe(Number(r.valor).toFixed(2))+'"></label><label>Data do lançamento<input name="date" required type="date" value="'+safe(r.data||'')+'"></label></div>';
@@ -12847,7 +13004,7 @@ function alicerceGastoEditorHTML(m,safe){
   h+='<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="confirmed" style="width:auto"'+(r.classificationConfirmed!==false&&sub&&c!=='outros'?' checked':'')+'> Confirmo esta classificação</label>';
   h+='<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="learn" style="width:auto"> Lembrar para despesas iguais</label>';
   h+='<button class="btn btn-primary btn-block" type="submit">Salvar alterações</button><p class="ag-note" data-edit-error role="status"></p></form></details>';
-  h+='<button type="button" class="btn btn-secondary btn-sm ag-delete-gasto" style="margin-top:10px;color:var(--negative);border-color:var(--negative)" data-id="'+safe(r.id)+'" data-owner="'+safe(Store.userId)+'" data-signature="'+safe(found.signature)+'" onclick="alicerceApagarGastoV3(this)">Apagar gasto</button>';
+  h+='<button type="button" class="btn btn-secondary btn-sm ag-delete-gasto" style="margin-top:10px;color:var(--negative);border-color:var(--negative)" data-id="'+safe(r.id)+'" data-owner="'+safe(Store.userId)+'" data-signature="'+safe(found.signature)+'" onclick="alicerceApagarGastoV3(this)">'+icon('trash','ico-xs')+' Apagar gasto</button>';
   return h;
 }
 function alicerceGastoEditorStatus(form){
@@ -12984,43 +13141,60 @@ function renderGastos(){
     ?Store.screenData.gastosCategoria:'';
   const categoryKeys=Object.keys(categories).sort((a,b)=>categories[b].total-categories[a].total);
   const filterCategoryKeys=Array.from(new Set(allItems.map(m=>m.categoria||'outros'))).sort((a,b)=>Interpreter.catDisplay(a).localeCompare(Interpreter.catDisplay(b)));
-  const filtered=selected?allItems.filter(m=>(m.categoria||'outros')===selected):allItems;
+  const activeCategory=filterCategoryKeys.includes(selected)?selected:'';
+  const filtered=activeCategory?allItems.filter(m=>(m.categoria||'outros')===activeCategory):allItems;
 
-  let html='<div id="alicerce-gastos-screen" data-day="'+Clock.today()+'" class="content al-gastos-premium">';
-  html+='<header class="ag-head"><div><h1>Meus gastos</h1></div><button type="button" class="ag-orb" aria-label="Conversar com Alicia" onclick="go(\'assistente\')">'+aliciaOrb()+'</button></header>';
   const debts=filter.gastosView==='debts'&&window.AliciaDebtFollowup&&typeof AliciaDebtFollowup.workspaceDebtSummary==='function';
+  let html='<div id="alicerce-gastos-screen" data-day="'+Clock.today()+'" class="content al-gastos-premium'+(debts?'':' ag-v4')+'">';
+  html+='<header class="ag-head"><h1>Gastos</h1>'+(debts?'<button type="button" class="ag-orb" aria-label="Conversar com Alicia" onclick="go(\'assistente\')">'+aliciaOrb()+'</button>':'<button type="button" class="ag-export" onclick="generateGastosPDF()" aria-label="Exportar extrato do mês em PDF">'+icon('file','ico-sm')+' PDF</button>')+'</header>';
   html+='<div class="ag-workspace-tabs" role="group" aria-label="Consultar gastos"><button type="button" aria-pressed="'+(!debts)+'" onclick="changeGastosWorkspace(\'month\')">Gastos do mês</button><button type="button" aria-pressed="'+!!debts+'" onclick="changeGastosWorkspace(\'debts\')">Todas as dívidas</button></div>';
   if(debts)return html+AliciaDebtFollowup.workspaceDebtSummary()+'</div>';
-  html+='<div class="ag-period"><button type="button" onclick="changeMonth(-1)" aria-label="Mês anterior">‹</button><strong>'+safe(mn[month-1])+' de '+year+'</strong><button type="button" onclick="changeMonth(1)" aria-label="Próximo mês">›</button></div>';
   const lateAmount=(ledger?.overdueCents||0)/100;
   const onTimeAmount=Math.max(0,futureTotal-lateAmount),knownTotal=totalMonth+futureTotal;
-  html+='<section class="ag-hero ag-finance-hero" aria-label="Resumo dos gastos do mês"><div class="ag-hero-foot"><small>Resumo do mês</small><button type="button" onclick="generateGastosPDF()" aria-label="Exportar extrato em PDF">'+icon('file','ico-sm')+' PDF</button></div>';
-  html+='<div class="ag-hero-total"><button type="button" data-gasto-filter="pago" onclick="selectGastoSummaryStatus(this)"><small>Pago no mês</small><strong>'+money(totalMonth)+'</strong></button><button type="button" data-gasto-filter="pendente" onclick="selectGastoSummaryStatus(this)"><small>Falta pagar no mês</small><strong class="ag-tot-open">'+money(futureTotal)+'</strong></button></div>';
-  if(knownTotal>0)html+='<div class="ag-hero-meter" role="img" aria-label="Proporção de gastos pagos, no prazo e atrasados">'+[[totalMonth,'paid'],[onTimeAmount,'open'],[lateAmount,'late']].filter(([amount])=>amount>0).map(([amount,color])=>'<span class="ag-meter-'+color+'" style="width:'+(amount/knownTotal*100)+'%"></span>').join('')+'</div>';
-  html+='<section class="ag-pending ag-split"><div><small>Em aberto no prazo</small><strong>'+money(onTimeAmount)+'</strong></div><div data-late="'+(lateAmount>0)+'"><small>Em atraso</small><strong>'+money(lateAmount)+'</strong></div></section>';
+  html+='<section class="ag-hero ag-finance-hero" aria-label="Resumo dos gastos do mês">';
+  html+='<div class="ag-period"><button type="button" onclick="changeMonth(-1)" aria-label="Mês anterior">'+icon('back','ico-sm')+'</button><strong>'+safe(mn[month-1])+' de '+year+'</strong><button type="button" onclick="changeMonth(1)" aria-label="Próximo mês">'+icon('arrowRight','ico-sm')+'</button></div>';
+  html+='<div class="ag-hero-total"><button type="button" data-gasto-filter="pago" onclick="selectGastoSummaryStatus(this)"><small>Pago no mês</small><strong>'+money(totalMonth)+'</strong></button></div>';
+  if(knownTotal>0)html+='<div class="ag-hero-meter" role="img" aria-label="Proporção de gastos pagos, em aberto no prazo e atrasados">'+[[totalMonth,'paid'],[onTimeAmount,'open'],[lateAmount,'late']].filter(([amount])=>amount>0).map(([amount,color])=>'<span class="ag-meter-'+color+'" style="width:'+(amount/knownTotal*100)+'%"></span>').join('')+'</div>';
+  html+='<div class="ag-balance-grid"><button type="button" data-gasto-filter="pendente" onclick="selectGastoSummaryStatus(this)"><small>Falta pagar no mês</small><strong class="ag-tot-open">'+money(futureTotal)+'</strong></button><button type="button" data-late="'+(lateAmount>0)+'" data-gasto-filter="atrasado" onclick="selectGastoSummaryStatus(this)"><small>Dos quais em atraso</small><strong>'+money(lateAmount)+'</strong></button></div>';
   if(ledger&&ledger.unknown.length)html+='<button type="button" class="ag-hero-unknown" data-gasto-filter="indefinido" onclick="selectGastoSummaryStatus(this)"><span>A confirmar<small>Fora dos totais acima</small></span><strong>'+money(ledger.unknownCents/100)+' ›</strong></button>';
   html+='</section>';
   const legacyPaid=ledger?.paid.filter(r=>r.obligationSource!=='movement').reduce((n,r)=>n+r.amountCents,0)||0;
-  if(legacyPaid)html+='<p class="ag-note">O total inclui '+money(legacyPaid/100)+' marcados como pagos sem saída vinculada no caixa.</p>';
+  if(legacyPaid)html+='<p class="ag-note ag-legacy-note">Inclui '+money(legacyPaid/100)+' marcados como pagos sem saída vinculada no caixa.</p>';
+  const palette={comida:'#f0ba76',transporte:'#82b3f7',moradia:'#ac9ce8',servicos:'#6ccfc6',trabalho:'#9eaaf0',saude:'#eb95b0',vestuario:'#c5a1db',lazer:'#edab8b',dividas:'#e8a373',viagens:'#83c5e0',beleza:'#e6a4cb',eletronicos:'#92a7e8',financeiro:'#b0bdcf',presentes:'#e4a8af',animais:'#a3be9a',casa_dia_a_dia:'#92c0b5',familia:'#a6c999',educacao:'#a4b8e6',outros:'#a9b8cf'};
+  const colorFor=cat=>Object.hasOwn(palette,cat)?palette[cat]:palette.outros;
+  const catEntries=categoryKeys.filter(cat=>categories[cat].total>0);
+  const catTotal=catEntries.reduce((sum,cat)=>sum+categories[cat].total,0);
+  if(catTotal>0){
+    const lead=catEntries[0],share=cat=>Math.round(categories[cat].total/catTotal*100);
+    html+='<details class="ag-category-panel" id="ag-categories"><summary><span><strong>Onde o dinheiro foi gasto</strong><small>'+safe(Interpreter.catDisplay(lead))+' · '+share(lead)+'% do total pago</small></span><span class="ag-caret">'+icon('chevronDown','ico-sm')+'</span><span class="ag-category-bar" role="img" aria-label="Distribuição dos gastos pagos por categoria">';
+    catEntries.forEach(cat=>{html+='<span style="width:'+(100*categories[cat].total/catTotal)+'%;background:'+colorFor(cat)+'"></span>';});
+    html+='</span></summary><div class="ag-category-legend">';
+    catEntries.forEach(cat=>{html+='<button type="button" data-cat="'+safe(cat)+'" onclick="selectGastoPaidCategory(this)" aria-label="Ver gastos pagos em '+safe(Interpreter.catDisplay(cat))+'"><span class="ag-color" style="background:'+colorFor(cat)+'"></span><span>'+safe(Interpreter.catDisplay(cat))+'<small class="ag-legend-share">'+share(cat)+'% do total pago</small></span><strong>'+money(categories[cat].total)+'</strong>'+icon('arrowRight','ico-xs')+'</button>';});
+    html+='</div></details>';
+  }
   html+=renderGastoManual(true);
-  // Unknown entries are represented by the summary and its filter, never added to paid/open.
-  html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Lançamentos</h2><span class="ag-visible-count">'+filtered.length+(filtered.length===1?' item':' itens')+'</span></div><label class="ag-search">'+icon('search','ico-sm')+'<input type="search" placeholder="Buscar gasto" aria-label="Buscar gasto" oninput="gastoSearch(this)"></label>';
-  html+='<div class="ag-status-filter" role="group" aria-label="Filtrar por situação">'+[['','Todos'],['pago','Pago'],['pendente','Aberto'],['atrasado','Atrasado'],['indefinido','A confirmar']].map(([state,label])=>'<button type="button" data-state="'+state+'" aria-pressed="'+(!state)+'" onclick="filterGastoStatus(this)">'+label+'</button>').join('')+'</div><p hidden class="ag-filter-empty ag-note">Nenhum lançamento nesta situação.</p>';
-  const reviewCount=filtered.filter(m=>window.AlicerceGastosEditor?.review(m,alicerClassificationPairIsValid)).length;
-  if(reviewCount)html+='<div class="ag-status-filter"><button type="button" data-review-filter aria-pressed="false" onclick="alicerceFiltrarRevisaoGastos(this)">A revisar · '+reviewCount+'</button></div>';
-  if(filterCategoryKeys.length>1||selected){
-    html+='<div class="ag-filters" role="group" aria-label="Filtrar gastos por categoria"><button type="button" data-cat="" aria-pressed="'+(!selected)+'" onclick="filtrarGastosCategoria(\'\')" class="gastos-categoria-chip">Todas</button>';
-    filterCategoryKeys.forEach(cat=>{html+='<button type="button" data-cat="'+safe(cat)+'" aria-pressed="'+(selected===cat)+'" onclick="filtrarGastosCategoria(this.dataset.cat)" class="gastos-categoria-chip"><span>'+safe(Interpreter.catDisplay(cat))+'</span></button>';});
-    html+='</div>';
-  }
+  // Search, status, review and category are local filters; no screen redirection or financial mutation.
+  const reviewCount=allItems.filter(m=>window.AlicerceGastosEditor?.review(m,alicerClassificationPairIsValid)).length;
+  html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Extrato</h2><span class="ag-visible-count" aria-live="polite">'+filtered.length+(filtered.length===1?' lançamento':' lançamentos')+'</span></div>';
+  if(allItems.length){
+    html+='<label class="ag-search">'+icon('search','ico-sm')+'<input type="search" placeholder="Buscar gasto" aria-label="Buscar gasto" oninput="gastoSearch(this)"></label>';
+    html+='<div class="ag-status-filter" role="group" aria-label="Filtrar por situação">'+[['','Todos'],['pago','Pago'],['pendente','Aberto'],['atrasado','Atrasado'],['indefinido','A confirmar']].map(([state,label])=>'<button type="button" data-state="'+state+'" aria-pressed="'+(!state)+'" onclick="filterGastoStatus(this)">'+label+'</button>').join('')+'</div>';
+    html+='<div class="ag-filter-tools"><label class="ag-category-select"><select class="ag-category-filter" aria-label="Filtrar gastos por categoria" onchange="gastoCategoryFilter(this)"><option value="">Todas as categorias</option>'+filterCategoryKeys.map(cat=>'<option value="'+safe(cat)+'"'+(activeCategory===cat?' selected':'')+'>'+safe(Interpreter.catDisplay(cat))+'</option>').join('')+'</select></label>';
+    if(reviewCount)html+='<button class="ag-review-filter" type="button" data-review-filter aria-pressed="false" onclick="alicerceFiltrarRevisaoGastos(this)">'+icon('alert','ico-xs')+'A revisar · '+reviewCount+'</button>';
+    html+='</div><p hidden class="ag-filter-empty">Nenhum lançamento corresponde aos filtros.</p>';
+  }else html+='<div class="ag-empty-period">'+icon('wallet')+'<strong>Nenhum gasto neste mês</strong><span>Use Novo gasto para registrar uma despesa.</span></div>';
 
-  if(!filtered.length){
-    html+='<div style="padding:22px 0;text-align:center;border-top:1px solid var(--border-color,#333);border-bottom:1px solid var(--border-color,#333)">';
-    html+='<div style="font-size:14px;font-weight:750">'+(allItems.length?'Nenhuma compra nesta categoria':'Nenhum lançamento neste mês')+'</div>';
-    html+='<div style="font-size:12px;opacity:.65;margin-top:6px">'+(allItems.length?'Escolha outra categoria para consultar suas compras.':'Quando registrar despesas ou parcelas, elas aparecerão aqui.')+'</div></div>';
-  }
+  let previousGroup='';
+  allItems.forEach((m,index)=>{
+    const rowState=gastoState(m);
+    const group=rowState==='pago'?'pago:'+String(m.data).slice(0,10):rowState;
+    if(group!==previousGroup){
+      if(previousGroup)html+='</div></section>';
+      const label=rowState==='pago'?String(m.data).slice(8,10)+' de '+mn[month-1]:({atrasado:'Em atraso',pendente:'Em aberto',indefinido:'A confirmar'})[rowState]||'Outros lançamentos';
+      html+='<section class="ag-ledger-group"><h3 class="ag-group-title" data-group="'+safe(rowState)+'">'+safe(label)+'</h3><div class="ag-group-rows">';
+      previousGroup=group;
+    }
 
-  filtered.forEach((m,index)=>{
     const isCard=!!(m.compraId||m.cardId||m.tipo==='cartao');
     const card=(Store.cards||[]).find(c=>c&&String(c.id)===String(m.cardId));
     const nomeCartao=card?(card.nome||card.name||card.apelido||'Cartão'):'Cartão';
@@ -13041,32 +13215,36 @@ function renderGastos(){
     const detail=window.AliciaDebtFollowup&&AliciaDebtFollowup.workspaceDisplay?AliciaDebtFollowup.workspaceDisplay(m,false):{dateLine:dataLabel};
 
     const isSelected=filter.movementId&&String(filter.movementId)===String(m.id)&&(!filter.obligationSource||filter.obligationSource===m.obligationSource);
-    html+='<details class="ag-item" data-review="'+!!needsReview+'" data-search="'+safe([needsReview?.label,documentoSuspeito?'Documento com leitura incorreta':produto,categoria,subcategoria,local,meio,detail.dateLine].filter(Boolean).join(' '))+'"'+(isSelected?' open':'')+'>';
+    html+='<details class="ag-item" data-cat="'+safe(m.categoria||'outros')+'" data-review="'+!!needsReview+'" data-search="'+safe([needsReview?.label,documentoSuspeito?'Documento com leitura incorreta':produto,categoria,subcategoria,local,meio,detail.dateLine].filter(Boolean).join(' '))+'"'+(isSelected?' open':'')+'>';
     html+='<summary class="gastos-item-summary" onpointerdown="gastoDragStart(event)" onpointermove="gastoDragMove(event)" onpointerup="gastoDragEnd(event)" onpointercancel="gastoDragEnd(event)" onclick="if(event.detail && performance.now() &lt; this.suppressUntil)event.preventDefault()">';
-    html+='<span class="ag-item-icon">'+gastosIconeCategoria(m.categoria||'outros')+'</span>';
+    html+='<span class="ag-item-icon" style="--ag-cat:'+colorFor(m.categoria||'outros')+'">'+gastosIconeCategoria(m.categoria||'outros')+'</span>';
     html+='<span class="gastos-item-copy">';
-    html+=alicerceGastoStatusHTML(m);
     html+='<span class="gastos-item-title">'+(documentoSuspeito?'Documento com leitura incorreta':safe(produto))+'</span>';
-    html+='<span class="gastos-item-subtitle">'+safe(detail.dateLine)+'</span><span class="gastos-item-subtitle">'+safe(categoria)+(subcategoria&&subcategoria!==categoria?' · '+safe(subcategoria):'')+(meio?' · '+safe(meio):'')+'</span>';
-    if(needsReview)html+='<span class="ag-note" style="color:var(--accent)">'+safe(needsReview.label)+'</span>';
+    html+='<span class="gastos-item-subtitle">'+safe(categoria)+(subcategoria&&subcategoria!==categoria&&subcategoria.toLowerCase()!=='outros'?' · '+safe(subcategoria):'')+(meio?' · '+safe(meio):'')+'</span>';
+    if(local&&!String(produto).toLocaleLowerCase('pt-BR').includes(String(local).toLocaleLowerCase('pt-BR'))&&!documentoSuspeito)html+='<span class="ag-merchant-line">'+safe(local)+'</span>';
+    if(rowState!=='pago')html+='<span class="gastos-item-subtitle">'+safe(detail.dateLine)+'</span>';
+    if(needsReview)html+='<span class="ag-review-hint">'+icon('alert','ico-xs')+safe(needsReview.label)+'</span>';
     if(detail.partial)html+='<span class="ag-row-progress"><span style="width:'+detail.percent+'%"></span></span><span class="ag-row-paid">'+safe(detail.partialLabel)+'</span>';
-    html+='</span><span class="gastos-item-side">'+(detail.amountLabel?'<span class="ag-amount-label">'+safe(detail.amountLabel)+'</span>':'')+'<span class="gastos-item-amount">'+money(m.valor)+'</span><span class="gastos-item-detail-hint">⌄</span></span>';
+    html+='</span><span class="gastos-item-side">'+(detail.amountLabel?'<span class="ag-amount-label">'+safe(detail.amountLabel)+'</span>':'')+'<span class="gastos-item-amount">'+money(m.valor)+'</span>'+alicerceGastoStatusHTML(m)+'<span class="gastos-item-detail-hint">'+icon('chevronDown','ico-xs')+'</span></span>';
     html+='</summary>';
     html+='<div class="gastos-item-details">'+gastoQuickHTML(m,safe);
-    html+='<div><span style="opacity:.65">Categoria:</span> '+safe(categoria)+(subcategoria&&subcategoria.toLowerCase()!=='outros'?' · '+safe(subcategoria):'')+'</div>';
-    if(local)html+='<div><span style="opacity:.65">Estabelecimento:</span> '+safe(local)+'</div>';
-    if(meio)html+='<div><span style="opacity:.65">Pagamento:</span> '+safe(meio)+'</div>';
-    if(detail.dueLine)html+='<div class="ag-detail-line">'+safe(detail.dueLine)+'</div>';
-    if(detail.partial)html+='<div class="ag-detail-line">'+safe(detail.partialLabel)+' · Restante: '+money(m.valor)+'</div>';
+    const pair=(label,value)=>'<div><span>'+safe(label)+'</span><strong>'+safe(value)+'</strong></div>';
+    html+='<div class="ag-detail-grid">'+pair('Categoria',categoria+(subcategoria&&subcategoria!==categoria?' · '+subcategoria:''))+pair('Data',detail.dateLine);
+    if(local)html+=pair('Estabelecimento',local);
+    if(meio)html+=pair('Pagamento',meio);
+    if(detail.dueLine)html+=pair('Vencimento',detail.dueLine.replace(/^Vencimento:\s*/,''));
+    if(detail.partial)html+=pair('Pagamento parcial',detail.partialLabel+' · Restante: '+money(m.valor));
+    if(Number(m.parcelas)>1)html+=pair('Parcela',(m.parcelaAtual||1)+' de '+m.parcelas);
+    if(m.dataCompra)html+=pair('Data da compra',String(m.dataCompra).slice(0,10).split('-').reverse().join('/'));
+    if(m.hora||m.time)html+=pair('Horário',m.hora||m.time);
+    html+='</div>';
     if(m.status==='pago'&&m.obligationSource!=='movement')html+='<p class="ag-note">Sem saída vinculada no caixa. Confira antes de registrar outro pagamento.</p>';
     html+=alicerceConciliacaoHTML(m,safe,money);
     const edit=alicerceGastoEditorHTML(m,safe)||(window.AliciaDebtFollowup&&AliciaDebtFollowup.workspaceCorrection?AliciaDebtFollowup.workspaceCorrection(m):'');
     html+=edit||'';
     if(m.obligationSource==='movement'&&!window.AlicerceGastosEditor?.get(Store,m.id))html+='<p class="ag-note">Lançamento vinculado. Não é possível apagar isoladamente.</p>';
     if(!edit&&(m.obligationSource==='commitment'||(m.obligationSource==='installment'&&!isCard)))html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-date="'+safe(m.data)+'" onclick="go(\'calendario\',{month:Number(this.dataset.date.slice(5,7)),year:Number(this.dataset.date.slice(0,4)),selectedDate:this.dataset.date})">Ver no calendário</button>';
-    if(Number(m.parcelas)>1)html+='<div><span style="opacity:.65">Parcela:</span> '+safe(m.parcelaAtual||1)+' de '+safe(m.parcelas)+'</div>';
-    if(m.dataCompra)html+='<div><span style="opacity:.65">Data da compra:</span> '+safe(String(m.dataCompra).slice(0,10).split('-').reverse().join('/'))+'</div>';
-    if(m.hora||m.time)html+='<div><span style="opacity:.65">Horário:</span> '+safe(m.hora||m.time)+'</div>';
+
     if(documentoSuspeito){
       html+='<div style="margin-top:10px;color:var(--negative);font-weight:750">A descrição parece conter texto OCR de uma fatura inteira. Confira valor, data e situação do pagamento: podem estar incorretos.</div>';
       html+='<p class="ag-note">Use Editar gasto ou Apagar gasto, quando não houver vínculos.</p>';
@@ -13074,24 +13252,8 @@ function renderGastos(){
     html+='</div></details>';
   });
 
+  if(previousGroup)html+='</div></section>';
   html+='</section>';
-  html+='<section class="ag-card" id="ag-categories"><div class="ag-section-head"><h2>Por categoria</h2><span>'+categoryKeys.length+(categoryKeys.length===1?' categoria':' categorias')+'</span></div>';
-  const catEntries=categoryKeys.filter(cat=>categories[cat].total>0);
-  const catTotal=catEntries.reduce((sum,cat)=>sum+categories[cat].total,0);
-  if(catTotal>0){
-    const colors=['#719eec','#55b69d','#9e9bd9','#7c9fb5','#b8c6df'];
-    const top=catEntries.slice(0,4).map(cat=>({cat,value:categories[cat].total}));
-    const rest=catEntries.slice(4).reduce((sum,cat)=>sum+categories[cat].total,0);
-    if(rest>0)top.push({cat:null,value:rest});
-    html+='<div class="ag-category-bar" role="img" aria-label="Distribuição dos gastos por categoria">';
-    top.forEach((item,n)=>{html+='<span style="width:'+(100*item.value/catTotal)+'%;background:'+colors[n]+'"></span>';});
-    html+='</div><div class="ag-category-legend">';
-    top.forEach((item,n)=>{html+='<div><span class="ag-color" style="background:'+colors[n]+'"></span><span>'+safe(item.cat===null?'Demais categorias':Interpreter.catDisplay(item.cat))+'</span><strong>'+money(item.value)+'</strong></div>';});
-    html+='</div>';
-  }else html+='<p class="ag-note">Sem gastos por categoria neste período.</p>';
-  html+='</section>';
-
-  
   html+='</div>';
   return html;
 }
