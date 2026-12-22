@@ -2574,6 +2574,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
+  <script src="/assets/alicerce-gastos-editor.js"></script>
   <script src="/assets/alicerce-classification-rules.js"></script>
   <script src="/assets/nfce-sp.js"></script>
   <script src="/assets/nfce-camera.js"></script>
@@ -3777,7 +3778,14 @@ const Repository={
       localStorage.setItem(this._key(uid,store),JSON.stringify(data));
     }catch(e){}
 
-    this.cloudSet(uid,store,data);
+    if(store!=='movements')return this.cloudSet(uid,store,data);
+    this._movementWrites=this._movementWrites||new Map();
+    const snapshot=JSON.parse(JSON.stringify(data));
+    const previous=this._movementWrites.get(uid)||Promise.resolve();
+    const write=previous.catch(()=>null).then(()=>this.cloudSet(uid,store,snapshot));
+    this._movementWrites.set(uid,write);
+    write.then(()=>{if(this._movementWrites.get(uid)===write)this._movementWrites.delete(uid);});
+    return write;
   },
 
   async cloudSet(uid,store,data){
@@ -3812,6 +3820,7 @@ const Repository={
     try{
       const defaultAllowedStores=['movements','cards','loans','installments','commitments','financing','consortium','extra_income','insurance','plans','learning','settings'];
       const requestedStores=Array.isArray(allowedStores)?allowedStores:defaultAllowedStores;
+      if(requestedStores.includes('movements')&&this._movementWrites?.has(uid))await this._movementWrites.get(uid).catch(()=>null);
       if(!window.alicerceSupabase||!uid||!requestedStores.length)return {};
       const allowed=requestedStores.filter(function(name){return typeof name==='string'&&name.length>0});
       if(!allowed.length)return {};
@@ -6290,7 +6299,7 @@ const AlicerceIA = {
       {keys:['gasolina','combustivel','combustível'],terms:['combustivel','gasolina','posto']},
       {keys:['farmacia','farmácia','remedio','remédio'],terms:['farmacia','medicamentos','medicamento']},
       {keys:['restaurante','restaurantes'],terms:['restaurante']},
-      {keys:['transporte','uber'],terms:['transporte','uber','99','taxi','onibus','metro']},
+      {keys:['transporte','uber'],terms:['transporte','uber','99','taxi','mototaxi','onibus','metro']},
       {keys:['beleza','unhas','cabelo'],terms:['beleza','unhas','cabelo','cosmeticos']}
     ];
     var terms=[];
@@ -8588,10 +8597,10 @@ AlicerceIA.renderRevisaoGastosV2=function(){
   if(!row)return '';
   const raw=row.source==='movement'?Store.movements.find(m=>m&&String(m.id)===String(row.id)&&(!m.userId||String(m.userId)===String(Store.userId))):null;
   const status=raw?alicerceGastoStatusHTML(raw):'';
-  const editor=raw&&window.AliciaDebtFollowup?.workspaceCorrection?window.AliciaDebtFollowup.workspaceCorrection({...raw,obligationSource:'movement',status:alicerceGastoStatus(raw),paidDate:raw.dataPagamento||'',dueDate:raw.dataVencimento||raw.data}):'';
+  const editor=raw?alicerceGastoEditorHTML({...raw,obligationSource:'movement'},esc):'';
   return '<section id="alicia-review-actions" class="af-card"><div class="ag-detail-line">'+status+'</div>'+
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-secondary btn-sm" onclick="AlicerceIA.enviarMensagem(\'Não lembro\')">Não lembro</button><button type="button" class="btn btn-secondary btn-sm" onclick="AlicerceIA.enviarMensagem(\'Pular\')">Pular</button><button type="button" class="btn btn-secondary btn-sm" onclick="AlicerceIA.enviarMensagem(\'Encerrar revisão\')">Encerrar</button></div>'+
-    editor+(raw?alicerceEditarCategoriaHTML({...raw,obligationSource:'movement'},esc):'')+'</section>';
+    editor+'</section>';
 };
 AlicerceIA.revisarFiscal=async function(note,qr,owner){
   let token=Store._uid();
@@ -8625,6 +8634,8 @@ AlicerceIA._mostrarDocumentoV2=function(text,qrRaw,unavailable){
     this._documentNoticeV2(doc.direction==='in'?'Recebimento identificado. Não registrei como gasto.':'Pagamento não concluído. Nada foi registrado.');
     return true;
   }
+  const hint=(!doc.category&&doc.merchant)?window.AlicerceGastosEditor?.specific('',doc.merchant):null;
+  if(hint&&alicerClassificationPairIsValid(hint.c,hint.s)){doc.category=hint.c;doc.subcategory=hint.s;}
   const draft={ownerId:String(Store.userId||''),kind:doc.kind,purpose:doc.purpose,amountCents:doc.amountCents,date:doc.date,time:doc.time||'',merchant:doc.merchant,category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,method:doc.method||'',paymentSuggested:doc.state==='completed'&&(doc.direction==='out'||doc.kind==='receipt'),proofDirection:doc.direction,proofState:doc.state,token:Store._uid()};
   if(!this._enqueueDocumentoV2(draft,doc.kind==='receipt'?String(text||'').slice(0,30000):'',qr?.url||'')){
     showToast('Não foi possível adicionar o documento à conferência.');return true;
@@ -9918,7 +9929,7 @@ const ALICERCE_CATEGORIES = {
     subs: ['aluguel','energia','agua','gas','internet','telefone','condominio','iptu','manutencao','moveis','eletrodomesticos','decoracao','limpeza','outros']
   },
   comida: {
-    name: 'Comida',
+    name: 'Alimentação',
     subs: ['mercado','feira','padaria','restaurante','lanchonete','bar','delivery','fast_food','bebidas','doces','outros']
   },
   transporte: {
@@ -9956,7 +9967,7 @@ const ALICERCE_CATEGORIES = {
   },
   servicos: {
     name: 'Serviços',
-    subs: ['eletricista','encanador','pedreiro','mecanico','faxina','manutencao','assistencia_tecnica','entregas','outros']
+    subs: ['eletricista','encanador','pedreiro','mecanico','faxina','manutencao','assistencia_tecnica','entregas','impressao_copias','assinaturas_digitais','outros']
   },
   eletronicos: {
     name: 'Eletrônicos',
@@ -9964,7 +9975,7 @@ const ALICERCE_CATEGORIES = {
   },
   trabalho: {
     name: 'Trabalho',
-    subs: ['transporte','alimentacao','uniforme','equipamentos','cursos','ferramentas','outros']
+    subs: ['transporte','alimentacao','uniforme','equipamentos','cursos','ferramentas','software_assinaturas','outros']
   },
   financeiro: {
     name: 'Financeiro',
@@ -10314,6 +10325,8 @@ const Interpreter={
     /* 99 Taxi é o estabelecimento/serviço; não deve virar categoria genérica de táxi. */
     if(/\b99\s*(?:app|pop|taxi)\b/.test(context))return null;
     if(!n)return null;
+    const exact=window.AlicerceGastosEditor?.specific(item,text);
+    if(exact&&alicerClassificationPairIsValid(exact.c,exact.s))return exact;
     /* Pão é um alimento identificável mesmo sem a pessoa explicar sua finalidade.
        O local informado refina a subcategoria; data/horário nunca provam finalidade. */
     if(/\b(pao|paes)\b/.test(product)){
@@ -10482,6 +10495,8 @@ const Interpreter={
     return cat||t('outros');
   },
   subDisplay(sub){
+    const readable={mototaxi:'Mototáxi',impressao_copias:'Impressão e cópias',assinaturas_digitais:'Assinaturas digitais',software_assinaturas:'Software e assinaturas',telefone:'Telefone e celular',nao_identificado:'A classificar',energia:'Energia elétrica',farmacia:'Farmácia',onibus:'Ônibus',metro:'Metrô',cartao_credito:'Cartão de crédito',cosmeticos:'Cosméticos',esposa_marido:'Esposa / marido',agua:'Água',gas:'Gás'};
+    if(Object.hasOwn(readable,sub))return readable[sub];
     if(typeof ALICERCE_CATEGORIES!=='undefined'){
       for(const cat of Object.keys(ALICERCE_CATEGORIES)){
         const item=(ALICERCE_CATEGORIES[cat].subs||[]).find(x=>x===sub);
@@ -12657,12 +12672,13 @@ function gastoRowMatches(state,rowState,query,searchText){
 }
 function applyGastoFilters(list){
   if(!list)return;
-  const state=list.querySelector('.ag-status-filter [aria-pressed="true"]')?.dataset.state||'';
+  const state=list.querySelector('.ag-status-filter [data-state][aria-pressed="true"]')?.dataset.state||'';
   const query=list.querySelector('.ag-search input')?.value||'';
+  const reviewOnly=list.querySelector('[data-review-filter]')?.getAttribute('aria-pressed')==='true';
   const items=Array.from(list.querySelectorAll('.ag-item'));
   let count=0;
   for(const item of items){
-    item.hidden=!gastoRowMatches(state,item.querySelector('.ag-badge')?.dataset.state||'',query,item.dataset.search||'');
+    item.hidden=!gastoRowMatches(state,item.querySelector('.ag-badge')?.dataset.state||'',query,item.dataset.search||'')||reviewOnly&&item.dataset.review!=='true';
     if(!item.hidden)count++;
   }
   const countLabel=list.querySelector('.ag-visible-count'),empty=list.querySelector('.ag-filter-empty');
@@ -12672,9 +12688,10 @@ function applyGastoFilters(list){
 function filterGastoStatus(button){
   const list=button.closest('.ag-list');
   if(!list)return;
-  list.querySelectorAll('.ag-status-filter button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+  list.querySelectorAll('.ag-status-filter button[data-state]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
   applyGastoFilters(list);
 }
+function alicerceFiltrarRevisaoGastos(btn){btn.setAttribute('aria-pressed',String(btn.getAttribute('aria-pressed')!=='true'));applyGastoFilters(btn.closest('.ag-list'));}
 function gastoSearch(input){applyGastoFilters(input.closest('.ag-list'));}
 function selectGastoSummaryStatus(button){
   const screen=button.closest('#alicerce-gastos-screen');
@@ -12797,6 +12814,103 @@ function alicerceSalvarCategoria(btn){
   if(box.querySelector('.ag-edit-learn').checked&&r.estabelecimento&&r.descricao)Store.learnCorrection(r.estabelecimento,cat,sub,r.descricao);
   Store.save();showToast('Categoria corrigida. Valores e pagamentos preservados.');render();
 }
+
+function alicerceGastoEditorHTML(m,safe){
+  const api=window.AlicerceGastosEditor;
+  if(!api||!m||m.obligationSource!=='movement')return '';
+  const found=api.get(Store,m.id);
+  if(!found)return '';
+  const r=found.record,status=found.status,review=api.review({...r,obligationSource:'movement'},alicerClassificationPairIsValid);
+  const c=ALICERCE_CATEGORIES[r.categoria]?r.categoria:'outros';
+  const sub=alicerClassificationPairIsValid(c,r.subcategoria)?r.subcategoria:c==='outros'?'nao_identificado':'';
+  const categoryOptions=Object.keys(ALICERCE_CATEGORIES).map(k=>'<option value="'+safe(k)+'"'+(k===c?' selected':'')+'>'+safe(Interpreter.catDisplay(k))+'</option>').join('');
+  const subOptions=(ALICERCE_CATEGORIES[c].subs||[]).map(k=>'<option value="'+safe(k)+'"'+(k===sub?' selected':'')+'>'+safe(Interpreter.subDisplay(k))+'</option>').join('');
+  const method=String(r.pagamento||r.formaPagamento||r.metodoPagamento||r.paymentMethod||r.forma||'');
+  const labels={pix:'Pix',dinheiro:'Dinheiro',debito:'Débito',transferencia:'Transferência',boleto:'Boleto',outro:'Outro'};
+  const methods=['',...api.methods,...(method&&!api.methods.includes(method)?[method]:[])];
+  const due=r.dataVencimento||r.vencimentoOriginal||(status==='pendente'?r.data:'')||'';
+  const desc=alicerceDocumentoOCRSuspeito(r.descricao||'')?'':String(r.descricao||'').slice(0,120);
+  const merchant=alicerceDocumentoOCRSuspeito(r.estabelecimento||r.local||'')?'':String(r.estabelecimento||r.local||'').slice(0,100);
+  let h='<details class="ag-category-edit ag-expense-edit mt-2"><summary style="font-weight:750">Editar gasto</summary><form class="ag-edit-form" data-id="'+safe(r.id)+'" data-owner="'+safe(Store.userId)+'" data-signature="'+safe(found.signature)+'" onsubmit="return alicerceSalvarGastoV3(this,event)" style="display:grid;gap:10px;margin-top:12px">';
+  h+='<label>Descrição<input name="description" required maxlength="120" value="'+safe(desc)+'"></label>';
+  h+='<label>Estabelecimento<input name="merchant" maxlength="100" value="'+safe(merchant)+'"></label>';
+  h+='<div class="ocr-pair"><label>Valor (R$)<input name="amount" type="number" required min="0.01" max="1000000" step="0.01" inputmode="decimal" value="'+safe(Number(r.valor).toFixed(2))+'"></label><label>Data do lançamento<input name="date" required type="date" value="'+safe(r.data||'')+'"></label></div>';
+  h+='<label>Situação<select name="status" onchange="alicerceGastoEditorStatus(this.form)">'+[['pago','Pago'],['pendente','Em aberto'],['indefinido','A confirmar']].map(([k,label])=>'<option value="'+k+'"'+(status===k?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+  h+='<label>Vencimento (se houver)<input name="dueDate" type="date" '+(status==='pendente'?'required ':'')+'value="'+safe(due)+'"></label>';
+  h+='<label data-paid-field'+(status==='pago'?'':' hidden')+'>Data real do pagamento<input name="paidDate" type="date" max="'+safe(Clock.today())+'" value="'+safe(r.dataPagamento||'')+'"'+(status==='pago'?'':' disabled')+'></label>';
+  if(status==='pago'&&!r.dataPagamento)h+='<p class="ag-note">Lançamento antigo sem data real de pagamento. Não preenchemos essa data por você.</p>';
+  h+='<label data-paid-field'+(status==='pago'?'':' hidden')+'>Forma de pagamento<select name="method"'+(status==='pago'?'':' disabled')+'>'+methods.map(k=>'<option value="'+safe(k)+'"'+(method===k?' selected':'')+'>'+safe(k?(labels[k]||k):'Não informada')+'</option>').join('')+'</select></label>';
+  h+='<label>Categoria<select name="category" onchange="alicerceGastoEditorSub(this.form)">'+categoryOptions+'</select></label><label>Subcategoria<select name="subcategory" required onchange="this.form.elements.confirmed.checked=true"><option value="">Selecione</option>'+subOptions+'</select></label>';
+  if(review?.suggestion&&alicerClassificationPairIsValid(review.suggestion.c,review.suggestion.s)){
+    h+='<button class="btn btn-secondary btn-sm" type="button" data-cat="'+safe(review.suggestion.c)+'" data-sub="'+safe(review.suggestion.s)+'" onclick="alicerceGastoAceitarSugestao(this)">Usar sugestão: '+safe(Interpreter.catDisplay(review.suggestion.c)+' · '+Interpreter.subDisplay(review.suggestion.s))+'</button>';
+  }
+  h+='<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="confirmed" style="width:auto"'+(r.classificationConfirmed!==false&&sub&&c!=='outros'?' checked':'')+'> Confirmo esta classificação</label>';
+  h+='<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="learn" style="width:auto"> Lembrar para despesas iguais</label>';
+  h+='<button class="btn btn-primary btn-block" type="submit">Salvar alterações</button><p class="ag-note" data-edit-error role="status"></p></form></details>';
+  h+='<button type="button" class="btn btn-secondary btn-sm ag-delete-gasto" style="margin-top:10px;color:var(--negative);border-color:var(--negative)" data-id="'+safe(r.id)+'" data-owner="'+safe(Store.userId)+'" data-signature="'+safe(found.signature)+'" onclick="alicerceApagarGastoV3(this)">Apagar gasto</button>';
+  return h;
+}
+function alicerceGastoEditorStatus(form){
+  const paid=form.elements.status.value==='pago';
+  form.querySelectorAll('[data-paid-field]').forEach(el=>{el.hidden=!paid;el.querySelector('input,select').disabled=!paid;});
+  form.elements.dueDate.required=form.elements.status.value==='pendente';
+}
+function alicerceGastoEditorSub(form){
+  form.elements.subcategory.replaceChildren(new Option('Selecione',''),...(ALICERCE_CATEGORIES[form.elements.category.value]?.subs||[]).map(k=>new Option(Interpreter.subDisplay(k),k)));
+  form.elements.confirmed.checked=false;
+}
+function alicerceGastoAceitarSugestao(btn){
+  const form=btn.form;
+  if(!form||!alicerClassificationPairIsValid(btn.dataset.cat,btn.dataset.sub))return;
+  form.elements.category.value=btn.dataset.cat;alicerceGastoEditorSub(form);
+  form.elements.subcategory.value=btn.dataset.sub;form.elements.confirmed.checked=true;
+}
+function alicercePersistirGastoV3(owner,message){
+  const promise=Repository.set(owner,'movements',Store.movements);
+  showToast(message);
+  Promise.resolve(promise).then(result=>{
+    if(String(Store.userId)===owner&&(result?.ok===false||result?.semNuvem))showToast('Alteração neste aparelho. Não foi possível confirmar a sincronização na nuvem.');
+  }).catch(()=>{if(String(Store.userId)===owner)showToast('Alteração local. Confira a sincronização.');});
+}
+function alicerceSalvarGastoV3(form,event){
+  event.preventDefault();
+  const api=window.AlicerceGastosEditor;if(!api||!form||!Store.userId)return false;
+  const v=name=>form.elements[name]?.value||'',error=form.querySelector('[data-edit-error]');
+  const request={owner:form.dataset.owner,id:form.dataset.id,signature:form.dataset.signature,description:v('description'),merchant:v('merchant'),amount:v('amount'),date:v('date'),dueDate:v('dueDate'),paidDate:v('status')==='pago'?v('paidDate'):'',status:v('status'),method:v('status')==='pago'?v('method'):'',category:v('category'),subcategory:v('subcategory'),confirmed:form.elements.confirmed.checked};
+  const plan=api.edit(Store,request,alicerClassificationPairIsValid,Clock.today(),alicerceDocumentoOCRSuspeito);
+  if(!plan.ok){error.textContent=plan.error;return false;}
+  const owner=String(Store.userId),before=plan.record;
+  const changedMoney=Number(before.valor)!==plan.patch.valor||api.state(before)!==plan.patch.status||before.data!==plan.patch.data||String(before.dataPagamento||'')!==String(plan.patch.dataPagamento===undefined?before.dataPagamento||'':plan.patch.dataPagamento);
+  if(changedMoney&&!window.confirm('Salvar a correção? Os totais e o saldo serão recalculados com os dados informados.'))return false;
+  const checked=api.edit(Store,request,alicerClassificationPairIsValid,Clock.today(),alicerceDocumentoOCRSuspeito);
+  if(!checked.ok){error.textContent=checked.error;return false;}
+  Object.assign(checked.record,checked.patch);
+  const learn=form.elements.learn.checked&&checked.patch.classificationConfirmed&&checked.record.estabelecimento&&checked.record.descricao;
+  if(learn)Store.learnCorrection(checked.record.estabelecimento,checked.record.categoria,checked.record.subcategoria,checked.record.descricao);
+  alicercePersistirGastoV3(owner,'Gasto corrigido.');
+  if(Store.screen==='gastos'){
+    const d=checked.patch.status==='pago'?(checked.record.dataPagamento||checked.record.data):checked.record.dataVencimento||checked.record.data;
+    Store.screenData={...(Store.screenData||{}),gastosView:'month',month:Number(d.slice(5,7)),year:Number(d.slice(0,4)),movementId:checked.record.id,obligationSource:'movement',gastosCategoria:''};
+  }
+  render();return false;
+}
+function alicerceApagarGastoV3(btn){
+  const api=window.AlicerceGastosEditor;if(!api||!btn||btn.disabled)return;
+  const request={owner:btn.dataset.owner,id:btn.dataset.id,signature:btn.dataset.signature};
+  const plan=api.remove(Store,request);
+  if(!plan.ok){showToast(plan.error);return;}
+  const r=plan.record,desc=alicerceDocumentoOCRSuspeito(r.descricao||'')?'Documento com leitura incorreta':String(r.descricao||'Gasto').slice(0,120);
+  const items=r.analysis?.items?.length?' Os produtos vinculados a este comprovante também deixarão de aparecer.':'';
+  if(!window.confirm('Apagar '+desc+' — '+fmtMoney(r.valor)+'? '+(plan.status==='pago'?'O total pago e o saldo registrado serão recalculados.':'A exclusão não quita uma conta fora do aplicativo.')+items+' A exclusão é permanente.'))return;
+  const checked=api.remove(Store,request);if(!checked.ok){showToast(checked.error);return;}
+  btn.disabled=true;
+  Store.movements=Store.movements.filter(m=>m!==checked.record);
+  if(Store.screenData?.movementId===r.id)Store.screenData.movementId='';
+  if(AlicerceIA._pendingFinancialReview?.current?.source==='movement'&&String(AlicerceIA._pendingFinancialReview.current.id)===String(r.id))AlicerceIA._pendingFinancialReview=null;
+  alicercePersistirGastoV3(String(Store.userId),'Gasto apagado. Totais atualizados.');
+  render();
+}
+
 function changeGastosWorkspace(view){
   if(Store.screen!=='gastos'||!['month','debts'].includes(view))return;
   Store.screenData=Object.assign({},Store.screenData||{},{gastosView:view,debtKey:'',movementId:''});
@@ -12892,6 +13006,8 @@ function renderGastos(){
   // Unknown entries are represented by the summary and its filter, never added to paid/open.
   html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Lançamentos</h2><span class="ag-visible-count">'+filtered.length+(filtered.length===1?' item':' itens')+'</span></div><label class="ag-search">'+icon('search','ico-sm')+'<input type="search" placeholder="Buscar gasto" aria-label="Buscar gasto" oninput="gastoSearch(this)"></label>';
   html+='<div class="ag-status-filter" role="group" aria-label="Filtrar por situação">'+[['','Todos'],['pago','Pago'],['pendente','Aberto'],['atrasado','Atrasado'],['indefinido','A confirmar']].map(([state,label])=>'<button type="button" data-state="'+state+'" aria-pressed="'+(!state)+'" onclick="filterGastoStatus(this)">'+label+'</button>').join('')+'</div><p hidden class="ag-filter-empty ag-note">Nenhum lançamento nesta situação.</p>';
+  const reviewCount=filtered.filter(m=>window.AlicerceGastosEditor?.review(m,alicerClassificationPairIsValid)).length;
+  if(reviewCount)html+='<div class="ag-status-filter"><button type="button" data-review-filter aria-pressed="false" onclick="alicerceFiltrarRevisaoGastos(this)">A revisar · '+reviewCount+'</button></div>';
   if(filterCategoryKeys.length>1||selected){
     html+='<div class="ag-filters" role="group" aria-label="Filtrar gastos por categoria"><button type="button" data-cat="" aria-pressed="'+(!selected)+'" onclick="filtrarGastosCategoria(\'\')" class="gastos-categoria-chip">Todas</button>';
     filterCategoryKeys.forEach(cat=>{html+='<button type="button" data-cat="'+safe(cat)+'" aria-pressed="'+(selected===cat)+'" onclick="filtrarGastosCategoria(this.dataset.cat)" class="gastos-categoria-chip"><span>'+safe(Interpreter.catDisplay(cat))+'</span></button>';});
@@ -12911,6 +13027,7 @@ function renderGastos(){
     const categoria=Interpreter.catDisplay(m.categoria||'outros');
     const subcategoria=Interpreter.subDisplay(m.subcategoria||'outros');
     const produto=m.descricao||m.item||'Despesa';
+    const needsReview=window.AlicerceGastosEditor?.review(m,alicerClassificationPairIsValid);
     const documentoSuspeito=!isCard&&alicerceDocumentoOCRSuspeito(produto);
     const local=m.local||m.estabelecimento||'';
     const rawMethod=m.pagamento||m.formaPagamento||m.metodoPagamento||m.paymentMethod||m.forma||'';
@@ -12924,13 +13041,14 @@ function renderGastos(){
     const detail=window.AliciaDebtFollowup&&AliciaDebtFollowup.workspaceDisplay?AliciaDebtFollowup.workspaceDisplay(m,false):{dateLine:dataLabel};
 
     const isSelected=filter.movementId&&String(filter.movementId)===String(m.id)&&(!filter.obligationSource||filter.obligationSource===m.obligationSource);
-    html+='<details class="ag-item" data-search="'+safe([documentoSuspeito?'Documento com leitura incorreta':produto,categoria,subcategoria,local,meio,detail.dateLine].filter(Boolean).join(' '))+'"'+(isSelected?' open':'')+'>';
+    html+='<details class="ag-item" data-review="'+!!needsReview+'" data-search="'+safe([needsReview?.label,documentoSuspeito?'Documento com leitura incorreta':produto,categoria,subcategoria,local,meio,detail.dateLine].filter(Boolean).join(' '))+'"'+(isSelected?' open':'')+'>';
     html+='<summary class="gastos-item-summary" onpointerdown="gastoDragStart(event)" onpointermove="gastoDragMove(event)" onpointerup="gastoDragEnd(event)" onpointercancel="gastoDragEnd(event)" onclick="if(event.detail && performance.now() &lt; this.suppressUntil)event.preventDefault()">';
     html+='<span class="ag-item-icon">'+gastosIconeCategoria(m.categoria||'outros')+'</span>';
     html+='<span class="gastos-item-copy">';
     html+=alicerceGastoStatusHTML(m);
     html+='<span class="gastos-item-title">'+(documentoSuspeito?'Documento com leitura incorreta':safe(produto))+'</span>';
-    html+='<span class="gastos-item-subtitle">'+safe(detail.dateLine)+'</span><span class="gastos-item-subtitle">'+safe(categoria)+(meio?' · '+safe(meio):'')+'</span>';
+    html+='<span class="gastos-item-subtitle">'+safe(detail.dateLine)+'</span><span class="gastos-item-subtitle">'+safe(categoria)+(subcategoria&&subcategoria!==categoria?' · '+safe(subcategoria):'')+(meio?' · '+safe(meio):'')+'</span>';
+    if(needsReview)html+='<span class="ag-note" style="color:var(--accent)">'+safe(needsReview.label)+'</span>';
     if(detail.partial)html+='<span class="ag-row-progress"><span style="width:'+detail.percent+'%"></span></span><span class="ag-row-paid">'+safe(detail.partialLabel)+'</span>';
     html+='</span><span class="gastos-item-side">'+(detail.amountLabel?'<span class="ag-amount-label">'+safe(detail.amountLabel)+'</span>':'')+'<span class="gastos-item-amount">'+money(m.valor)+'</span><span class="gastos-item-detail-hint">⌄</span></span>';
     html+='</summary>';
@@ -12942,16 +13060,16 @@ function renderGastos(){
     if(detail.partial)html+='<div class="ag-detail-line">'+safe(detail.partialLabel)+' · Restante: '+money(m.valor)+'</div>';
     if(m.status==='pago'&&m.obligationSource!=='movement')html+='<p class="ag-note">Sem saída vinculada no caixa. Confira antes de registrar outro pagamento.</p>';
     html+=alicerceConciliacaoHTML(m,safe,money);
-    const edit=window.AliciaDebtFollowup&&AliciaDebtFollowup.workspaceCorrection?AliciaDebtFollowup.workspaceCorrection(m):'';
+    const edit=alicerceGastoEditorHTML(m,safe)||(window.AliciaDebtFollowup&&AliciaDebtFollowup.workspaceCorrection?AliciaDebtFollowup.workspaceCorrection(m):'');
     html+=edit||'';
-    html+=alicerceEditarCategoriaHTML(m,safe);
+    if(m.obligationSource==='movement'&&!window.AlicerceGastosEditor?.get(Store,m.id))html+='<p class="ag-note">Lançamento vinculado. Não é possível apagar isoladamente.</p>';
     if(!edit&&(m.obligationSource==='commitment'||(m.obligationSource==='installment'&&!isCard)))html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-date="'+safe(m.data)+'" onclick="go(\'calendario\',{month:Number(this.dataset.date.slice(5,7)),year:Number(this.dataset.date.slice(0,4)),selectedDate:this.dataset.date})">Ver no calendário</button>';
     if(Number(m.parcelas)>1)html+='<div><span style="opacity:.65">Parcela:</span> '+safe(m.parcelaAtual||1)+' de '+safe(m.parcelas)+'</div>';
     if(m.dataCompra)html+='<div><span style="opacity:.65">Data da compra:</span> '+safe(String(m.dataCompra).slice(0,10).split('-').reverse().join('/'))+'</div>';
     if(m.hora||m.time)html+='<div><span style="opacity:.65">Horário:</span> '+safe(m.hora||m.time)+'</div>';
     if(documentoSuspeito){
       html+='<div style="margin-top:10px;color:var(--negative);font-weight:750">A descrição parece conter texto OCR de uma fatura inteira. Confira valor, data e situação do pagamento: podem estar incorretos.</div>';
-      html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+safe(m.id)+'" onclick="alicerceExcluirLancamentoOcrIncorreto(this.getAttribute(\'data-id\'))">Excluir registro incorreto</button>';
+      html+='<p class="ag-note">Use Editar gasto ou Apagar gasto, quando não houver vínculos.</p>';
     }
     html+='</div></details>';
   });
@@ -13032,16 +13150,9 @@ renderGastos=function(){
 };
 
 function alicerceExcluirLancamentoOcrIncorreto(id){
-  var row=(Store.movements||[]).find(function(item){return item&&String(item.id)===String(id);});
-  if(!row||row.tipo!=='despesa'||!alicerceDocumentoOCRSuspeito(row.descricao||'')){
-    showToast('Não consegui identificar esse registro. Nenhum dado foi alterado.');
-    return;
-  }
-  var warning='Este lançamento contém uma leitura de documento aparentemente incorreta ('+fmtMoney(row.valor)+').\n\nExcluir altera seus totais e o saldo registrado. Se esse pagamento realmente ocorreu, registre novamente os dados corretos depois de conferir a fatura.\n\nDeseja excluir apenas este lançamento?';
-  if(!window.confirm(warning))return;
-  Store.removeMovement(id);
-  showToast('Lançamento incorreto excluído após sua confirmação. Confira seus totais.');
-  render();
+  const found=window.AlicerceGastosEditor?.get(Store,id);
+  if(!found||!alicerceDocumentoOCRSuspeito(found.record.descricao||'')){showToast('Não é possível excluir este lançamento isoladamente.');return;}
+  alicerceApagarGastoV3({dataset:{id:String(id),owner:String(Store.userId),signature:found.signature},disabled:false});
 }
 function filtrarGastosCategoria(categoria){
   if(!Store.screenData)Store.screenData={};
@@ -18072,8 +18183,8 @@ async function saveManualGasto(){
     sub=subcategoryInput?subcategoryInput.value:'';
   }
   if(!alicerClassificationPairIsValid(cat,sub)){
-    showToast('A Alicia não encontrou uma classificação segura. Selecione uma categoria e subcategoria.');
-    return;
+    if(manualGastoClassificationTouched){showToast('Escolha uma subcategoria ou Outros · A classificar.');return;}
+    cat='outros';sub='nao_identificado';
   }
   const paymentField=document.getElementById('gm-payment-status');
   const status=inline?explicit:paymentField&&paymentField.value==='pendente'?'pendente':'pago';

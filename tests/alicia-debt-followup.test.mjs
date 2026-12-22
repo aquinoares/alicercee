@@ -1045,8 +1045,11 @@ testCase('renderização mensal combina resumo, parcelas em aberto, pesquisa e c
     gastosIconeCategoria:()=>'',aliciaOrb:()=>'',icon:()=>'',renderGastoManual:()=>'<div>Novo gasto</div>',
     alicerceGastoStatus:r=>r.status,gastoState:r=>r.status==='pendente'&&r.dueDate<'2026-11-04'?'atrasado':r.status,
     alicerceGastoStatusHTML:r=>'<span class="ag-badge" data-state="'+r.status+'">'+r.status+'</span>',
-    alicerceDocumentoOCRSuspeito:()=>false,gastoQuickHTML:()=>'',alicerceConciliacaoHTML:()=>'',alicerceEditarCategoriaHTML:()=>''
+    alicerceDocumentoOCRSuspeito:()=>false,gastoQuickHTML:()=>'',alicerceConciliacaoHTML:()=>'',alicerceEditarCategoriaHTML:()=>'',
+    ALICERCE_CATEGORIES:{comida:{subs:['mercado']},outros:{subs:['nao_identificado']}},alicerClassificationPairIsValid:(c,s)=>c==='comida'&&s==='mercado'||c==='outros'&&s==='nao_identificado'
   });
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-gastos-editor.js',import.meta.url),'utf8'),sandbox);
+  vm.runInContext(indexHtml.slice(indexHtml.indexOf('function alicerceGastoEditorHTML('),indexHtml.indexOf('function changeGastosWorkspace(')),sandbox);
   const from=indexHtml.indexOf('function renderGastos(){');
   const to=indexHtml.indexOf('/* ALICERCE_GASTOS_RECOVERY_V2',from);
   vm.runInContext(indexHtml.slice(from,to),sandbox);
@@ -1055,6 +1058,9 @@ testCase('renderização mensal combina resumo, parcelas em aberto, pesquisa e c
   assert.match(html,/Falta pagar no mês<\/small><strong class="ag-tot-open">R\$ 70,00/);
   assert.match(html,/A confirmar/);
   assert.match(html,/Buscar gasto/);
+  assert.match(html,/Editar gasto/);
+  assert.match(html,/Apagar gasto/);
+  assert.match(html,/A revisar/);
   assert.match(html,/data-cat="servicos"/);
   assert.match(html,/Pago R\$ 30,00 de R\$ 100,00/);
   assert.match(html,/Restante/);

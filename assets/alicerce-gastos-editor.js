@@ -1,0 +1,115 @@
+/* Gastos: independent expense corrections, guarded removal and contextual category hints.
+   Reads only the active account's in-memory records. No storage or network calls. */
+(function(root){
+  'use strict';
+  const list=(s,k)=>Array.isArray(s?.[k])?s[k]:[];
+  const own=(s,r)=>!!r&&(!r.userId||String(r.userId)===String(s.userId));
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const date=s=>{const a=String(s||'');return /^\d{4}-\d{2}-\d{2}$/.test(a)&&Number.isFinite(Date.parse(a+'T00:00:00Z'))&&new Date(a+'T00:00:00Z').toISOString().slice(0,10)===a?a:'';};
+  const methods=['pix','dinheiro','debito','transferencia','boleto','outro'];
+  const linkKeys=['obligationMovementId','installmentId','commitmentId','loanId','cardId','compraId','financingId','financiamentoId','consorcioId','consortiumId','insuranceId','benefitWalletId','benefitId','benefitCardId','cashMovementId','expenseMovementId','settlementId','paymentMovementId','fromCard','reconciliationV2','quickSettlement','personId','familyCategoryId'];
+  const reverseKeys=['movementId','obligationMovementId','cashMovementId','expenseMovementId','settlementId','paymentMovementId','linkedMovementId','sourceMovementId','paidMovementId'];
+  const collections=['movements','installments','commitments','loans','cards','financing','consortium','insurance','plans'];
+  function state(r){
+    if(root.AlicerceFinanceV2?.status)return root.AlicerceFinanceV2.status(r);
+    const a=r?.status,b=r?.paymentStatus;
+    if(['cancelado','excluido','concluido'].includes(a))return 'encerrado';
+    const n=v=>v==='pago'||v==='recebido'?'pago':v==='pendente'||v==='aberto'?'pendente':'';
+    return n(a)&&n(b)&&n(a)!==n(b)?'indefinido':n(a)||n(b)||'indefinido';
+  }
+  function target(store,id){
+    if(!store?.userId||!id)return null;
+    const rows=list(store,'movements').filter(r=>own(store,r)&&String(r.id)===String(id));
+    if(rows.length!==1||rows[0].tipo!=='despesa'||state(rows[0])==='encerrado')return null;
+    return rows[0];
+  }
+  function linked(store,r){
+    if(!r||linkKeys.some(k=>!!r[k]))return true;
+    const id=String(r.id);
+    return collections.some(k=>list(store,k).some(x=>x!==r&&own(store,x)&&reverseKeys.some(f=>x[f]&&String(x[f])===id)));
+  }
+  // Stale-form guard; not an authorization mechanism. Does not expose document contents in markup.
+  function signature(store,r){
+    const value=JSON.stringify([String(store.userId||''),r,linked(store,r)]);let h=2166136261;
+    for(let i=0;i<value.length;i++){h^=value.charCodeAt(i);h=Math.imul(h,16777619);}
+    return value.length.toString(36)+'-'+(h>>>0).toString(36);
+  }
+  function get(store,id){
+    const r=target(store,id);if(!r||linked(store,r))return null;
+    return {record:r,signature:signature(store,r),status:state(r)};
+  }
+  function guarded(store,input){
+    const r=get(store,input?.id);
+    if(!r)return {ok:false,error:'Este gasto está vinculado a outro registro ou não está disponível. Corrija na origem, sem duplicar pagamentos.'};
+    if(String(input.owner||'')!==String(store.userId)||input.signature!==r.signature)return {ok:false,error:'O lançamento mudou. Abra a correção novamente.'};
+    return {ok:true,...r};
+  }
+  const err=error=>({ok:false,error});
+  function edit(store,input,validPair,today,isSuspicious){
+    const p=guarded(store,input);if(!p.ok)return p;
+    const raw=p.record;
+    const description=String(input.description||'').trim(),merchant=String(input.merchant||'').trim();
+    const amount=root.AlicerceFinanceV2?.cents?root.AlicerceFinanceV2.cents(input.amount):Math.round(Number(input.amount)*100);
+    const status=input.status,ref=date(input.date),due=date(input.dueDate),paid=date(input.paidDate);
+    const category=String(input.category||''),subcategory=String(input.subcategory||''),method=String(input.method||'');
+    if(!description||description.length>120||merchant.length>100||isSuspicious?.(description)||isSuspicious?.(merchant))return err('Use uma descrição curta e um estabelecimento válido, sem colar a nota inteira.');
+    if(!Number.isSafeInteger(amount)||amount<=0||amount>100000000)return err('Informe um valor válido maior que zero.');
+    if(!ref)return err('Informe a data real do lançamento.');
+    if(!['pago','pendente','indefinido'].includes(status))return err('Selecione a situação do pagamento.');
+    if(input.dueDate&&!due||input.paidDate&&!paid)return err('Confira as datas informadas.');
+    if(status==='pendente'&&!due)return err('Informe o vencimento da conta em aberto.');
+    if(status==='pago'){
+      if(!paid&&(p.status!=='pago'||date(raw.dataPagamento)||raw.data!==ref))return err('Informe a data real do pagamento.');
+      if((paid||ref)>today)return err('Pagamento não pode ter data futura.');
+    }
+    const existingMethod=String(raw.pagamento||raw.formaPagamento||raw.metodoPagamento||raw.paymentMethod||raw.forma||'');
+    if(method&&!methods.includes(method)&&method!==existingMethod)return err('Confira a forma de pagamento.');
+    if(!validPair(category,subcategory))return err('Selecione a categoria e a subcategoria ou Outros · A classificar.');
+    if(raw.analysis?.items?.length&&amount!==Math.round(Number(raw.valor)*100))return err('Esta compra tem produtos conferidos. Corrija o comprovante na origem para preservar a soma dos itens.');
+    const patch={descricao:description,estabelecimento:merchant,valor:amount/100,data:status==='pendente'?due:ref,status,paymentStatus:status,categoria:category,subcategoria:subcategory,classificationConfirmed:!!input.confirmed&&(category!=='outros'||subcategory!=='nao_identificado')};
+    patch.classificationReviewKey=patch.classificationConfirmed?reviewKey(description,merchant,category,subcategory):'';
+    if(Object.prototype.hasOwnProperty.call(raw,'local'))patch.local=merchant;
+    // Category is independent of payment and whether this record is an obligation.
+    if(status==='pendente'||due){patch.dataVencimento=due;patch.vencimentoOriginal=due;patch.naturezaFinanceira='divida';}
+    else if(raw.dataVencimento||raw.vencimentoOriginal){patch.dataVencimento='';patch.vencimentoOriginal='';if(raw.naturezaFinanceira==='divida')patch.naturezaFinanceira='';}
+    if(status==='pago'){
+      if(paid)patch.dataPagamento=paid;
+      else if(!raw.dataPagamento)delete patch.dataPagamento; // legacy paid item: do not invent actual payment date
+    }else{patch.dataPagamento='';patch.paidAt='';patch.paid_at='';}
+    if(status!=='pago'||method!==existingMethod){
+      patch.forma=status==='pago'?method:'';
+      for(const key of ['pagamento','formaPagamento','metodoPagamento','paymentMethod'])if(Object.prototype.hasOwnProperty.call(raw,key))patch[key]='';
+    }
+    return {ok:true,record:raw,patch};
+  }
+  function remove(store,input){const p=guarded(store,input);return p.ok?{ok:true,record:p.record,status:p.status}:p;}
+  function specific(description,merchant,currentCategory){
+    const a=norm(description),b=norm(merchant),both=a+' '+b;
+    if(/\b(?:moto\s*taxi|mototaxi)\b/.test(both))return {c:'transporte',s:'mototaxi'};
+    if(/\b(?:plano|recarga|chip|conta)\b/.test(a)&&/\b(?:tim|claro|vivo|oi|celular|telefon[eia])\b/.test(both))return {c:'moradia',s:'telefone'};
+    if(/\b(?:chat\s*gpt|gpt|openai)\b/.test(both)&&(/\b(?:assinatura|plano|mensalidade|chat\s*gpt|openai)\b/.test(both))){
+      return currentCategory==='trabalho'||/\b(?:trabalho|profissional|empresa)\b/.test(a)?{c:'trabalho',s:'software_assinaturas'}:{c:'servicos',s:'assinaturas_digitais'};
+    }
+    if(/\b(?:xerox\w*|fotocopia|fotocopias|impressao|copias impressas)\b/.test(both))return {c:'servicos',s:'impressao_copias'};
+    if(/\bperfumes?\b/.test(a)&&!/\b(?:presente|revenda|trabalho)\b/.test(a))return {c:'beleza',s:'perfume'};
+    if(/\b(?:barbearia|corte de cabelo masculino)\b/.test(a))return {c:'beleza',s:'barbearia'};
+    return null;
+  }
+  function reviewKey(description,merchant,c,s){
+    const value=[norm(description),norm(merchant),String(c||''),String(s||'')].join('|');let hash=2166136261;
+    for(let i=0;i<value.length;i++){hash^=value.charCodeAt(i);hash=Math.imul(hash,16777619);}
+    return (hash>>>0).toString(36);
+  }
+  const city=/^[^,\d]{2,60},\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/i;
+  function review(row,validPair){
+    if(!row||row.tipo!=='despesa'||row.obligationSource&&row.obligationSource!=='movement')return null;
+    const c=row.categoria,s=row.subcategoria,desc=String(row.descricao||'').trim(),merchant=String(row.estabelecimento||row.local||'').trim();
+    const suggestion=specific(desc,merchant,c);
+    if(row.classificationConfirmed===false||!validPair(c,s)||c==='outros'&&s==='nao_identificado')return {label:'A classificar',suggestion};
+    if(city.test(desc)||city.test(merchant)||/^(compra no debito|pagamento pix|despesa|compra|gasto)$/.test(norm(desc)))return {label:'Conferir descrição',suggestion};
+    if(suggestion&&(c!==suggestion.c||s!==suggestion.s)&&row.classificationReviewKey!==reviewKey(desc,merchant,c,s))return {label:'Sugestão de categoria',suggestion};
+    if(state(row)==='pago'&&!date(row.dataPagamento||row.paidAt||row.paid_at))return {label:'Data de pagamento a conferir',suggestion:null};
+    return null;
+  }
+  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,review,methods,state});
+})(typeof window!=='undefined'?window:globalThis);
