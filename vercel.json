@@ -33,5 +33,5 @@
     }
   ],
   "installCommand": "npm ci --ignore-scripts --include=dev",
-  "buildCommand": "npm run build:finance && npm ci --prefix experiments/alicerce-vision --ignore-scripts --include=dev && npm --prefix experiments/alicerce-vision test && npm --prefix experiments/alicerce-vision run build && mkdir -p public/vision-lab && cp -R experiments/alicerce-vision/dist/. public/vision-lab/"
+  "buildCommand": "npm run build:finance && bash experiments/alicerce-vision/build-preview.sh"
 }
