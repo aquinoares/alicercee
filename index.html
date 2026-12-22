@@ -2647,6 +2647,14 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 .alicia-tools-menu .alicerce-assistant-prompts{margin:4px 0;padding:4px 8px}
 .alicia-tools-menu .alicerce-assistant-prompt{width:100%;border-radius:9px;min-height:40px}
 .alicia-tools-menu .alicia-tools-divider{border-top:1px solid var(--line);margin:4px 8px}
+.alicia-manual-launches>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:9px 12px;cursor:pointer;list-style:none;border-radius:10px;background:var(--surface2);color:var(--text);font-size:13px;font-weight:750}
+.alicia-manual-launches>summary::-webkit-details-marker{display:none}
+.alicia-manual-launches>summary>span{flex:1}
+.alicia-manual-launches>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.alicia-manual-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0 4px}
+.alicia-tools-menu .alicia-manual-grid .alicia-tools-action{min-width:0;min-height:46px;padding:7px;gap:6px;background:var(--surface2);border:1px solid var(--line);font-size:11px;line-height:1.3;overflow-wrap:anywhere}
+.alicia-tools-menu .alicia-manual-grid .alicia-tools-action .ico{width:15px;height:15px;flex:0 0 15px}
+.alicia-tools-menu .alicia-manual-grid .alicia-tools-action:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .alicerce-assistant-status:not(:empty){display:flex;align-items:center;gap:7px}
 .alicerce-assistant-status:not(:empty)::before{content:"";width:18px;height:18px;flex:0 0 18px;border:1.5px solid #85caff;border-right-color:#ffc08a;border-radius:50%;animation:alicia-orb-rotate 2s linear infinite;transform-origin:center}
 @media(prefers-reduced-motion:reduce){.alicerce-assistant-status:not(:empty)::before{animation:none}}
@@ -6679,7 +6687,7 @@ AlicerceIA.iniciarDigitacaoLauncher=function(text){
   this._launcherAnimationTimer=timer;
 };
 
-document.addEventListener('click',function(event){var menu=document.getElementById('alicia-chat-tools');if(menu&&menu.open&&!menu.contains(event.target))menu.open=false;});
+document.addEventListener('click',function(event){var menu=document.getElementById('alicia-chat-tools');if(menu&&menu.open&&event.target.isConnected!==false&&!event.target.closest?.('[data-alicia-add]')&&!menu.contains(event.target))menu.open=false;});
 function aliciaOrb(){return "<svg class=\"alicia-orb\" viewBox=\"0 0 100 100\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"50\" cy=\"50\" r=\"45\" fill=\"#0c192a\"/><circle cx=\"50\" cy=\"50\" r=\"33\" fill=\"#11243a\" opacity=\".58\"/><g class=\"alicia-orb-spin\"><circle cx=\"50\" cy=\"50\" r=\"35\" fill=\"none\" stroke=\"#456a8c\" stroke-width=\"1.2\"/><path d=\"M 15 50 A 35 35 0 0 0 63 82.5\" fill=\"none\" stroke=\"#85caff\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M 84.7 45 A 35 35 0 0 1 63 82.5\" fill=\"none\" stroke=\"#ffc08a\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"52\" cy=\"15.1\" r=\"2.5\" fill=\"#e2f4ff\"/><circle cx=\"82\" cy=\"35.8\" r=\"1.9\" fill=\"#e2f4ff\"/><circle cx=\"78\" cy=\"71\" r=\"3.2\" fill=\"#ffc08a\"/><circle cx=\"25.2\" cy=\"74.7\" r=\"3\" fill=\"#e2f4ff\"/></g></svg>";}
 
 AlicerceIA.renderCard=function(){
@@ -9127,8 +9135,25 @@ AlicerceIA.experimentar=function(prompt){
   if(input){input.value=prompt;input.focus();}
 };
 
-function renderAssistente(){
+function renderAliciaLaunches(open){
+  const lang=Store.lang||'pt';
+  const label=lang==='en'?'Add manually':lang==='es'?'Añadir manualmente':'Registrar manualmente';
+  const items=[['addGasto','gastos','gasto'],['addEntrada','trend','entrada'],['addEmprestimo','emprestimos','emprestimos'],['addCompromisso','calendario','compromisso'],['addLembrete','alert','lembrete'],['rendaExtra','trend','rendaExtra'],['financiamento','credit','financiamento'],['consorcio','handshake','consorcio'],['insurance','shield','seguroVeiculo']];
+  return '<details id="alicia-manual-launches" class="alicia-manual-launches"'+(open?' open':'')+'><summary>'+icon('plus','ico-sm')+'<span>'+esc(label)+'</span>'+icon('chevronDown','ico-sm')+'</summary><div class="alicia-manual-grid">'+items.map(([route,ico,key])=>'<button type="button" class="alicia-tools-action" data-launch-route="'+route+'" onclick="go(\''+route+'\')">'+icon(ico,'ico-sm')+'<span>'+esc(t(key))+'</span></button>').join('')+'</div></details>';
+}
+function aliciaAbrirLancamentos(){
+  const tools=document.getElementById('alicia-chat-tools'),manual=document.getElementById('alicia-manual-launches');
+  if(!tools||!manual)return false;
+  tools.open=true;manual.open=true;
+  const menu=tools.querySelector('.alicia-tools-menu');
+  if(menu)menu.scrollTop=0;
+  tools.querySelector('summary')?.scrollIntoView?.({block:'nearest'});
+  return true;
+}
+function renderAssistente(forceOpenLaunchMenu=false){
   AlicerceIA._resetUser();
+  const openLaunchMenu=forceOpenLaunchMenu||Store.screenData?.openLaunchMenu===true;
+  if(Store.screenData?.openLaunchMenu===true)delete Store.screenData.openLaunchMenu;
   var lang=Store.lang||'pt';
   var copy={
     pt:{subtitle:'Sua assistente financeira',placeholder:'Digite sua mensagem...',send:'Enviar',camera:'Enviar foto',mic:'Usar microfone do teclado',voiceOn:'Desativar voz',voiceOff:'Ativar voz',voiceTitle:'Para gerar o áudio, o serviço recebe o texto da resposta atual e um identificador técnico da conta; não recebe o histórico.',suggestions:'Perguntas para começar',prompts:['Quanto gastei este mês?','Onde gastei mais?','Compare com o mês passado','Quanto gastei com supermercado?','Quais gastos ainda precisam de contexto?'],listen:'Ouvir resposta',stop:'Parar',voiceUnavailable:'O serviço remoto de voz não está disponível. O texto continua disponível.',voiceError:'Não foi possível gerar a voz da Alicia. Você ainda pode ler a resposta.',back:'Início',financial:'Visão financeira',financialTitle:'Abrir relatórios e PDF',clear:'Limpar conversa'},
@@ -9232,7 +9257,7 @@ function renderAssistente(){
   if(messages.at(-1)?.ocrRetry){
     if(hasDocument)html+='<p class="ocr-hint">A última imagem não foi reconhecida. Os comprovantes anteriores continuam na fila.</p>';
     html+='<div class="ocr-retry"><button type="button" onclick="AlicerceIA.solicitarFoto(\'camera\')">Nova foto</button><button type="button" onclick="AlicerceIA.solicitarFoto(\'gallery\')">Galeria</button>';
-    if(messages.at(-1)?.ocrRetry)html+='<button type="button" onclick="go(\'add\')">Digitar gasto</button>';
+    if(messages.at(-1)?.ocrRetry)html+='<button type="button" onclick="go(\'addGasto\')">Digitar gasto</button>';
     html+='</div>';
   }
   if(!hasDocument)html+=AlicerceIA.renderRevisaoGastosV2();
@@ -9248,7 +9273,8 @@ function renderAssistente(){
   html+='<form class="alicerce-assistant-composer" onsubmit="AlicerceIA.enviarMensagem();return false;">';
   html+='<input type="file" id="alicerce-assistant-photo" accept="image/jpeg,image/png,image/webp,image/bmp" capture="environment" style="display:none" onchange="AlicerceIA.processarFoto(this)">';
   html+='<input type="file" id="alicerce-assistant-gallery" accept="image/jpeg,image/png,image/webp,image/bmp" style="display:none" onchange="AlicerceIA.processarFoto(this)">';
-  html+='<details class="alicia-tools" id="alicia-chat-tools" onkeydown="if(event.key===\'Escape\'){this.open=false;this.querySelector(\'summary\').focus()}"><summary id="alicia-chat-plus" aria-label="Abrir ferramentas da Alicia">+</summary><div class="alicia-tools-menu" aria-label="Ferramentas da Alicia" onclick="if(event.target.closest(\'button\'))this.parentElement.open=false;">';
+  html+='<details class="alicia-tools" id="alicia-chat-tools"'+(openLaunchMenu?' open':'')+' onkeydown="if(event.key===\'Escape\'){this.open=false;this.querySelector(\'summary\').focus()}"><summary id="alicia-chat-plus" aria-label="Abrir ferramentas da Alicia">+</summary><div class="alicia-tools-menu" aria-label="Ferramentas da Alicia" onclick="if(event.target.closest(\'button\'))this.parentElement.open=false;">';
+  html+=renderAliciaLaunches(openLaunchMenu)+'<div class="alicia-tools-divider"></div>';
   html+='<button class="alicerce-assistant-camera" type="button" aria-label="Anexar comprovante da galeria" title="Anexar comprovante da galeria" onclick="AlicerceIA.solicitarFoto(\'gallery\')">'+icon('file')+'<span>Galeria e comprovantes</span></button>';
   if(Store.lang==='pt')html+='<label class="alicia-tools-action"><input id="nfce-session" type="checkbox" style="width:18px;height:18px" '+(AlicerceIA._scanChoice?.online?'checked ':'')+'onchange="AlicerceIA._scanChoice={owner:String(Store.userId),online:this.checked}">Consultar QR na SEFAZ-SP nesta sessão (só o link)</label>';
   html+='<button class="alicerce-assistant-mic" id="alicerce-assistant-mic" type="button" aria-label="'+esc(ui.mic)+'" title="'+esc(ui.mic)+'" aria-pressed="false" onclick="AlicerceIA.toggleMicrofone()"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"></path></svg><span>'+esc(ui.mic)+'</span></button>';
@@ -10814,7 +10840,18 @@ function showToast(msg,undoCb){
   }catch(e){}
 }
 
-function go(screen,data){clearAllTimers();if(screen!=='assistente'&&typeof AlicerceIA!=='undefined'&&typeof AlicerceIA.pararReconhecimento==='function')AlicerceIA.pararReconhecimento(true);if(screen!=='assistente'&&typeof AlicerceIA!=='undefined'&&typeof AlicerceIA.pararAudio==='function')AlicerceIA.pararAudio();Store.screen=screen;Store.screenData=data||null;render()}
+function alicerceCanonicalRoute(screen,data){
+  if(screen==='add')return {screen:'assistente',data:{openLaunchMenu:true}};
+  if(screen==='cartoes')return {screen:'gastos',data:{...(data||{}),gastosView:'cardHistory'}};
+  return {screen,data:data||null};
+}
+function go(screen,data){
+  if(screen==='add'&&Store.screen==='assistente'&&aliciaAbrirLancamentos())return;
+  const launchRequested=screen==='add';
+  const route=alicerceCanonicalRoute(screen,data);screen=route.screen;data=route.data;
+  clearAllTimers();if(screen!=='assistente'&&typeof AlicerceIA!=='undefined'&&typeof AlicerceIA.pararReconhecimento==='function')AlicerceIA.pararReconhecimento(true);if(screen!=='assistente'&&typeof AlicerceIA!=='undefined'&&typeof AlicerceIA.pararAudio==='function')AlicerceIA.pararAudio();Store.screen=screen;Store.screenData=data||null;render();
+  if(launchRequested)aliciaAbrirLancamentos();
+}
 
 /* =============================================================
    SECTION 13: RENDER
@@ -10871,6 +10908,10 @@ function render(){
     if(Store.screen!=='trafegoModerar')window.__tfModerationViewAuthorizedUser='';
     const app=document.getElementById('app');
     if(!app)return;
+    if(Store.screen==='add'||Store.screen==='cartoes'){
+      const route=alicerceCanonicalRoute(Store.screen,Store.screenData);
+      Store.screen=route.screen;Store.screenData=route.data;
+    }
     function applyPremiumSkin(){const route=String(Store.screen||'');app.setAttribute('data-al-screen',route);app.setAttribute('data-al-skin',["login","passwordRecovery"].includes(route)?'auth':["home","assistente","beneficios","gastos","cartoes","cartoesExtras","addCard","editCard","cardDetail","compraExistente","novaCompra","emprestimos","loanDetail","calendario","visao"].includes(route)?'custom':'unified');}
     applyPremiumSkin();
     const loading=document.getElementById('loading');
@@ -10924,7 +10965,7 @@ if(Store.screen==='home'){
 
 function renderHeader(){
   const n=getAlerts().length,b=n?'<span style="position:absolute;top:0;right:0;background:var(--negative);color:var(--on-accent);border-radius:10px;min-width:16px;padding:0 4px;font-size:10px">'+(n>9?'9+':n)+'</span>':'';
-  return '<div class="header"><button class="header-btn" onclick="toggleMenu()" aria-label="Menu">'+icon('menu')+'</button><div class="logo-text">'+t('app')+'</div><div style="display:flex;align-items:center;gap:4px"><button class="header-btn" onclick="go(\'add\')" aria-label="Adicionar">'+icon('plus')+'</button><button class="header-btn" style="position:relative" onclick="go(\'alerts\')" aria-label="'+t('alerta')+'">'+icon('bell')+b+'</button></div></div>';
+  return '<div class="header"><button class="header-btn" onclick="toggleMenu()" aria-label="Menu">'+icon('menu')+'</button><div class="logo-text">'+t('app')+'</div><div style="display:flex;align-items:center;gap:4px"><button class="header-btn" data-alicia-add onclick="go(\'add\')" aria-label="Adicionar">'+icon('plus')+'</button><button class="header-btn" style="position:relative" onclick="go(\'alerts\')" aria-label="'+t('alerta')+'">'+icon('bell')+b+'</button></div></div>';
 }
 function renderBottomNav(){
   // Cartões fica acessível nos contextos de dívida e lançamento, não na navegação principal.
@@ -11185,7 +11226,7 @@ function renderMenu(){
     const lang=Store.lang||'pt';
     const labels=lang==='en'?['Finances','Services','Account','Menu','Close menu']:lang==='es'?['Finanzas','Servicios','Cuenta','Menú','Cerrar menú']:['Finanças','Serviços','Minha conta','Menu','Fechar menu'];
     const groups=[
-      {title:labels[0],items:[{id:'home',label:t('home'),icon:'home'},{id:'visao',label:t('visaoFinanceira'),icon:'visao'},{id:'assistente',label:'Alicia',orb:true},{id:'gastos',label:t('gastos'),icon:'gastos'},{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'emprestimos',label:t('emprestimos'),icon:'emprestimos'},{id:'calendario',label:t('calendario'),icon:'calendario'},{id:'add',label:t('add'),icon:'add'}]},
+      {title:labels[0],items:[{id:'home',label:t('home'),icon:'home'},{id:'visao',label:t('visaoFinanceira'),icon:'visao'},{id:'assistente',label:'Alicia',orb:true},{id:'gastos',label:t('gastos'),icon:'gastos'},{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'emprestimos',label:t('emprestimos'),icon:'emprestimos'},{id:'calendario',label:t('calendario'),icon:'calendario'}]},
       {title:labels[1],items:[{id:'planos',label:lang==='en'?'Plans':lang==='es'?'Planes':'Planos',icon:'trend'},{id:'indicacoes',label:'Indique e ganhe',icon:'whatsapp'},{id:'atualizacoes',label:lang==='en'?'Updates':lang==='es'?'Actualizaciones':'Atualizações',icon:'bell'},{id:'trafego',label:t('trafegoClientes'),icon:'megafone',trafego:true}]},
       {title:labels[2],items:[{id:'config',label:t('config'),icon:'config'},{id:'conta',label:t('minhaConta'),icon:'conta'},{id:'politicas',label:t('alPolMenu'),icon:'shield'}]}
     ];
@@ -13324,8 +13365,9 @@ function changeGastosWorkspace(view){
   render();
 }
 function renderGastos(){
-  const now=Clock.now();
   const filter=Store.screenData||{};
+  if(filter.gastosView==='cardHistory')return renderCartoes();
+  const now=Clock.now();
   const selectedMonth=Number(filter.month);
   const selectedYear=Number(filter.year);
   const month=Number.isInteger(selectedMonth)&&selectedMonth>=1&&selectedMonth<=12?selectedMonth:now.getMonth()+1;
@@ -13928,7 +13970,8 @@ function renderCartoes(){
   let html='<div class="content cc2-page cc2-redesign ccr-page al-cartoes-premium">';
   html+='<div class="ccr-head">';
   html+='<div class="ccr-head-txt">';
-  html+='<div class="ccr-kicker">ALICERCE</div><h1 class="ccr-title">'+t('cartoesTitulo')+'</h1>';
+  html+='<button type="button" class="btn btn-secondary btn-sm" onclick="go(\'gastos\',{gastosView:\'debts\'})">'+icon('back','ico-sm')+' '+esc(t('gastos'))+'</button>';
+  html+='<h1 class="ccr-title">'+(Store.lang==='en'?'Card statements and installments':Store.lang==='es'?'Facturas y cuotas':'Faturas e parcelas')+'</h1>';
   html+='<div class="ccr-sub">'+cards.length+' '+t('cartoes')+'</div>';
   html+='</div>';
   html+='<div class="ccr-head-acts">';
@@ -14025,7 +14068,7 @@ function cc2ToggleOlho(){
     if(!Store.settings)Store.settings={};
     Store.settings.ocultarValores=!cc2Ocultar();
     Store.save();
-    if(Store.screen==='cartoes')render();
+    if(Store.screen==='cartoes'||(Store.screen==='gastos'&&Store.screenData?.gastosView==='cardHistory'))render();
   }catch(e){}
 }
 function cc2ChangeMonth(dir){
@@ -14034,8 +14077,8 @@ function cc2ChangeMonth(dir){
     let y=Number(sd.ym.slice(0,4)),m=Number(sd.ym.slice(5,7))-1;
     m+=dir;
     if(m>11){m=0;y++}if(m<0){m=11;y--}
-    Store.screenData={cardId:sd.cardId||cc2CartaoAtualId(),ym:y+'-'+String(m+1).padStart(2,'0')};
-    if(Store.screen==='cartoes'||Store.screen==='cartoesExtras')render();
+    Store.screenData={...(Store.screenData||{}),cardId:sd.cardId||cc2CartaoAtualId(),ym:y+'-'+String(m+1).padStart(2,'0')};
+    if(Store.screen==='cartoes'||Store.screen==='cartoesExtras'||(Store.screen==='gastos'&&Store.screenData?.gastosView==='cardHistory'))render();
   }catch(e){}
 }
 function cc2CartaoAtualId(){
@@ -17547,22 +17590,8 @@ function deleteAccountData(){
 function alAddPremiumHead(title,ico,back,sub){
   return '<div class="al-add-head"><button type="button" class="al-add-back" onclick="go(\''+back+'\')" aria-label="'+esc(t('voltar'))+'">'+icon('back','ico-sm')+'</button><div class="al-add-head-copy"><span class="al-add-kicker">ALICERCE</span><h2>'+esc(title)+'</h2>'+(sub?'<p>'+esc(sub)+'</p>':'')+'</div><button type="button" class="al-add-orb" onclick="go(\'assistente\')" aria-label="Conversar com Alicia">'+aliciaOrb()+'</button></div>';
 }
-function renderAdd(){
-  const groups=[
-    {title:Store.lang==='en'?'Daily records':Store.lang==='es'?'Registros diarios':'Dia a dia',items:[['addGasto','gastos',t('gasto'),t('registrarPagou')],['addEntrada','trend',t('entrada'),t('registrarRecebeu')],['addEmprestimo','emprestimos',t('emprestimos'),t('empresteiPeguei')],['addCompromisso','calendario',t('compromisso'),t('algoFuturo')],['addLembrete','alert',t('lembrete'),t('algoLembrar')]]},
-    {title:Store.lang==='en'?'Planning and protection':Store.lang==='es'?'Planificación y protección':'Planejamento e proteção',items:[['rendaExtra','trend',t('rendaExtra'),''],['financiamento','credit',t('financiamento'),''],['consorcio','handshake',t('consorcio'),''],['insurance','shield',t('seguroVeiculo'),'']]}
-  ];
-  let html='<div class="content al-add-premium al-add-menu">'+alAddPremiumHead(t('oQueAdicionar'),'plus','home','');
-  groups.forEach(function(group){
-    html+='<section class="al-add-group"><h3>'+esc(group.title)+'</h3><div class="al-add-list">';
-    group.items.forEach(function(item){
-      const [scr,ic,nm,sub]=item;
-      html+='<button type="button" class="al-add-option list-item" onclick="go(\''+scr+'\')"><span class="al-add-icon">'+icon(ic,'ico-sm')+'</span><span class="al-add-option-copy"><strong>'+esc(nm)+'</strong>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</span><span class="al-add-chevron">'+icon('arrowRight','ico-sm')+'</span></button>';
-    });
-    html+='</div></section>';
-  });
-  return html+'</div>';
-}
+// Compatibility for old links and diagnostics; the standalone picker now lives in Alicia.
+function renderAdd(){return renderAssistente(true);}
 
 /* ADD GASTO */
 function selectGastoCardType(tipo){

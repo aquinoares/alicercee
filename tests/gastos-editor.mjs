@@ -108,3 +108,37 @@ navStore.cards=[];navStore.installments=[{id:'legacy',userId:'qa',tipo:'cartao',
 assert.match(html,/case 'cartoes':return renderCartoes\(\)/);
 assert.match(html,/Compra no crédito salva na fatura\.'\);\s*go\('gastos',\{gastosView:'debts'\}\)/);
 console.log('Simplified navigation: no dedicated Card tab or drawer, legacy own-account access in debts, card ledger untouched.');
+
+// Consolidated manual entry inside Alicia, with old card URLs opening a contextual Gastos view.
+const launchFrom=html.indexOf('function renderAliciaLaunches('),launchTo=html.indexOf('/* =============================================================\n   ALICERCE IA — camada estatistica',launchFrom);
+const routeFrom=html.indexOf('function alicerceCanonicalRoute('),routeTo=html.indexOf('/* =============================================================\n   SECTION 13:',routeFrom);
+const cardActionsFrom=html.indexOf('function cc2ToggleOlho('),cardActionsTo=html.indexOf('function cc2CartaoAtualId(',cardActionsFrom);
+assert.ok(launchFrom>=0&&launchTo>launchFrom&&routeFrom>=0&&routeTo>routeFrom);
+let renders=0,toolsPresent=false;
+const menu={scrollTop:10},summary={scrollIntoView(){}},tools={open:false,querySelector:s=>s==='summary'?summary:menu},manual={open:false};
+const newStore={lang:'pt',userId:'qa',screen:'home',screenData:null};
+const newContext=vm.createContext({Store:newStore,t:x=>x,esc:String,icon:()=>'',aliciaOrb:()=>'',window:{},
+  AlicerceIA:{_resetUser(){},_messages:[],_welcomeTypingStarted:true,mensagemAbertura:()=> 'Bem-vindo',renderRevisaoGastosV2:()=>'',_voiceEnabled:()=>false},
+  document:{getElementById:id=>toolsPresent?(id==='alicia-chat-tools'?tools:id==='alicia-manual-launches'?manual:null):null},
+  clearAllTimers(){},render(){renders++},Clock:{today:()=> '2026-12-22'},cc2CartaoAtualId:()=> 'card-1'});
+vm.runInContext(html.slice(launchFrom,launchTo)+html.slice(routeFrom,routeTo)+html.slice(cardActionsFrom,cardActionsTo),newContext);
+const launchRoutes=['addGasto','addEntrada','addEmprestimo','addCompromisso','addLembrete','rendaExtra','financiamento','consorcio','insurance'];
+const closedChat=newContext.renderAssistente();
+assert.match(closedChat,/id="alicia-chat-tools" onkeydown/);
+assert.match(closedChat,/id="alicia-manual-launches" class="alicia-manual-launches"><summary>/);
+assert.deepEqual([...closedChat.matchAll(/data-launch-route="([^"]+)"/g)].map(m=>m[1]),launchRoutes);
+assert.match(closedChat,/id="alicerce-assistant-camera"/);assert.match(closedChat,/id="alicerce-assistant-gallery"/);
+newContext.go('add');
+assert.equal(newStore.screen,'assistente');assert.equal(newStore.screenData.openLaunchMenu,true);
+const openChat=newContext.renderAssistente();assert.match(openChat,/id="alicia-chat-tools" open/);assert.match(openChat,/id="alicia-manual-launches" class="alicia-manual-launches" open/);
+assert.equal(newStore.screenData.openLaunchMenu,undefined);
+toolsPresent=true;const beforeRenders=renders;
+newContext.go('add');assert.equal(renders,beforeRenders);assert.equal(tools.open,true);assert.equal(manual.open,true);assert.equal(menu.scrollTop,0);
+for(const name of launchRoutes){newContext.go(name);assert.equal(newStore.screen,name);}
+newContext.go('cartoes',{cardId:'card-1',ym:'2026-12'});
+assert.equal(newStore.screen,'gastos');assert.equal(newStore.screenData.gastosView,'cardHistory');assert.equal(newStore.screenData.cardId,'card-1');
+newContext.cc2ChangeMonth(1);assert.equal(newStore.screenData.ym,'2027-01');assert.equal(newStore.screenData.gastosView,'cardHistory');
+navContext.renderCartoes=()=>'<section>Card statement detail</section>';
+navStore.screenData={gastosView:'cardHistory'};assert.match(navContext.renderGastos(),/Card statement detail/);
+assert.match(html,/function renderAdd\(\)\{return renderAssistente\(true\);\}/);
+console.log('Unified Alicia launch menu: all 9 manual paths, camera, old add links, no same-chat rerender, card history remains in Gastos across months.');
