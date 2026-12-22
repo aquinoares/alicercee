@@ -226,7 +226,7 @@
       paid=labeled(lines,/\b(?:valor\s*pago|total\s*pago|valor\s*recebido)\s*[:\-]?\s*/,money,excluded);
       when=labeled(lines,/\b(?:data\s*(?:da\s*compra|de\s*emissao)?|emissao|emitid[oa]\s*em)\s*[:\-]?\s*/,dates);
       if(!when.value&&!when.conflict)when=unique(lines.flatMap(dates));
-      const candidate=lines.slice(0,8).find(l=>/super\s*[mn]ercad|mercado|atacadao|assai|padaria/i.test(norm(l))&&!/cnpj|cpf|endereco|rua|avenida|nota fiscal|danfe|cupom|documento auxiliar|chave|protocolo/.test(norm(l))&&!/\d{4,}/.test(l)&&l.length<=80);
+      const candidate=lines.slice(0,8).find(l=>/super\s*[mn]ercad|mercado|atacadao|assai|padaria|comercio\s+de\s+generos\s+alimenticios/i.test(norm(l))&&!/cnpj|cpf|endereco|rua|avenida|nota fiscal|danfe|cupom|documento auxiliar|chave|protocolo/.test(norm(l))&&!/\d{4,}/.test(l)&&l.length<=80);
       merchant=candidate||'';
       if(/\b(?:cartao\s+de\s+debito|cartao\s+debito|debito)\b/.test(n)&&!/\bcredito\b/.test(n)){
         method='debito';
@@ -234,7 +234,7 @@
       }
     }
     const conflict=total.conflict||paid.conflict||!!(total.value&&paid.value&&total.value!==paid.value);
-    const food=(kind==='receipt'||kind==='debit')&&merchant&&!/\bmercado\s*(?:livre|pago)\b/.test(norm(merchant))&&/\b(?:supermercad\w*|mercad\w*|atacad\w*|assai|padaria)\b/.test(norm(merchant))?(/padaria/i.test(merchant)?'padaria':'mercado'):'';
+    const food=(kind==='receipt'||kind==='debit')&&merchant&&!/\bmercado\s*(?:livre|pago)\b/.test(norm(merchant))&&/\b(?:supermercad\w*|mercad\w*|atacad\w*|assai|padaria|comercio de generos alimenticios)\b/.test(norm(merchant))?(/padaria/i.test(merchant)?'padaria':'mercado'):'';
     const barberPix=kind==='pix'&&lines.some(l=>/^identificador\s*:\s*barbearia$/.test(norm(l)));
     return {kind,purpose:barberPix?'Barbearia':'',amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,location,category:food?'comida':kind==='bill'?'moradia':barberPix&&direction==='out'?'beleza':'',subcategory:food||(kind==='bill'?(water&&!energy?'agua':'energia'):barberPix&&direction==='out'?'barbearia':''),direction,state,method};
   }

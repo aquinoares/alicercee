@@ -36,7 +36,7 @@ export default async function nfce(req,res){
     if(globalThis.AlicerceNfceSP.rejected(html))return res.status(502).json({available:false,reason:'portal_rejected'});
     const text=globalThis.AlicerceNfceSP.plain(html.includes('\uFFFD')?bytes.toString('latin1'):html);
     const note=globalThis.AlicerceNfceSP.parse(text,qr.key);
-    if(!note)return fail(422);
+    if(!note||!globalThis.AlicerceNfceSP.matchesOffline(note,qr))return fail(422);
     return res.status(200).json(note);
   }catch{return fail(502)}
 }

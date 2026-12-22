@@ -35,9 +35,34 @@ function records(){
   }
   return notes;
 }
+// Thermal DANFE format: item/order + barcode + description on one line,
+// quantity / unit / unit price / optional tax flag / line total on the next.
+// Require all numbered rows, a declared item count and quantity×price agreement.
+function thermalItems(lines){
+  const countLine=lines.find(l=>/^(?:qtde|qtd|quantidade)\.?\s+total\s+de\s+itens\s*[:.]?\s*\d+$/i.test(norm(l)));
+  if(!countLine)return [];
+  const count=Number(countLine.match(/\d+$/)?.[0]),out=[];
+  if(!Number.isInteger(count)||count<1||count>120)return [];
+  const valuePattern='(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)[,.]\\d{2}';
+  const rowPattern=new RegExp('^(\\d{1,3})\\s+(\\d{4,14})\\s+(.+?)(?:\\s+('+valuePattern+'))?$','u');
+  const detailPattern=new RegExp('^(\\d+(?:[,.]\\d{1,3})?)\\s*(UN|KG|LT|L|PC|CX|PCT)\\s*[xX×]\\s*('+valuePattern+')(?:\\s+[A-Z]{1,3}\\d{0,2})?(?:\\s+('+valuePattern+'))?$','i');
+  const cents=v=>v?(v.includes(',')?num(v):/^\d+\.\d{2}$/.test(v)?Number(v):null):null;
+  for(let i=0;i<lines.length;i++){
+    const m=lines[i].match(rowPattern);if(!m)continue;
+    const [,order,code,name,headerTotal]=m,detail=(lines[i+1]||'').match(detailPattern);
+    if(Number(order)!==out.length+1||!detail||!/[\p{L}]/u.test(name)||name.length<3||name.length>115||/cpf|cnpj|@|\d{11}/i.test(name))return [];
+    const quantity=Number(detail[1].replace(',','.')),unit=detail[2].toUpperCase(),unitPrice=cents(detail[3]),a=cents(headerTotal),b=cents(detail[4]);
+    if(a!==null&&b!==null&&Math.abs(a-b)>.001)return [];
+    const total=a??b;
+    if(!Number.isFinite(quantity)||quantity<=0||quantity>10000||!(unitPrice>0)||!(total>0)||Math.abs(quantity*unitPrice-total)>.011)return [];
+    out.push({name:clean(name),code,quantity,total,unit,unitPrice,folder:folder(name)});i++;
+  }
+  return out.length===count?out:[];
+}
 function parse(raw){
 var lines=String(raw||'').replace(/\r/g,'').split('\n').map(function(line){return line.trim().replace(/\s+/g,' ')}).filter(Boolean);
-var items=[];
+var items=thermalItems(lines);
+if(items.length)return items;
 for(var i=0;i<lines.length;i++){
 var title=lines[i],n=norm(title);
 if(/^(qtde|qtd|vl\.|valor|total|documento|cnpj|cpf|chave|tributos|pagamento|troco|desconto|subtotal|consumidor)/.test(n))continue;

@@ -17,8 +17,18 @@
         u.username||u.password||u.pathname.toLowerCase()!==new URL(portal).pathname.toLowerCase()||
         u.searchParams.size!==1)return null;
       const p=(u.searchParams.get('p')||'').trim(),key=p.slice(0,44);
-      if(!validKey(key)||!/^\d{44}\|(?:2\|1\|\d{1,6}\|[a-f0-9]{40}|3\|1)$/i.test(p))return null;
-      return {key,url:portal+'?p='+p};
+      if(!validKey(key)||u.hash)return null;
+      if(/^\d{44}\|(?:2\|1\|\d{1,6}\|[a-f0-9]{40}|3\|1)$/i.test(p)){
+        return {key,url:portal+'?p='+p};
+      }
+      // DANFE QR v2 offline contingency: exact production format, not an authorization.
+      const m=p.match(/^\d{44}\|2\|1\|(\d{2})\|(\d{1,13}\.\d{2})\|([a-f0-9]{56})\|([1-9]\d{0,5})\|([a-f0-9]{40})$/i);
+      if(!m||key[34]!=='9')return null;
+      const date='20'+key.slice(2,4)+'-'+key.slice(4,6)+'-'+m[1];
+      const parsed=new Date(date+'T00:00:00Z');
+      const amountCents=Number(m[2].replace('.',''));
+      if(!Number.isFinite(+parsed)||parsed.toISOString().slice(0,10)!==date||!Number.isSafeInteger(amountCents)||amountCents<=0||amountCents>100000000)return null;
+      return {key,url:portal+'?p='+p,offline:true,date,amountCents};
     }catch{return null}
   }
   function plain(html){
@@ -94,8 +104,22 @@
     if(items.reduce((sum,it)=>sum+Math.round(it.total*100),0)===note.amountCents)note.items=items;
     return note;
   }
+  function matchesOffline(note,qr){
+    return !qr?.offline||!!note&&note.key===qr.key&&note.amountCents===qr.amountCents&&(!note.date||note.date===qr.date);
+  }
+  // Local fallback: use only explicitly encoded fields. Do not infer/store payment
+  // type, merchant, products or authorization from a structurally valid QR.
+  function offlineNote(qr,doc,items=[]){
+    qr=qr?.url?link(qr.url):null;
+    if(!qr?.offline)return null;
+    const receipt=doc?.kind==='receipt'?doc:null;
+    const amountConflict=!!(receipt?.conflict||(receipt?.amountCents!=null&&receipt.amountCents!==qr.amountCents));
+    const dateConflict=!!(receipt?.dateConflict||(receipt?.date&&receipt.date!==qr.date));
+    const safeItems=!amountConflict&&!dateConflict&&Array.isArray(items)&&items.length<=200&&items.every(it=>it?.name&&it.unit&&Number.isFinite(it.quantity)&&it.quantity>0&&Number.isFinite(it.unitPrice)&&it.unitPrice>0&&Number.isFinite(it.total)&&it.total>0&&Math.abs(it.quantity*it.unitPrice-it.total)<.021)&&items.reduce((n,it)=>n+Math.round(it.total*100),0)===qr.amountCents?items:[];
+    return {key:qr.key,amountCents:amountConflict?null:qr.amountCents,date:dateConflict?'':qr.date,merchant:amountConflict||dateConflict?'':receipt?.merchant||'',items:safeItems,discount:0,paper:true,localQr:true,conflict:amountConflict||dateConflict};
+  }
   function rejected(text){
     return /the requested url was rejected|<title>\s*request rejected\s*<\/title>/i.test(text);
   }
-  root.AlicerceNfceSP=Object.freeze({link,parse,plain,screenshot,rejected});
+  root.AlicerceNfceSP=Object.freeze({link,parse,plain,screenshot,rejected,matchesOffline,offlineNote});
 })(globalThis);

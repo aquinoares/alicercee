@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import '../assets/nfce-sp.js';
+import '../assets/alicerce-documents-v2.js';
+globalThis.window=globalThis;
+await import('../assets/alicia-consumo-pastas.js');
+import '../assets/alicerce-receipt-vision.js';
+const N=globalThis.AlicerceNfceSP,V=globalThis.AlicerceReceiptVision,D=globalThis.AlicerceDocumentsV2,C=globalThis.AlicerceConsumo;
+const base='3526121234567800019965807000000123912345678';
+assert.equal(base.length,43);
+const sum=[...base].reverse().reduce((a,b,i)=>a+Number(b)*(2+i%8),0)%11;
+const key=base+(sum<2?0:11-sum);
+assert.equal(key[34],'9');
+const prefix='https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=';
+const url=prefix+key+'|2|1|12|78.63|'+'a'.repeat(56)+'|1|'+'b'.repeat(40);
+const qr=N.link(url);
+assert.equal(qr?.offline,true);
+assert.equal(qr.date,'2026-12-12');
+assert.equal(qr.amountCents,7863);
+for(const bad of [url.replace('|12|','|32|'),url.replace('|1|12|','|2|12|'),url.replace('|78.63|','|0.00|'),url.replace('|78.63|','|78,63|'),url.replace('a'.repeat(56),'a'.repeat(55)),url.replace('www.','evil.'),url+'&other=1',url+'#fragment',url.replace(key,key.slice(0,-1)+((Number(key.at(-1))+1)%10))])assert.equal(N.link(bad),null);
+let note=N.offlineNote(qr,null);
+assert.deepEqual({amount:note.amountCents,date:note.date,items:note.items,merchant:note.merchant,localQr:note.localQr},{amount:7863,date:'2026-12-12',items:[],merchant:'',localQr:true});
+assert.equal(N.matchesOffline({key,amountCents:7863,date:'2026-12-12'},qr),true);
+assert.equal(N.matchesOffline({key,amountCents:7864,date:'2026-12-12'},qr),false);
+const conflict=N.offlineNote(qr,{kind:'receipt',amountCents:789,date:'2026-12-13',merchant:'Mercado'});
+assert.equal(conflict.amountCents,null);assert.equal(conflict.date,'');assert.equal(conflict.conflict,true);
+const products=[['ARROZ',725],['FEIJAO',610],['DETERGENTE',350],['VASSOURA',1400],['QUEIJO',1495],['SUCO',560],...Array.from({length:7},()=>['LAMEN',389])];
+const brl=n=>(n/100).toFixed(2).replace('.',',');
+const body=products.map(([name,n],i)=>String(i+1).padStart(3,'0')+' '+String(1000000000000+i)+' '+name+'\n1,000UN x '+brl(n)+' F '+brl(n)).join('\n');
+const raw='COMERCIO DE GENEROS ALIMENTICIOS TESTE\nCNPJ: 12.345.678/0001-99\nDANFE NFC-e\n'+body+'\nQTDE TOTAL DE ITENS 013\nVALOR TOTAL R$ 78,63\nEMISSAO: 12/12/2026';
+assert.equal(D.parse(raw).merchant,'COMERCIO DE GENEROS ALIMENTICIOS TESTE');
+assert.equal(C.parse(raw).length,13);
+assert.equal(C.parse(raw).reduce((n,it)=>n+Math.round(it.total*100),0),7863);
+assert.equal(C.parse(raw.replace('1,000UN x 7,25 F 7,25','1,000UN x 7,25 F 6,25')).length,0);
+assert.equal(C.parse(raw.replace('QTDE TOTAL DE ITENS 013','QTDE TOTAL DE ITENS 014')).length,0);
+const reading=V.readText(raw,qr);assert.equal(reading.items.length,13);
+const complete=N.offlineNote(qr,reading.doc,reading.items);assert.equal(complete.items.length,13);
+const conflictRead=V.pickText(reading,V.readText(raw.replace('78,63','78,64'),qr),qr);
+assert.equal(conflictRead.doc.conflict,true);assert.equal(conflictRead.items.length,0);
+assert.equal(N.offlineNote(qr,conflictRead.doc,conflictRead.items).amountCents,null);
+const tiles=V.tiles(710,1536);assert.ok(tiles.length<=72);assert.ok(tiles.every(t=>t.x+t.width<=710&&t.y+t.height<=1536&&t.size<=1000));
+const pixels=new Uint8ClampedArray(710*1536*4);let calls=0;
+assert.equal(await V.scanTiles(pixels,710,1536,()=>({data:++calls===2?url:'https://example.com'}),{maxMs:10000}),url);
+assert.equal(calls,2);
+assert.equal(await V.scanTiles(pixels,710,1536,()=>{throw Error('not called')},{cancel:()=>true}),'');
+const raster=new Uint8ClampedArray(300*600*4);
+for(let y=0;y<600;y++)for(let x=0;x<300;x++){const i=(y*300+x)*4,inside=x>70&&x<230&&y>60&&y<540;raster[i]=inside?215:150;raster[i+1]=inside?215:100;raster[i+2]=inside?215:70;raster[i+3]=255;}
+assert.ok(V.paperQuad(raster,300,600));
+const enhanced=V.enhance(raster,300,600);
+assert.ok(enhanced.width*enhanced.height<=3300000);
+assert.equal(enhanced.data.length,enhanced.width*enhanced.height*4);
+// Execute the actual photo orchestration in an isolated VM. No renderer, account,
+// network, or financial writes: verify the real handoff to the review boundary.
+const index=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const start=index.indexOf('AlicerceIA.processarFoto=');const code=index.slice(start,index.indexOf('\n};',start)+3);
+let draft;
+const IA={_resetUser(){},_capturarCamposDocumentoV2(){},_scanQRCodeFile:async()=>url,
+  _loadPhotoOcr:async()=>({createWorker:async()=>({recognize:async()=>({data:{text:'unreadable'}}),setParameters:async()=>{},terminate:async()=>{}})}),
+  revisarFiscal:async(n)=>{draft=n},_mostrarDocumentoV2(){assert.fail('should use QR fallback')},_responderOcrIndeterminado(){assert.fail('must recover QR')},_validarQRNfce:()=>({key})};
+const ctx=vm.createContext({AlicerceIA:IA,Store:{userId:'synthetic',screen:'assistente'},window:{AlicerceNfceSP:N,AlicerceReceiptVision:{...V,enhanceFile:async()=>null},AlicerceDocumentsV2:D},document:{getElementById:()=>null},console});
+vm.runInContext(code,ctx);
+await IA.processarFoto({files:[{type:'image/webp',size:100}],dataset:{},value:'photo'});
+assert.equal(draft.amountCents,7863);assert.equal(draft.date,'2026-12-12');assert.equal(draft.items.length,0);assert.equal(draft.localQr,true);
+console.log('Receipt vision: QR offline, mismatches, 13 thermal rows, image scan and review flow OK');
