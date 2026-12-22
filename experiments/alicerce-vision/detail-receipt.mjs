@@ -69,6 +69,28 @@ export function detailPlan(items,reading,width,height){
  }
  return specs;
 }
+// A tighter second crop uses the same observed row geometry but less ink
+// from adjacent printed lines. Only unresolved quantities are retried.
+export function retryPlan(initial,plan,width,height){
+ if(initial.status!=='prices-reconciled'||!Array.isArray(plan))return [];
+ const specs=[];
+ for(const row of initial.rows){
+  if(row.quantity!==null)continue;
+  const a=plan.find(p=>p.number===row.number&&p.field==='quantity'&&p.variant===0);
+  const b=plan.find(p=>p.number===row.number&&p.field==='unitPrice'&&p.variant===0);
+  if(!a||!b)continue;
+  const gap=a.h/.58;
+  for(const [offset,ratio] of [[.03,.40],[.03,.47],[.03,.54],[-.06,.54],[.12,.54],[.21,.54],[.12,.40]]){
+   const l=a.l-width*.005,r=a.l+width*.134,cy=a.cy+gap*offset;
+   if(l>=0&&r<=width&&cy-gap>=0&&cy+gap<=height)specs.push({...a,field:'quantity',l,r,h:gap*ratio,cy,variant:offset,retry:true});
+  }
+  for(const offset of [-.04,.06,.16]){
+   const l=b.l-width*.008,r=b.r-width*.008,cy=b.cy+gap*offset;
+   if(l>=0&&r<=width&&cy-gap>=0&&cy+gap<=height)specs.push({...b,field:'unitPrice',l,r,h:gap*.42,cy,variant:offset,retry:true});
+  }
+ }
+ return specs.slice(0,180);
+}
 export function cropDetail(image,spec){
  const width=Math.max(1,Math.round(spec.r-spec.l)),height=Math.max(1,Math.round(spec.h)),out=new Uint8ClampedArray(width*height*4);
  const center=(spec.l+spec.r)/2;
@@ -89,7 +111,7 @@ const gtinCandidate=text=>{
 const parseQuantity=text=>{
  // A printed decimal and an explicit unit are mandatory. No inferred
  // quantity based on the final amount or repeated item prices.
- const m=String(text).toUpperCase().trim().match(/^(\d{1,4})(?:[., ](\d{1,3}))?\s*(UN|KG|G|L|ML|PC|PCT|CX)\s*\.?\s*[X×]?\.*$/);
+ const m=String(text).toUpperCase().trim().match(/^(\d{1,4})(?:[., ](\d{1,3}))?\s*(UN|KG|G|LT|L|ML|PC|PCT|CX)\s*\.?\s*[X×]?\.*$/);
  if(!m)return null;
  const quantity=Number(m[1]+(m[2]?'.'+m[2]:''));
  return quantity>0&&quantity<=100000?{quantity,unit:m[3]}:null;
@@ -123,9 +145,10 @@ export function reconcileDetails(reading,observations){
   const qty=choose(by('quantity'),parseQuantity,.78),unitPrice=choose(by('unitPrice'),parseUnitPrice,.77);
   const checked=ordinal&&qty.value&&unitPrice.value!==null&&Math.round(qty.value.quantity*unitPrice.value)===row.amountCents;
   const hint=choose(by('quantity'),parseQuantityHint,.82);
-  const quantityHint=!checked&&ordinal&&!qty.conflict&&!qty.value&&hint.value&&unitPrice.value!==null&&Math.round(hint.value.quantity*unitPrice.value)===row.amountCents?hint.value:null;
+  const quantityHint=!checked&&ordinal&&!qty.conflict&&!qty.value&&hint.value&&unitPrice.value!==null&&Math.round(hint.value.quantity*unitPrice.value)===row.amountCents?{...hint.value,unitPriceCents:unitPrice.value}:null;
   const labels=by('name').filter(x=>x.score>=.68&&/[\p{L}]{3}/u.test(x.text)&&!/^(?:\d{1,4}[,.]\d{2})|TOTAL|CNPJ|CPF/i.test(x.text)).sort((a,b)=>b.score-a.score);
   return {...row,labelHint:label(labels[0]?.text||row.labelHint),labelSource:labels.length?'recorte':'ocr',labelScore:labels[0]?.score??null,
+   labelCandidates:[...new Map(labels.map(x=>[label(x.text),{text:label(x.text),score:x.score}])).values()].slice(0,4),
    code:ordinal?(code.value||''):'',codeCandidate:ordinal?'':code.value||'',codeConflict:code.conflict,
    quantity:checked?qty.value.quantity:null,unit:checked?qty.value.unit:'',unitPriceCents:checked?unitPrice.value:null,
    quantityHint,quantityEvidence:checked?'arithmetic':'unresolved',detailConflict:qty.conflict||unitPrice.conflict||code.conflict,

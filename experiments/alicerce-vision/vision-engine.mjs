@@ -2,7 +2,7 @@ import jsQR from 'jsqr';
 import '../../assets/nfce-sp.js';
 import '../../assets/alicerce-receipt-vision.js';
 import {bands,offsetItems,priceEvidence,deduplicate} from './spatial-receipt.mjs';
-import {detailPlan,cropDetail,reconcileDetails} from './detail-receipt.mjs';
+import {detailPlan,retryPlan,cropDetail,reconcileDetails} from './detail-receipt.mjs';
 const V=globalThis.AlicerceReceiptVision,N=globalThis.AlicerceNfceSP;
 let worker=null,sequence=0;
 function requestMessage(payload,transfer){
@@ -18,18 +18,31 @@ function requestMessage(payload,transfer){
   });
 }
 function request(pixels,w,h){return requestMessage({type:'predict',width:w,height:h,pixels:pixels.buffer},[pixels.buffer]);}
-async function readDetails(image,items,reading,onProgress){
+async function readDetails(image,items,reading,onProgress,cancelled){
  const plan=detailPlan(items,reading,image.width,image.height);
  if(!plan.length)return reconcileDetails(reading,[]);
  const results=[];const start=performance.now();
- for(let i=0;i<plan.length;i+=12){
-  if(performance.now()-start>50000)break;
-  const specs=plan.slice(i,i+12),crops=specs.map(spec=>{const c=cropDetail(image,spec);return {width:c.width,height:c.height,pixels:c.data.buffer};});
-  onProgress('Refinando produtos · '+Math.round(i/plan.length*100)+'%');
-  const response=await requestMessage({type:'details',crops},crops.map(c=>c.pixels));
-  response.results.forEach((r,j)=>results.push({...specs[j],...r}));
+ async function run(specs,budget,label){
+  const began=performance.now();let count=0;
+  for(let i=0;i<specs.length;i+=12){
+   if(cancelled?.()||performance.now()-began>budget||performance.now()-start>68000)break;
+   const batch=specs.slice(i,i+12),crops=batch.map(spec=>{const c=cropDetail(image,spec);return {width:c.width,height:c.height,pixels:c.data.buffer};});
+   onProgress(label+' · '+Math.round(i/specs.length*100)+'%');
+   const response=await requestMessage({type:'details',crops},crops.map(c=>c.pixels));
+   response.results.forEach((r,j)=>results.push({...batch[j],...r}));count+=response.results.length;
+  }
+  return count;
  }
- return {...reconcileDetails(reading,results),detailStatus:results.length===plan.length?'completed':'partial'};
+ let first=0,retried=0,retry=[];
+ try{
+   first=await run(plan,48000,'Refinando produtos');
+   const initial=reconcileDetails(reading,results);
+   if(!cancelled?.()&&performance.now()-start<55000){
+     retry=retryPlan(initial,plan,image.width,image.height);
+     if(retry.length)retried=await run(retry,20000,'Conferindo quantidades');
+   }
+ }catch{/* retain complete observations even if the targeted retry fails */}
+ return {...reconcileDetails(reading,results),detailStatus:first===plan.length&&retried===retry.length?'completed':'partial',retryCrops:retried};
 }
 function imagePixels(img){
   const w=img.width,h=img.height,scale=Math.min(1,1800/Math.max(w,h));
@@ -68,7 +81,7 @@ export async function analyze(file,onProgress=()=>{},options={}){
     if(reading.status==='prices-reconciled')break;
   }
   if(reading.status==='prices-reconciled'){
-    try{reading=await readDetails(prepared,items,reading,onProgress)}catch{reading={...reading,detailStatus:'unavailable'};}
+    try{reading=await readDetails(prepared,items,reading,onProgress,options.cancelled)}catch{reading={...reading,detailStatus:'unavailable'};}
   }
   check();
   const firstPrice=reading.rows?.[0]?.priceBox;

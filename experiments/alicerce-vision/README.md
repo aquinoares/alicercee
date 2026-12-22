@@ -14,7 +14,7 @@ npm run dev
 
 ## Evidência e limite
 
-O modo experimental concilia uma coluna de valores observados com um total independente de QR de NFC-e em contingência e números ordinais. A soma coincidente não autentica a nota. A extração de nomes, códigos, quantidades e forma de pagamento ainda não é homologada. As linhas são sugestões somente; não são objetos de despesa válidos. Não existe integração com Supabase nem salvamento. Para outros tipos de QR sem total, o laboratório não inventa uma lista. A página mostra falha em vez de substituir dados.
+O modo experimental concilia uma coluna de valores observados com um total independente de QR de NFC-e em contingência e números ordinais. A soma coincidente não autentica a nota. A extração de nomes, códigos e quantidades continua sujeita à conferência; a forma de pagamento não é inferida. O laboratório não salva nada; o aplicativo principal transforma evidências conciliadas em rascunho da Alícia e salva somente após confirmação explícita, usando o fluxo financeiro já existente. Para outros tipos de QR sem total, o laboratório não inventa uma lista. A página mostra falha em vez de substituir dados.
 
 Modelo da PaddlePaddle (Apache-2.0), origem pública:
 - https://github.com/PaddlePaddle/PaddleOCR
@@ -25,11 +25,13 @@ O cache inclui somente os dois modelos oficiais versionados. Compatibilidade de 
 
 ## Segunda leitura localizada
 
-Quando a coluna de preços concilia com o QR e há ordinais e códigos GTIN observados suficientes, o laboratório estima a inclinação local de cada linha, recorta código, descrição, quantidade e preço unitário e reaproveita o mesmo reconhecedor latino. Nenhum outro modelo é baixado. O protocolo limita a segunda leitura a 30 itens, lotes de até 12 recortes e cerca de 50 s adicionais; se não for possível, conserva o resultado independente da primeira leitura.
+Quando a coluna de preços concilia com o QR e há ordinais e códigos GTIN observados suficientes, o laboratório estima a inclinação local de cada linha, recorta código, descrição, quantidade e preço unitário e reaproveita o mesmo reconhecedor latino. Nenhum outro modelo é baixado. O protocolo limita a segunda leitura a 30 itens, lotes de até 12 recortes e até 48 s para a primeira leitura localizada, mais uma tentativa dirigida de até 20 s para quantidades não conciliadas, com limite entre lotes de 68 s. Se um lote falhar, conserva as observações anteriores.
 
 - Código: apenas dígitos efetivamente lidos e dígito verificador válido; candidatos diferentes entram em conflito. Não é consulta a catálogo nem prova de identidade.
-- Quantidade: número e unidade explicitamente reconhecidos, preço unitário observado e multiplicação arredondada exatamente igual ao preço da linha. Campos conflitantes ou incompletos ficam a conferir. Uma leitura ambígua de unidade (0N em vez de UN) com aritmética coerente é somente uma sugestão, nunca uma quantidade conciliada.
-- Descrição: texto OCR sugerido, sem inventar produtos e sem normalizar nomes por semelhança. Sem aprovação de item completo ou salvamento automático.
+- Quantidade: número e unidade explicitamente reconhecidos, preço unitário observado e multiplicação arredondada exatamente igual ao preço da linha. Campos conflitantes ou incompletos ficam a conferir. Uma leitura ambígua de unidade (0N em vez de UN) com aritmética coerente é somente uma sugestão, nunca uma quantidade conciliada. A revisão pode pré-preencher a sugestão quando o preço unitário foi observado, a multiplicação confere e não há conflito; exige confirmação do usuário.
+- Descrição: texto OCR sugerido. A ponte do aplicativo expande abreviações explícitas, conserva o texto original durante a revisão e pode sugerir um nome repetido quando códigos válidos e texto corroboram, ou quando duas descrições independentes coincidem e a única diferença é um glifo de tipo genérico conhecido. Não copia códigos, quantidades, sabores, pesos ou valores. Nomes anteriormente confirmados pelo próprio usuário podem ser sugeridos por GTIN exato se não houver conflito. O marcador nameReviewed só é persistido em produtos explicitamente conferidos. Sem aprovação automática.
 - O reconhecimento localizado depende da interface do runner da versão fixada 0.4.2. Caso ela não exista, preserva a leitura inicial.
 
 Testes sintéticos cobrem conflitos, códigos com dígito inválido, dados ausentes, ordinal não observado, limites dos recortes e conciliação de valores.
+
+O dicionário local não é uma base externa de GTIN. Novos nomes confirmados ficam no histórico privado de produtos da conta; não há treinamento global, armazenamento de fotos nem novas APIs.

@@ -2578,7 +2578,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
   <script src="/assets/alicerce-receipt-vision.js?v=20261222-receipt"></script>
-  <script src="/assets/alicerce-vision-bridge.js?v=20261222-v3"></script>
+  <script src="/assets/alicerce-vision-bridge.js?v=20261222-v4"></script>
   <script src="/assets/nfce-camera.js"></script>
   <style>
 #nfce-camera{position:fixed;inset:0;margin:auto;border:0;padding:0;width:min(100vw,540px);height:100dvh;max-width:100vw;max-height:100dvh;background:#070b13;color:white;overflow:hidden}
@@ -4465,6 +4465,7 @@ function normalizeAlicerMovementAnalysis(value){
       });
       var code=String(item.code||'').trim().slice(0,64);
       if(code)clean.code=code;
+      if(item.nameReviewed===true)clean.nameReviewed=true;
       return clean;
     }).filter(function(item){return !!item});
   }
@@ -9002,9 +9003,9 @@ AlicerceIA.processarFoto=async function(input,capturedQR){
       const cancelled=()=>String(Store.userId)!==ownerId||Store.screen!=='assistente';
       try{
         if(status)status.textContent='Alícia está lendo os produtos no aparelho…';
-        engine=await import('/vision-lab/assets/vision-engine.js?v=20261222-v3');
+        engine=await import('/vision-lab/assets/vision-engine.js?v=20261222-v4');
         const evidence=await engine.analyze(file,t=>{if(status&&!cancelled())status.textContent=t;},{cancelled,requireOffline:true});
-        const note=window.AlicerceVisionBridge.fromResult(evidence,fiscal);
+        const note=window.AlicerceVisionBridge.fromResult(evidence,fiscal,Store.movements,ownerId);
         if(note&&!cancelled()){
           if(partial?.merchant&&partial.key===note.key&&partial.amountCents===note.amountCents)note.merchant=partial.merchant;
           await this.revisarFiscal(note,fiscal,ownerId);return;

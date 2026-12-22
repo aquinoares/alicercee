@@ -45,3 +45,48 @@ assert.match(fn('AlicerceIA.processarFoto=','function renderConferenciaEdicao'),
 assert.match(fn('AlicerceIA.revisarFiscal=','AlicerceIA._mostrarDocumentoV2='),/visionEvidence:note\.visionEvidence/);
 assert.match(fn('AlicerceIA.salvarDocumentoV2=','AlicerceIA._responderOcrIndeterminado='),/AlicerceVisionBridge\.review[\s\S]*items:visionItems\.length\?visionItems[\s\S]*Store\.addMovement\(payload\)/);
 console.log('Vision integration: independent reconciliation, user confirmation, protected product persistence, draft Q&A, inline script syntax OK');
+
+// Lexical interpretation keeps the original OCR and never inserts a missing GTIN.
+assert.equal(B.expandProduct('NISSIN LAMEN GAL CAIPI').name,'NISSIN LÁMEN SABOR GALINHA CAIPIRA');
+assert.equal(B.expandProduct('PRODUTO XYZ'),null);
+assert.equal(B.expandProduct('CPF 12345678900'),null);
+const checkDigit=s=>s+(10-[...s].reverse().reduce((n,d,i)=>n+Number(d)*(i%2?1:3),0)%10)%10;
+const code=checkDigit('789000000001'),other=checkDigit('789000000002');
+const example=[
+ {number:1,code,labelHint:'NISSIN LAMEN GAL CAIPI',labelScore:.97},
+ {number:2,code,labelHint:'NISSIN LANEH GAL CAIPI',labelScore:.92},
+ {number:3,code:'',labelHint:'NISSIN LAMEM GAL CAIPI',labelScore:.92},
+ {number:4,code:'',labelHint:'NISSIN LAMEN GAL CAIPI',labelScore:.89},
+ {number:5,code:other,labelHint:'NISSIN LANEH GAL CAIPI',labelScore:.9},
+ {number:6,code:'',codeConflict:true,labelHint:'NISSIN LANEH GAL CAIPI',labelScore:.9},
+ {number:7,code:'',labelHint:'NISSIN LANEH CARNE',labelScore:.9}
+];
+const semantic=B.interpretRows(example,[],'user');
+assert.equal(semantic[1].source,'repeated-code');
+assert.equal(semantic[2].source,'similar-text');assert.equal(semantic[2].code,'');
+assert.equal(semantic[4].source,'ocr');assert.equal(semantic[5].source,'ocr');assert.equal(semantic[6].source,'ocr');
+assert.equal(semantic[1].raw,example[1].labelHint);
+const movement=(userId,name,nameReviewed=true,status='pago')=>({userId,tipo:'despesa',status,source:'ocr-v2',analysis:{items:[{name,code,nameReviewed}]}});
+const unknown=[{number:1,code,labelHint:'PR0D X',labelScore:.9}];
+assert.equal(B.interpretRows(unknown,[movement('user','Leite integral 1 L')],'user')[0].name,'Leite integral 1 L');
+assert.equal(B.interpretRows(unknown,[movement('other','Leite integral 1 L')],'user')[0].source,'ocr');
+assert.equal(B.interpretRows(unknown,[movement('user','Leite integral 1 L',false)],'user')[0].source,'ocr');
+assert.equal(B.interpretRows(unknown,[movement('user','Leite integral 1 L',true,'cancelado')],'user')[0].source,'ocr');
+assert.equal(B.interpretRows(unknown,[movement('user','Leite integral 1 L'),movement('user','Leite desnatado 1 L')],'user')[0].source,'ocr');
+assert.equal(B.interpretRows([{number:1,code,codeConflict:true,labelHint:'PR0D X',labelScore:.9}], [movement('user','Leite integral 1 L')],'user')[0].source,'ocr');
+assert.equal(B.interpretRows([{number:1,code,labelHint:'ARROZ 5 KG',labelScore:.96}], [movement('user','Feijão 1 KG')],'user')[0].name,'ARROZ 5 KG');
+const reviewed=B.review(e,form,12.99,qr.date);
+assert.ok(reviewed.items.every(x=>x.nameReviewed===true));
+const normalization=fn('function normalizeAlicerMovementAnalysis(value){','function alicerceIsConsumptionRecord(record){');
+const normalizeContext=vm.createContext({});vm.runInContext(normalization,normalizeContext);
+const normalized=normalizeContext.normalizeAlicerMovementAnalysis({items:reviewed.items});
+assert.ok(normalized.items.every(x=>x.nameReviewed===true));
+assert.equal(normalizeContext.normalizeAlicerMovementAnalysis({items:[{name:'Leite',nameReviewed:false}]}).items[0].nameReviewed,undefined);
+const hinted={...result,reading:{...result.reading,rows:[result.reading.rows[0],{...result.reading.rows[1],quantityHint:{quantity:1,unit:'UN',unitPriceCents:399}}]}};
+const hintedDraft=B.fromResult(hinted,qr);
+assert.equal(hintedDraft.visionEvidence.rows[1].quantity,null);
+assert.match(B.render(hintedDraft.visionEvidence,{},false,esc),/id="vision-2-quantity"[^>]+value="1"/);
+assert.match(B.render(hintedDraft.visionEvidence,{},false,esc),/não validada/);
+assert.match(B.render(hintedDraft.visionEvidence,{},false,esc),/id="vision-items" > /);
+assert.equal(B.fromResult({...hinted,reading:{...hinted.reading,rows:[hinted.reading.rows[0],{...hinted.reading.rows[1],detailConflict:true}]}},qr).visionEvidence.rows[1].suggested,null);
+console.log('Product interpretation: exact abbreviations, repeated text, code conflict, isolated reviewed history, and unconfirmed quantity suggestions OK');

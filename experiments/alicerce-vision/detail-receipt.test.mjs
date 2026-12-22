@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detailPlan,cropDetail,reconcileDetails,validGTIN} from './detail-receipt.mjs';
+import {detailPlan,retryPlan,cropDetail,reconcileDetails,validGTIN} from './detail-receipt.mjs';
 const reading={status:'prices-reconciled',rows:[{number:1,amountCents:600,code:'',labelHint:'',quantity:null,verified:false},{number:2,amountCents:389,code:'',labelHint:'',quantity:null,verified:false}],sumCents:989};
 const obs=(number,field,text,score=.95,observed=true)=>({number,field,text,score,observed});
 test('reconciles observed code, quantity and unit price only, never marks product verified',()=>{
@@ -30,6 +30,17 @@ test('row geometry is gated by reconciled totals and actual code-column evidence
 });
 test('OCR confusion 0N is displayed only as a suggestion when arithmetic agrees',()=>{
  const r=reconcileDetails(reading,[obs(1,'quantity','2.0000N x'),obs(1,'unitPrice','3,00'),obs(2,'quantity','1.000UN.x.'),obs(2,'unitPrice','3,89')]);
- assert.equal(r.rows[0].quantity,null);assert.deepEqual(r.rows[0].quantityHint,{quantity:2,unit:'UN'});
+ assert.equal(r.rows[0].quantity,null);assert.deepEqual(r.rows[0].quantityHint,{quantity:2,unit:'UN',unitPriceCents:300});
  assert.equal(r.rows[1].quantity,1);
+});
+
+test('targeted retry only crops unresolved rows and requires newly observed matching quantity and price',()=>{
+ const first=reconcileDetails(reading,[obs(1,'quantity','2,000UN'),obs(1,'unitPrice','3,00'),obs(2,'quantity','1.0000N x'),obs(2,'unitPrice','3,89')]);
+ const plan=[1,2].flatMap(number=>['quantity','unitPrice'].map((field,i)=>({number,field,observed:true,l:100+i*150,r:230+i*150,cy:200+number*50,slope:0,h:29,variant:0})));
+ const retry=retryPlan(first,plan,1000,1000);
+ assert.ok(retry.length>0&&retry.every(r=>r.number===2&&r.retry&&r.h<29));
+ const second=reconcileDetails(reading,[obs(1,'quantity','2,000UN'),obs(1,'unitPrice','3,00'),obs(2,'quantity','1.0000N x'),obs(2,'unitPrice','3,89'),{...retry[0],text:'1.000UN x',score:.88}]);
+ assert.equal(second.quantitiesReconciled,2);
+ const conflict=reconcileDetails(reading,[obs(2,'quantity','1.000UN x'),obs(2,'unitPrice','3.89'),obs(2,'unitPrice','3.88')]);
+ assert.equal(conflict.rows[1].quantity,null);
 });
