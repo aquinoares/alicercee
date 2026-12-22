@@ -11,7 +11,8 @@
   "dependencies": {
     "@paddleocr/paddleocr-js": "0.4.2",
     "jsqr": "1.4.0",
-    "onnxruntime-web": "1.24.3"
+    "onnxruntime-web": "1.24.3",
+    "scanic": "1.8.0"
   },
   "devDependencies": {
     "vite": "6.4.1"

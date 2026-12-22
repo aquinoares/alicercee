@@ -110,3 +110,28 @@ assert.ok(B.review(quantityDraft.visionEvidence,{...form,2:{...form[2],unitPrice
 console.log('Partial evidence: no inferred prices or quantities, no save until complete review, conflicting fields remain blank');
 
 assert.match(B.answerDraft(quantityDraft,'O que falta conferir na nota?'),/item 2 \(preço unitário\)/);
+
+// The external product catalog never looks up a fiscal key, a name or an
+// invalid barcode and only returns a suggestion for the same exact code.
+const publicCode='3274080005003';
+assert.equal(B.catalogCode('123456789'), '');
+assert.equal(B.catalogCode('00000000'), '');
+assert.equal(B.catalogResult(publicCode,{code:'00000000',product:{product_name:'Wrong'}}),null);
+assert.equal(B.catalogResult(publicCode,{code:publicCode,product:{product_name:'Example',product_name_pt:'Produto teste'}}).name,'Produto teste');
+assert.equal(B.catalogResult(publicCode,{code:publicCode,product:{product_name:'CPF 12345678900'}}),null);
+let queried=0;
+assert.equal(await B.lookupCatalog('invalid',async()=>{queried++;}),null);
+assert.equal(queried,0);
+const catalogProduct=await B.lookupCatalog(publicCode,async(url,init)=>{
+ queried++;const u=new URL(url);assert.equal(u.origin,'https://world.openfoodfacts.org');assert.ok(u.pathname.endsWith('/'+publicCode+'.json'));
+ assert.equal(init.credentials,'omit');assert.equal(init.referrerPolicy,'no-referrer');assert.equal(init.body,undefined);
+ return {ok:true,json:async()=>({code:publicCode,product:{product_name_pt:'Produto fictício de teste'}})};
+});
+assert.equal(catalogProduct.name,'Produto fictício de teste');assert.equal(queried,1);
+assert.match(B.render(e,{},false,esc),/data-vision-catalog="1"/);
+const alternateDraft=B.fromResult(resultWithPartial({auxiliaryHints:{quantity:'1,000 UN',unitPrice:'3,99',code:'invalid',name:'CPF 12345678900'}}),qr);
+assert.equal(alternateDraft.visionEvidence.rows[1].quantity,null);
+assert.equal(alternateDraft.visionEvidence.rows[1].auxiliaryHints.code,undefined);
+assert.match(B.render(alternateDraft.visionEvidence,{},false,esc),/Ocrs · sugestão independente/);
+assert.match(B.render(alternateDraft.visionEvidence,{},false,esc),/id="vision-2-quantity"[^>]+value=""/);
+console.log('Auxiliary catalog and Ocrs: review-only evidence, exact code, mocked read-only lookup, invalid or sensitive fields rejected.');

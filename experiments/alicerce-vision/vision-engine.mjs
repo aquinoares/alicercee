@@ -5,6 +5,8 @@ import {bands,offsetItems,priceEvidence,deduplicate} from './spatial-receipt.mjs
 import {detailPlan,primaryPlan,deferredIdentityPlan,retryPlan,splitPlan,cropDetail,reconcileDetails} from './detail-receipt.mjs';
 const V=globalThis.AlicerceReceiptVision,N=globalThis.AlicerceNfceSP;
 let worker=null,sequence=0;
+let aux=null;
+const getAux=()=>aux||(aux=import('./auxiliary-vision.mjs'));
 function requestMessage(payload,transfer,timeoutMs=90000){
   if(!worker)worker=new Worker(new URL('./model-worker.mjs',import.meta.url),{type:'module'});
   const id=++sequence;
@@ -74,27 +76,76 @@ export async function analyze(file,onProgress=()=>{},options={}){
   const qr=N.link(raw);
   check();
   if(options.requireOffline&&!qr?.offline)return null;
-  const prepared=V.enhance(original.data,original.width,original.height);
-  const plan=bands(prepared.width,prepared.height).slice(0,8);
-  let items=[],reading={status:'incomplete',rows:[]},passes=0,modelMs=0;
-  for(const band of plan){
-    check();
-    onProgress(passes===0?'Preparando motor visual local…':'Lendo região '+(passes+1)+' de '+plan.length+'…');
-    const pixels=tilePixels(prepared,band);
-    const res=await request(pixels,band.width,band.height);
-    items.push(...offsetItems(res.items,band.x,band.y));passes++;modelMs+=res.metrics.totalMs;
-    reading=priceEvidence(items,prepared.width,qr?.offline?qr.amountCents:null);
-    if(reading.status==='prices-reconciled')break;
+  const readSpatial=async (image,label='',rectified=false)=>{
+    const prepared=V.enhance(image.data,image.width,image.height,{skipQuad:rectified});
+    const plan=bands(prepared.width,prepared.height).slice(0,8);
+    let items=[],reading={status:'incomplete',rows:[]},passes=0,modelMs=0;
+    for(const band of plan){
+      check();
+      onProgress(label|| (passes===0?'Preparando motor visual local…':'Lendo região '+(passes+1)+' de '+plan.length+'…'));
+      const pixels=tilePixels(prepared,band);
+      const res=await request(pixels,band.width,band.height);
+      items.push(...offsetItems(res.items,band.x,band.y));passes++;modelMs+=res.metrics.totalMs;
+      reading=priceEvidence(items,prepared.width,qr?.offline?qr.amountCents:null);
+      if(reading.status==='prices-reconciled')break;
+    }
+    return {prepared,items,reading,passes,modelMs};
+  };
+  let current=await readSpatial(original),method='original';
+  let alternateStatus={scanic:'not-needed',uvdoc:'not-needed',ocrs:'not-needed'};
+  // The original establishes the primary evidence. Try geometry only if
+  // requested and the original did not reconcile, or for an explicit lab run.
+  if(options.advanced&&options.geometry!==false&&qr?.offline&&(current.reading.status!=='prices-reconciled'||options.compareGeometry)){
+    try{
+      const auxiliary=await getAux();
+      onProgress('Detectando as bordas do comprovante…');
+      const scan=await auxiliary.scanReceipt(original);check();
+      alternateStatus.scanic=scan.image?'detected':'no-safe-crop';
+      if(scan.image){
+        const result=await readSpatial(scan.image,'Lendo imagem retificada…',true);check();
+        alternateStatus.scanic=result.reading.status==='prices-reconciled'?'reconciled':'not-reconciled';
+        if(current.reading.status!=='prices-reconciled'&&result.reading.status==='prices-reconciled'){current=result;method='scanic';}
+        // UVDoc can deform or degrade the print. Only use the output if
+        // reconciliation independently succeeds and no existing result is lost.
+        if(options.unwarp&&(current.reading.status!=='prices-reconciled'||options.compareGeometry)){
+          onProgress('Corrigindo a deformação do papel…');
+          try{
+            const uv=await auxiliary.unwarpReceipt(scan.image);check();
+            alternateStatus.uvdoc=uv?'corrected':'too-large';
+            if(uv){
+              const result=await readSpatial(uv,'Lendo papel reconstruído…',true);check();
+              alternateStatus.uvdoc=result.reading.status==='prices-reconciled'?'reconciled':'not-reconciled';
+              if(current.reading.status!=='prices-reconciled'&&result.reading.status==='prices-reconciled'){current=result;method='uvdoc';}
+            }
+          }catch{alternateStatus.uvdoc='unavailable';}
+          finally{auxiliary.disposeAuxiliary();}
+        }
+      }
+    }catch{alternateStatus.scanic='unavailable';}
   }
+  const {prepared,items,passes,modelMs}=current;
+  let {reading}=current;
   if(reading.status==='prices-reconciled'){
     try{reading=await readDetails(prepared,items,reading,onProgress,options.cancelled)}catch{reading={...reading,detailStatus:'unavailable'};}
+    if(options.advanced&&reading.detailStatus!=='unavailable'){
+      try{
+        const auxiliary=await getAux();check();
+        const plan=detailPlan(items,reading,prepared.width,prepared.height);
+        // Free the main runner before loading the independent model.
+        if(auxiliary.auxiliaryPlan(plan,reading).length){
+          worker?.terminate();worker=null;
+          reading=await auxiliary.confirmLocally(prepared,plan,reading,onProgress,options.cancelled);
+          alternateStatus.ocrs=reading.auxiliaryCount?'suggestions':'no-suggestions';
+        }
+      }catch{alternateStatus.ocrs='unavailable';}
+    }
   }
   check();
   const firstPrice=reading.rows?.[0]?.priceBox;
   const upper=firstPrice?Math.min(...firstPrice.map(p=>p[1])):0;
   const header=deduplicate(items).filter(v=>v.b<upper&&v.score>=.78&&/\b(?:com[eé]rcio|g[eê]neros|aliment[ií]cios|mercad\w*|padaria|farm[aá]cia|restaurante|loja|atacad\w*)\b/i.test(v.text)&&!/\b(?:cpf|cnpj|rua|avenida|cep|telefone|consumidor)\b|@|\d{5,}/i.test(v.text)&&v.text.length<=100).sort((a,b)=>a.y-b.y||b.score-a.score);
   const merchantHint=header[0]?.text||'';
-  return {merchantHint,fiscalKey:qr?.key||"",date:qr?.offline?qr.date:'',amountCents:qr?.offline?qr.amountCents:null,reading,regions:items.length,passes,modelMs:Math.round(modelMs),elapsedMs:Math.round(performance.now()-start)};
+  return {merchantHint,fiscalKey:qr?.key||"",date:qr?.offline?qr.date:'',amountCents:qr?.offline?qr.amountCents:null,reading,method,alternateStatus,regions:items.length,passes,modelMs:Math.round(modelMs),elapsedMs:Math.round(performance.now()-start)};
 }
 
-export function dispose(){worker?.terminate();worker=null;}
+export function dispose(){worker?.terminate();worker=null;aux?.then(v=>v.disposeAuxiliary()).catch(()=>{});}

@@ -95,8 +95,8 @@
     if(tr[0]-tl[0]<width*.65||br[0]-bl[0]<width*.65||bl[1]-tl[1]<span*.65||br[1]-tr[1]<span*.65)return null;
     return {tl,tr,bl,br};
   }
-  function enhance(data,w,h){
-    const quad=paperQuad(data,w,h);
+  function enhance(data,w,h,options={}){
+    const quad=options.skipQuad?null:paperQuad(data,w,h);
     // Conservative fallback: entire frame, only modest upscaling and contrast.
     const {tl,tr,bl,br}=quad||{tl:[0,0],tr:[w-1,0],bl:[0,h-1],br:[w-1,h-1]};
     const width=(Math.hypot(tr[0]-tl[0],tr[1]-tl[1])+Math.hypot(br[0]-bl[0],br[1]-bl[1]))/2;
