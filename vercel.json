@@ -21,8 +21,17 @@
           "value": "max-age=31536000; includeSubDomains"
         }
       ]
+    },
+    {
+      "source": "/vision-lab/models/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ],
   "installCommand": "npm ci --ignore-scripts --include=dev",
-  "buildCommand": "npm run build:finance"
+  "buildCommand": "npm run build:finance && npm ci --prefix experiments/alicerce-vision --ignore-scripts --include=dev && npm --prefix experiments/alicerce-vision test && npm --prefix experiments/alicerce-vision run build && mkdir -p public/vision-lab && cp -R experiments/alicerce-vision/dist/. public/vision-lab/"
 }

@@ -1,0 +1,7 @@
+Alicerce Vision uses publicly available third-party components:
+PaddleOCR / PP-OCRv5 Mobile / PaddleOCR.js — PaddlePaddle Authors, Apache-2.0.
+ONNX Runtime Web — Microsoft Corporation, MIT.
+OpenCV.js — OpenCV contributors, license included in @techstark/opencv-js.
+jsQR — jsQR contributors, Apache-2.0.
+js-yaml — MIT; clipper-lib — Boost Software License 1.0.
+See README for the model source URLs. No user images are included.
