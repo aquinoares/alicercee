@@ -49,10 +49,13 @@
     const p=guarded(store,input);if(!p.ok)return p;
     const raw=p.record;
     const description=String(input.description||'').trim(),merchant=String(input.merchant||'').trim();
+    const location=input.location===undefined?String(raw.documentLocation||''):String(input.location||'').trim();
     const amount=root.AlicerceFinanceV2?.cents?root.AlicerceFinanceV2.cents(input.amount):Math.round(Number(input.amount)*100);
     const status=input.status,ref=date(input.date),due=date(input.dueDate),paid=date(input.paidDate);
     const category=String(input.category||''),subcategory=String(input.subcategory||''),method=String(input.method||'');
     if(!description||description.length>120||merchant.length>100||isSuspicious?.(description)||isSuspicious?.(merchant))return err('Use uma descrição curta e um estabelecimento válido, sem colar a nota inteira.');
+    if(location&&!isCityOnly(location))return err('Localização: informe apenas cidade e UF, como Milagres, BA.');
+    if(isCityOnly(description)||isCityOnly(merchant))return err('A cidade deve ficar no campo Localização.');
     if(!Number.isSafeInteger(amount)||amount<=0||amount>100000000)return err('Informe um valor válido maior que zero.');
     if(!ref)return err('Informe a data real do lançamento.');
     if(!['pago','pendente','indefinido'].includes(status))return err('Selecione a situação do pagamento.');
@@ -68,6 +71,8 @@
     if(raw.analysis?.items?.length&&amount!==Math.round(Number(raw.valor)*100))return err('Esta compra tem produtos conferidos. Corrija o comprovante na origem para preservar a soma dos itens.');
     const patch={descricao:description,estabelecimento:merchant,valor:amount/100,data:status==='pendente'?due:ref,status,paymentStatus:status,categoria:category,subcategoria:subcategory,classificationConfirmed:!!input.confirmed&&(category!=='outros'||subcategory!=='nao_identificado')};
     patch.classificationReviewKey=patch.classificationConfirmed?reviewKey(description,merchant,category,subcategory):'';
+    patch.classificationSource=patch.classificationConfirmed?'user-confirmed':'unconfirmed';
+    if(input.location!==undefined)patch.documentLocation=location;
     if(Object.prototype.hasOwnProperty.call(raw,'local'))patch.local=merchant;
     // Category is independent of payment and whether this record is an obligation.
     if(status==='pendente'||due){patch.dataVencimento=due;patch.vencimentoOriginal=due;patch.naturezaFinanceira='divida';}
@@ -112,20 +117,62 @@
     for(let i=0;i<value.length;i++){hash^=value.charCodeAt(i);hash=Math.imul(hash,16777619);}
     return (hash>>>0).toString(36);
   }
-  const city=/^[^,\d]{2,60},\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/i;
+  const city=/^[\p{L}][\p{L} .’'-]{1,59}\s*(?:,|\s+-)\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/iu;
   function isCityOnly(value){return city.test(String(value||'').trim());}
+  function locationParts(value){
+    const raw=String(value||'').trim();
+    if(root.AlicerceDocumentsV2?.splitLocation)return root.AlicerceDocumentsV2.splitLocation(raw);
+    return isCityOnly(raw)?{merchant:'',location:raw}:{merchant:raw,location:''};
+  }
+  function locationRepair(row,validPair){
+    if(!row||row.tipo!=='despesa')return null;
+    const desc=String(row.descricao||'').trim(),merchant=String(row.estabelecimento||row.local||'').trim();
+    const d=locationParts(desc),m=locationParts(merchant),existing=String(row.documentLocation||'').trim();
+    const locations=[d.location,m.location,existing].filter(Boolean);
+    if(!d.location&&!m.location)return null;
+    if(new Set(locations.map(norm)).size!==1)return null; // do not overwrite conflicting locations
+    const method=norm(row.forma||row.pagamento||row.formaPagamento||row.metodoPagamento||row.paymentMethod);
+    const generic=/^(?:|compra(?: no debito)?|pagamento(?: pix)?|despesa|gasto)$/;
+    const description=(d.location?d.merchant:desc)||(method==='debito'?'Compra no débito':method==='pix'?'Pagamento Pix':'Despesa');
+    const seller=m.merchant,confirmed=row.classificationConfirmed===true&&row.classificationReviewKey===reviewKey(desc,merchant,row.categoria,row.subcategoria);
+    // Only reset the old inferred category when there is no evidence of a purchase or confirmed correction.
+    const unknown=generic.test(norm(description))&&!seller&&!confirmed;
+    const patch={descricao:description,estabelecimento:seller,documentLocation:locations[0]};
+    if(Object.hasOwn(row,'local'))patch.local=seller;
+    if(unknown||!validPair(row.categoria,row.subcategoria)){
+      Object.assign(patch,{categoria:'outros',subcategoria:'nao_identificado',classificationConfirmed:false,classificationReviewKey:'',classificationSource:'unclassified'});
+    }else if(confirmed){
+      patch.classificationReviewKey=reviewKey(description,seller,row.categoria,row.subcategoria);
+    }
+    return patch;
+  }
   function review(row,validPair){
     if(!row)return null;
     const commitment=row.obligationSource==='commitment'&&row.tipo==='compromisso'&&!row.expenseMovementId&&!row.personId;
     if(!commitment&&(row.tipo!=='despesa'||row.obligationSource&&row.obligationSource!=='movement'))return null;
     const c=row.categoria,s=row.subcategoria,desc=String(row.descricao||'').trim(),merchant=String(row.estabelecimento||row.local||'').trim();
+    // Location must be separated even on previously "confirmed" legacy OCR records.
+    if(locationParts(desc).location||locationParts(merchant).location)return {label:'Conferir descrição',kind:'location',suggestion:null};
     const proposed=specific(desc,merchant,c),suggestion=proposed&&validPair(proposed.c,proposed.s)?proposed:null;
-    if(row.classificationConfirmed===false||!validPair(c,s)||c==='outros'&&s==='nao_identificado')return {label:'A classificar',suggestion};
-    if(city.test(desc)||city.test(merchant)||/^(compra no debito|pagamento pix|despesa|compra|gasto)$/.test(norm(desc)))return {label:'Conferir descrição',suggestion};
-    if(suggestion&&(c!==suggestion.c||s!==suggestion.s)&&row.classificationReviewKey!==reviewKey(desc,merchant,c,s))return {label:'Sugestão de categoria',suggestion};
+    const exact=suggestion&&c===suggestion.c&&s===suggestion.s;
+    const confirmed=row.classificationConfirmed===true&&row.classificationReviewKey===reviewKey(desc,merchant,c,s);
+    if(!validPair(c,s)||c==='outros'&&s==='nao_identificado'||row.classificationConfirmed===false&&!exact)return {label:'A classificar',suggestion};
+    if(!confirmed&&!exact&&/^(compra no debito|pagamento pix|despesa|compra|gasto)$/.test(norm(desc)))return {label:'Conferir descrição',suggestion};
+    if(suggestion&&!exact&&!confirmed)return {label:'Sugestão de categoria',suggestion};
     if(!commitment&&state(row)==='pago'&&!date(row.dataPagamento||row.paidAt||row.paid_at))return {label:'Data de pagamento a conferir',suggestion:null};
     return null;
   }
-  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,review,isCityOnly,methods,state});
+  function repairLocation(store,input,validPair){
+    const p=guarded(store,input);if(!p.ok)return p;
+    const patch=locationRepair(p.record,validPair);
+    return patch?{ok:true,record:p.record,patch}:err('Não há uma localização segura para separar. Use Editar gasto.');
+  }
+  function confirmSuggestion(store,input,validPair){
+    const p=guarded(store,input);if(!p.ok)return p;
+    const row=p.record,proposed=review(row,validPair)?.suggestion;
+    if(!proposed||proposed.c!==input.category||proposed.s!==input.subcategory)return err('A sugestão mudou. Abra a correção novamente.');
+    return {ok:true,record:row,patch:{categoria:proposed.c,subcategoria:proposed.s,classificationConfirmed:true,classificationSource:'user-confirmed',classificationReviewKey:reviewKey(row.descricao,row.estabelecimento||row.local,proposed.c,proposed.s)}};
+  }
+  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,review,isCityOnly,reviewKey,locationRepair,repairLocation,confirmSuggestion,methods,state});
 })(typeof window!=='undefined'?window:globalThis);
 

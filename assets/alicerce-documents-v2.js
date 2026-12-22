@@ -79,13 +79,22 @@
     }
     return {date,time};
   }
-  const walletLocation=/^[^,\d]{2,60},\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s*$/i;
+  // A city/UF is a location, not a seller or a purchase purpose.
+  const uf='AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO';
+  const cityName="[\\p{L}][\\p{L} .’'-]{1,59}";
+  const cityOnly=new RegExp('^('+cityName+')\\s*(?:,|\\s+-)\\s*('+uf+')$','iu');
+  const citySuffix=new RegExp('^(.*?),\\s*('+cityName+')\\s*(?:,|\\s+-)\\s*('+uf+')$','iu');
+  function splitLocation(value){
+    const raw=String(value||'').trim(),single=raw.match(cityOnly),combined=single?null:raw.match(citySuffix);
+    if(single)return {merchant:'',location:single[1].trim()+', '+single[2].toUpperCase()};
+    if(combined)return {merchant:combined[1].trim(),location:combined[2].trim()+', '+combined[3].toUpperCase()};
+    return {merchant:raw,location:''};
+  }
   function walletMerchant(value){
-    if(walletLocation.test(String(value||'').trim()))return '';
-
-    const merchant=String(value||'').replace(/,\s*[^,\d]{2,60},\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s*$/i,'').trim();
+    const merchant=splitLocation(value).merchant;
     return merchant.length>=2&&merchant.length<=100&&/[a-z]/i.test(norm(merchant))&&!/cpf|cnpj|cartao|endereco|agencia|conta\s|(?:estado|status|total|valor)\s*:|@|\d{5,}/i.test(norm(merchant))?merchant:'';
   }
+  const walletLocation={test:v=>{const x=splitLocation(v);return !!x.location&&!x.merchant;}};
   function parseWallet(lines){
     const normalized=lines.map(norm);
     const cardIndex=normalized.findIndex(l=>/\b(?:mastercard|master\s*card|visa|elo|maestro)\b/.test(l)&&/\bdebito\b/.test(l)&&!/\bcredito\b/.test(l));
@@ -99,16 +108,18 @@
     }
     const when=unique(stamps.map(s=>s.date)),stamp=when.value?stamps.find(s=>s.date===when.value):null;
     // OCR commonly puts the city and state on the next line. City alone is not a merchant.
-    let merchant='',headerIndex=-1;
+    let merchant='',location='',headerIndex=-1;
     if(stamp){
       const i=stamp.index-1;
       if(walletLocation.test(lines[i]||'')){
+        location=splitLocation(lines[i]).location;
         const previous=lines[i-1]||'';
+        if(walletAmount(previous,true)!==null)headerIndex=i-1;
         const joined=previous.replace(/,\s*$/,'')+', '+lines[i];
         if(!walletLocation.test(previous)&&(/,\s*$/.test(previous)||/^MP\s*\*/i.test(previous)||walletAmount(lines[i-2],true)!==null)){
           merchant=walletMerchant(joined);headerIndex=i-2;
         }
-      }else{merchant=walletMerchant(lines[i]);headerIndex=i-1;}
+      }else{merchant=walletMerchant(lines[i]);location=splitLocation(lines[i]).location;headerIndex=i-1;}
     }else{
       // If the timestamp is unreadable, retain the merchant only from the amount/header region.
       const start=Math.max(0,statusIndex-10);
@@ -117,7 +128,8 @@
         const candidate=lines[i+1]||'';
         const next=lines[i+2]||'';
         const joined=walletLocation.test(next)&&!walletLocation.test(candidate)?candidate.replace(/,\s*$/,'')+', '+next:candidate;
-        if(/^MP\s*\*/i.test(candidate)||/,[^,]+,\s*[A-Z]{2}$/i.test(joined)){merchant=walletMerchant(joined);headerIndex=i;}
+        const parts=splitLocation(joined);
+        if(/^MP\s*\*/i.test(candidate)||parts.location){merchant=walletMerchant(joined);location=parts.location;headerIndex=i;}
       }
     }
     const candidates=[];
@@ -137,7 +149,7 @@
     const statuses=normalized.slice(Math.min(statusIndex,cardIndex),Math.min(lines.length,totalIndex+3)).filter(l=>/^(?:estado|status)\s*:/.test(l)).map(l=>l.replace(/^(?:estado|status)\s*:\s*/,''));
     const rejected=statuses.some(l=>/recus|negad|cancel|estorn|reembols|penden|processamento|falh|nao (?:aprovad|autorizad|concluid|efetivad)/.test(l));
     const state=rejected?'unconfirmed':statuses.length&&statuses.every(l=>/^(?:aprovad[oa]|autorizad[oa]|concluid[oa]|efetivad[oa])$/.test(l))?'completed':'unknown';
-    return {kind:'debit',layout:'wallet',purpose:'',amountCents:total.value,paidCents:state==='completed'?total.value:null,date:when.value||'',time:stamp?.time||'',dateConflict:when.conflict,conflict:total.conflict,merchant,category:'',subcategory:'',direction:'out',state,method:'debito'};
+    return {kind:'debit',layout:'wallet',purpose:'',amountCents:total.value,paidCents:state==='completed'?total.value:null,date:when.value||'',time:stamp?.time||'',dateConflict:when.conflict,conflict:total.conflict,merchant,location,category:'',subcategory:'',direction:'out',state,method:'debito'};
   }
   function parse(raw,profileName){
     const lines=String(raw||'').slice(0,30000).replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
@@ -157,7 +169,7 @@
       lines[i]=lines[i].replace(/(\d),\s+(\d{2})(?!\d)/g,'$1,$2')
         .replace(/\b(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2})\b/g,'$1/$2/$3');
     }
-    let total,when,paid={value:null,conflict:false},merchant='',direction='unknown',state='unknown',method='';
+    let total,when,paid={value:null,conflict:false},merchant='',location='',direction='unknown',state='unknown',method='';
     const unconfirmed=/agendad|pendente|em processamento|nao (?:realizad|aprovad|autorizad|concluid|efetivad)|cancelad|recusad|negad|falh[ao]|estornad/;
     const completed=/concluid|efetivad|realizad[oa]\s+(?:em|com sucesso)|sucesso|aprovad[oa]|autorizad[oa]|pagamento realizado/;
     // Permit only harmless OCR glyphs in front of an explicit transaction-date label.
@@ -187,14 +199,22 @@
       }
       when=labeled(lines,transactionDate,dates);
       if(!when.value&&!when.conflict)when=unique(lines.flatMap(dates));
-      const names=[];
+      const names=[],locations=[];
       for(let j=0;j<lines.length;j++){
         const match=lines[j].match(/^\s*(?:estabelecimento|nome fantasia|loja|comerciante)\s*[:\-]\s*(.*)$/i);
-        if(!match)continue;
-        const candidate=(match[1]||lines[j+1]||'').trim();
-        if(candidate.length>=2&&candidate.length<=80&&!/cpf|cnpj|cartao|endereco|agencia|conta\s|@|\d{5,}/i.test(norm(candidate)))names.push(candidate);
+        if(!match){
+          const explicit=lines[j].match(/^\s*(?:cidade|munic[ií]pio|localiza[cç][aã]o|local)\s*[:\-]\s*(.*)$/i);
+          const place=splitLocation(explicit?(explicit[1]||lines[j+1]||''):lines[j]);
+          if(place.location&&!place.merchant)locations.push(place.location);
+          continue;
+        }
+        const candidate=(match[1]||lines[j+1]||'').trim(),parts=splitLocation(candidate);
+        if(parts.location)locations.push(parts.location);
+        const name=walletMerchant(parts.merchant);
+        if(name)names.push(name);
       }
       merchant=unique(names).value||'';
+      const places=new Map(locations.map(v=>[norm(v),v]));location=places.size===1?[...places.values()][0]:'';
       direction='out';method='debito';
       state=unconfirmed.test(n)?'unconfirmed':completed.test(n)?'completed':'unknown';
     }else if(kind==='bill'){
@@ -214,9 +234,9 @@
       }
     }
     const conflict=total.conflict||paid.conflict||!!(total.value&&paid.value&&total.value!==paid.value);
-    const food=(kind==='receipt'||kind==='debit')&&merchant&&/mercado|atacad|assai|padaria/i.test(norm(merchant))?(/padaria/i.test(merchant)?'padaria':'mercado'):'';
+    const food=(kind==='receipt'||kind==='debit')&&merchant&&!/\bmercado\s*(?:livre|pago)\b/.test(norm(merchant))&&/\b(?:supermercad\w*|mercad\w*|atacad\w*|assai|padaria)\b/.test(norm(merchant))?(/padaria/i.test(merchant)?'padaria':'mercado'):'';
     const barberPix=kind==='pix'&&lines.some(l=>/^identificador\s*:\s*barbearia$/.test(norm(l)));
-    return {kind,purpose:barberPix?'Barbearia':'',amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,category:food?'comida':kind==='bill'?'moradia':barberPix&&direction==='out'?'beleza':'',subcategory:food||(kind==='bill'?(water&&!energy?'agua':'energia'):barberPix&&direction==='out'?'barbearia':''),direction,state,method};
+    return {kind,purpose:barberPix?'Barbearia':'',amountCents:conflict?null:total.value,paidCents:paid.value,date:when.conflict?'':when.value||'',dateConflict:when.conflict,conflict,merchant,location,category:food?'comida':kind==='bill'?'moradia':barberPix&&direction==='out'?'beleza':'',subcategory:food||(kind==='bill'?(water&&!energy?'agua':'energia'):barberPix&&direction==='out'?'barbearia':''),direction,state,method};
   }
   function validateReview(input,today){
     const x=input||{},amount=Number(x.amount),date=String(x.date||''),d=new Date(date+'T00:00:00Z');
@@ -227,5 +247,6 @@
     if(!String(x.description||'').trim()||String(x.description).length>120||String(x.merchant||'').length>100)return 'Informe uma descrição curta, sem dados do documento inteiro.';
     return '';
   }
-  root.AlicerceDocumentsV2=Object.freeze({parse,validateReview});
+  root.AlicerceDocumentsV2=Object.freeze({parse,validateReview,splitLocation});
 })(typeof window!=='undefined'?window:globalThis);
+

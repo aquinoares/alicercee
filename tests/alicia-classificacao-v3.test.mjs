@@ -106,3 +106,108 @@ test('OCR usa o mesmo motor para comprovante de débito e recusa recebimento',()
   assert.equal(ctx.AlicerceIA._mostrarDocumentoV2(raw.replace('aprovada','recusada'),''),true);
   assert.equal(ctx.AlicerceIA.draft,null);
 });
+const walletLocationFixture=(header='Milagres, BA',total='23.00')=>'R$ 23.00\n'+header+'\n12/20/26, 12:21PM\nEstado: Aprovado\nBanco Mastercard Débito\nTotal R$ '+total;
+test('cidade de um comprovante Wallet fica separada, inclusive com vendedor e OCR quebrado',()=>{
+  const D=globalThis.AlicerceDocumentsV2;
+  const city=D.parse(walletLocationFixture());
+  assert.deepEqual([city.merchant,city.location,city.category,city.amountCents,city.date,city.state],['','Milagres, BA','',2300,'2026-12-20','completed']);
+  for(const header of ['MP * Xerox, Milagres, BA','MP * Xerox,\nMilagres, BA','MP * Xerox, Milagres - BA']){
+    const doc=D.parse(walletLocationFixture(header));
+    assert.equal(doc.merchant,'MP * Xerox');assert.equal(doc.location,'Milagres, BA');
+  }
+  assert.equal(D.parse(walletLocationFixture('Milagres, BA','24.00')).conflict,true);
+  assert.equal(D.parse(walletLocationFixture('Milagres, BA','24.00')).amountCents,null);
+  const slip='COMPROVANTE DE VENDA\nCARTÃO DE DÉBITO\nEstabelecimento: Milagres, BA\nValor: R$ 23,00\nData: 20/12/2026\nTransação aprovada';
+  assert.equal(D.parse(slip).location,'Milagres, BA');assert.equal(D.parse(slip).merchant,'');
+  const marketplace=D.parse(slip.replace('Milagres, BA','Mercado Livre, Milagres, BA'));
+  assert.equal(marketplace.merchant,'Mercado Livre');assert.equal(marketplace.category,'');
+});
+test('salvar comprovante da cidade sem vendedor não inventa compra nem altera quitação',()=>{
+  const {ctx,Store}=runtime();
+  vm.runInContext(extract('AlicerceIA._mostrarDocumentoV2=function','AlicerceIA._mostrarLeituraDocumento=function'),ctx);
+  vm.runInContext(extract('AlicerceIA.confirmacaoDireta=function','AlicerceIA.reclassificarDocumentoV2=function'),ctx);
+  vm.runInContext(extract('AlicerceIA.salvarDocumentoV2=function','AlicerceIA._responderOcrIndeterminado=function'),ctx);
+  ctx.Clock={today:()=> '2026-12-22'};ctx.esc=x=>String(x);ctx.fmtMoney=x=>'R$ '+x;ctx.fmtDate=x=>x;
+  Store.addMovement=m=>{Store.movements.push(m);return {...m,id:'new'};};
+  ctx.AlicerceIA._documentNoticeV2=()=>{};ctx.AlicerceIA._nextDocumentoV2=()=>{ctx.AlicerceIA._documentDraftV2=null;};
+  ctx.AlicerceIA._mostrarDocumentoV2(walletLocationFixture(),'');
+  const draft=ctx.AlicerceIA.draft;
+  ctx.AlicerceIA._documentDraftV2=draft;
+  const rendered=ctx.AlicerceIA.renderDocumentoV2();
+  assert.match(rendered,/Localização do pagamento/);assert.match(rendered,/Milagres, BA/);assert.match(rendered,/Compra no débito/);
+  const inputs={'ocr-v2-amount':{value:'23.00'},'ocr-v2-date':{value:'2026-12-20'},'ocr-v2-description':{value:'Compra no débito'},'ocr-v2-merchant':{value:''},'ocr-v2-location':{value:'Milagres, BA'},'ocr-v2-category':{value:'outros'},'ocr-v2-subcategory':{value:'nao_identificado'},'ocr-v2-confirm':{checked:true}};
+  ctx.document.getElementById=id=>inputs[id]||null;
+  ctx.AlicerceIA.salvarDocumentoV2({disabled:false});
+  assert.equal(Store.movements.length,1);const row=Store.movements[0];
+  assert.deepEqual([row.descricao,row.estabelecimento,row.documentLocation,row.categoria,row.subcategoria,row.valor,row.status,row.dataPagamento,row.forma],['Compra no débito','','Milagres, BA','outros','nao_identificado',23,'pago','2026-12-20','debito']);
+});
+test('correção da cidade antiga exige registro próprio e só modifica metadados',()=>{
+  const {Store,window,alicerClassificationPairIsValid:valid}=runtime(),E=window.AlicerceGastosEditor,F=window.AlicerceFinanceV2;
+  const row={id:'old',userId:'qa',tipo:'despesa',descricao:'Milagres, BA',estabelecimento:'Milagres, BA',local:'Milagres, BA',categoria:'viagens',subcategoria:'alimentacao',forma:'debito',valor:23,data:'2026-12-20',dataPagamento:'2026-12-20',status:'pago',paymentStatus:'pago',classificationConfirmed:true,source:'ocr-v2'};
+  Store.movements=[row];const before=F.month(Store,'2026-12','2026-12-22').paidCents;
+  const req={id:'old',owner:'qa',signature:E.get(Store,'old').signature};
+  assert.equal(E.repairLocation(Store,{...req,owner:'other'},valid).ok,false);
+  const result=E.repairLocation(Store,req,valid);assert.equal(result.ok,true);
+  assert.deepEqual(Object.keys(result.patch).filter(k=>['valor','status','paymentStatus','data','dataPagamento','forma'].includes(k)),[]);
+  Object.assign(row,result.patch);
+  assert.equal(row.documentLocation,'Milagres, BA');assert.equal(row.estabelecimento,'');assert.equal(row.descricao,'Compra no débito');assert.equal(row.categoria,'outros');
+  assert.equal(F.month(Store,'2026-12','2026-12-22').paidCents,before);
+  assert.equal(E.repairLocation(Store,req,valid).ok,false);
+  assert.equal(E.review(row,valid).label,'A classificar');
+});
+test('confirma sugestão de categoria sem exigir nova data de pagamento ou gerar movimento',()=>{
+  const {Store,window,alicerClassificationPairIsValid:valid}=runtime(),E=window.AlicerceGastosEditor;
+  const r={id:'mototaxi',userId:'qa',tipo:'despesa',descricao:'mototaxi',categoria:'transporte',subcategoria:'uber',valor:7,forma:'pix',status:'pago',data:'2026-12-21'};
+  Store.movements=[r];
+  const req={id:r.id,owner:'qa',signature:E.get(Store,r.id).signature,category:'transporte',subcategory:'mototaxi'};
+  assert.equal(E.confirmSuggestion(Store,{...req,subcategory:'99'},valid).ok,false);
+  const plan=E.confirmSuggestion(Store,req,valid);assert.equal(plan.ok,true);
+  Object.assign(r,plan.patch);
+  assert.equal(r.subcategoria,'mototaxi');assert.equal(r.dataPagamento,undefined);assert.equal(r.status,'pago');assert.equal(Store.movements.length,1);
+  assert.equal(E.review(r,valid).label,'Data de pagamento a conferir');
+  assert.equal(E.review({...r,classificationConfirmed:false,dataPagamento:r.data},valid),null); // good deterministic evidence need not ask again
+});
+test('memória não aprende cidade nem histórico OCR antigo e reconhece apenas descritor confirmado',()=>{
+  const {Store,alicerClassificarDespesaV3:classify}=runtime();
+  assert.equal(Store.learnCorrection('Milagres, BA','viagens','alimentacao','Milagres, BA'),false);
+  assert.equal(Store.learnCorrection('Lanchonete','comida','lanchonete','Milagres - BA'),false);
+  Store.movements=Array.from({length:3},(_,i)=>({id:String(i),userId:'qa',tipo:'despesa',descricao:'Loja Exemplo',estabelecimento:'Loja Exemplo',categoria:'viagens',subcategoria:'alimentacao',source:'ocr-v2',classificationConfirmed:true,status:'pago'}));
+  assert.equal(classify({item:'Loja Exemplo',merchant:'Loja Exemplo'}),null);
+  assert.equal(Store.learnCorrection('Loja Exemplo','servicos','impressao_copias','Loja Exemplo'),true);
+  assert.deepEqual(pair(classify({item:'',merchant:'Loja Exemplo'})),['servicos','impressao_copias']);
+  assert.deepEqual(pair(classify({item:'Shampoo',merchant:'Loja Exemplo'})),['beleza','cosmeticos']);
+  assert.equal(classify({item:'Café, BA',merchant:''}),null);
+});
+test('consulta de local usa cidade registrada e não categoria ou nome semelhante',()=>{
+  const {ctx}=runtime();
+  vm.runInContext(extract('AlicerceIA._knownLocationRows=function','AlicerceIA._detectRecurring=function'),ctx);
+  ctx.AlicerceIA._norm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+  const rows=[{documentLocation:'Milagres, BA',valor:23},{documentLocation:'Milagres, CE',valor:7},{local:'Milagres Comércio',valor:99},{categoria:'viagens',valor:13}];
+  assert.equal(ctx.AlicerceIA._knownLocationRows('Quanto gastei em Milagres, BA?',rows).rows.reduce((n,r)=>n+r.valor,0),23);
+  assert.equal(ctx.AlicerceIA._knownLocationRows('Quanto gastei em Milagres?',rows).locations.length,2);
+  assert.equal(ctx.AlicerceIA._knownLocationRows('Quanto gastei com Uber em Milagres?',rows),null);
+});
+test('gasto manual reavalia as entradas no momento de salvar, evitando categoria de um texto anterior',async()=>{
+  const {ctx,Store}=runtime();
+  const fields={'gm-desc':{value:'Descrição não identificada'},'gm-val':{value:'23'},'gm-date':{value:'2026-12-20'},'gm-payment-status':{value:'pago'},'gm-method':{value:'debito'},'gm-due':{value:''},'gm-cat':{value:'viagens'},'gm-sub':{value:'alimentacao'},'gm-estab':{value:'Milagres, BA'},'gm-save':{disabled:false}};
+  ctx.document.getElementById=id=>fields[id]||null;
+  Store.screen='gastos';Store.addMovement=m=>(Store.movements.push(m),{...m,id:'manual'});ctx.Clock={today:()=> '2026-12-22'};
+  ctx.fmtMoney=x=>'R$ '+x;ctx.today=()=> '2026-12-22';ctx.go=()=>{};
+  vm.runInContext('var manualGastoClassificationTouched=false;'+extract('function gastoManualPaymentDetails(','function updateGastoManualPayment()')+extract('async function saveManualGasto(){','function renderAddEntrada(){'),ctx);
+  await ctx.saveManualGasto();
+  assert.equal(Store.movements.length,1);
+  assert.equal(Store.movements[0].categoria,'outros');assert.equal(Store.movements[0].subcategoria,'nao_identificado');
+  assert.equal(Store.movements[0].valor,23);assert.equal(Store.movements[0].dataPagamento,'2026-12-20');
+  assert.equal(Store.movements[0].documentLocation,'Milagres, BA');assert.equal(Store.movements[0].estabelecimento,'');
+});
+test('1000 valores sintéticos em comprovantes com cidade não alteram centavos nem inventam estabelecimento',()=>{
+  const D=globalThis.AlicerceDocumentsV2,fmt=c=>(c/100).toFixed(2);
+  let seed=20261222;
+  for(let i=0;i<1000;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const cents=1+seed%100000000,amount=fmt(cents);
+    const raw=walletLocationFixture('Milagres, BA',amount).replace('R$ 23.00','R$ '+amount);
+    const doc=D.parse(raw);
+    assert.equal(doc.amountCents,cents);assert.equal(doc.location,'Milagres, BA');assert.equal(doc.merchant,'');assert.equal(doc.category,'');
+  }
+});
