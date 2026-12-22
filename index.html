@@ -7427,7 +7427,7 @@ AlicerceIA._tratarEdicao=function(message,row){
       // An explicitly identified existing expense should remain accessible for review.
       // Returning false allows the caller to render the original expense action.
       if(row&&this._entenderMovimentacao(message))return false;
-      this._responderNoChat('Cadastre o cartão em Cartões e depois peça a correção pelo nome da despesa.');
+      this._responderNoChat('Você pode corrigir um gasto direto em Gastos. Para vincular uma compra a um cartão, configure-o ao escolher cartão em Novo lançamento.');
       return true;
     }
     pending.cardCorrection=true;
@@ -10927,9 +10927,10 @@ function renderHeader(){
   return '<div class="header"><button class="header-btn" onclick="toggleMenu()" aria-label="Menu">'+icon('menu')+'</button><div class="logo-text">'+t('app')+'</div><div style="display:flex;align-items:center;gap:4px"><button class="header-btn" onclick="go(\'add\')" aria-label="Adicionar">'+icon('plus')+'</button><button class="header-btn" style="position:relative" onclick="go(\'alerts\')" aria-label="'+t('alerta')+'">'+icon('bell')+b+'</button></div></div>';
 }
 function renderBottomNav(){
-  const screens=['home','gastos','cartoes','emprestimos','calendario'];
+  // Cartões fica acessível nos contextos de dívida e lançamento, não na navegação principal.
+  const screens=['home','gastos','emprestimos','calendario'];
   return '<div class="bottom-nav">'+screens.map(s=>{
-    const ico=s==='home'?'home':s==='gastos'?'gastos':s==='cartoes'?'cartoes':s==='emprestimos'?'emprestimos':'calendario';
+    const ico=s==='home'?'home':s==='gastos'?'gastos':s==='emprestimos'?'emprestimos':'calendario';
     return '<button class="bottom-nav-item'+((Store.screen===s||(Store.screen==='assistente'&&s==='home'))?' active':'')+'" onclick="go(\''+s+'\')" aria-label="'+t(s)+'">'+icon(ico)+'<span>'+t(s)+'</span></button>';
   }).join('')+'</div>';
 }
@@ -11184,7 +11185,7 @@ function renderMenu(){
     const lang=Store.lang||'pt';
     const labels=lang==='en'?['Finances','Services','Account','Menu','Close menu']:lang==='es'?['Finanzas','Servicios','Cuenta','Menú','Cerrar menú']:['Finanças','Serviços','Minha conta','Menu','Fechar menu'];
     const groups=[
-      {title:labels[0],items:[{id:'home',label:t('home'),icon:'home'},{id:'visao',label:t('visaoFinanceira'),icon:'visao'},{id:'assistente',label:'Alicia',orb:true},{id:'gastos',label:t('gastos'),icon:'gastos'},{id:'cartoes',label:t('cartoes'),icon:'cartoes'},{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'emprestimos',label:t('emprestimos'),icon:'emprestimos'},{id:'calendario',label:t('calendario'),icon:'calendario'},{id:'add',label:t('add'),icon:'add'}]},
+      {title:labels[0],items:[{id:'home',label:t('home'),icon:'home'},{id:'visao',label:t('visaoFinanceira'),icon:'visao'},{id:'assistente',label:'Alicia',orb:true},{id:'gastos',label:t('gastos'),icon:'gastos'},{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'emprestimos',label:t('emprestimos'),icon:'emprestimos'},{id:'calendario',label:t('calendario'),icon:'calendario'},{id:'add',label:t('add'),icon:'add'}]},
       {title:labels[1],items:[{id:'planos',label:lang==='en'?'Plans':lang==='es'?'Planes':'Planos',icon:'trend'},{id:'indicacoes',label:'Indique e ganhe',icon:'whatsapp'},{id:'atualizacoes',label:lang==='en'?'Updates':lang==='es'?'Actualizaciones':'Atualizações',icon:'bell'},{id:'trafego',label:t('trafegoClientes'),icon:'megafone',trafego:true}]},
       {title:labels[2],items:[{id:'config',label:t('config'),icon:'config'},{id:'conta',label:t('minhaConta'),icon:'conta'},{id:'politicas',label:t('alPolMenu'),icon:'shield'}]}
     ];
@@ -13397,7 +13398,12 @@ function renderGastos(){
   let html='<div id="alicerce-gastos-screen" data-day="'+Clock.today()+'" class="content al-gastos-premium'+(debts?'':' ag-v4')+'">';
   html+='<header class="ag-head"><h1>Gastos</h1>'+(debts?'<button type="button" class="ag-orb" aria-label="Conversar com Alicia" onclick="go(\'assistente\')">'+aliciaOrb()+'</button>':'<button type="button" class="ag-export" onclick="generateGastosPDF()" aria-label="Exportar extrato do mês em PDF">'+icon('file','ico-sm')+' PDF</button>')+'</header>';
   html+='<div class="ag-workspace-tabs" role="group" aria-label="Consultar gastos"><button type="button" aria-pressed="'+(!debts)+'" onclick="changeGastosWorkspace(\'month\')">Gastos do mês</button><button type="button" aria-pressed="'+!!debts+'" onclick="changeGastosWorkspace(\'debts\')">Todas as dívidas</button></div>';
-  if(debts)return html+AliciaDebtFollowup.workspaceDebtSummary()+'</div>';
+  if(debts){
+    const owned=r=>r&&(!r.userId||String(r.userId)===String(Store.userId));
+    const hasCardHistory=(Store.cards||[]).some(owned)||(Store.installments||[]).some(r=>owned(r)&&r.tipo==='cartao');
+    const history=hasCardHistory?'<button type="button" class="btn btn-secondary btn-sm mt-3" data-card-history onclick="go(\'cartoes\')">'+icon('file','ico-sm')+' '+(Store.lang==='en'?'Card statements and installments':Store.lang==='es'?'Facturas y cuotas anteriores':'Faturas e parcelas de cartão')+'</button>':'';
+    return html+AliciaDebtFollowup.workspaceDebtSummary()+history+'</div>';
+  }
   const lateAmount=(ledger?.overdueCents||0)/100;
   const onTimeAmount=Math.max(0,futureTotal-lateAmount),knownTotal=totalMonth+futureTotal;
   html+='<section class="ag-hero ag-finance-hero" aria-label="Resumo dos gastos do mês">';
@@ -17668,6 +17674,7 @@ function renderAddGasto(){
     html.push('<option value="'+esc(card.id)+'" '+(String(data.cardId||'')===String(card.id)?'selected':'')+'>'+esc(card.nome||'Cartão')+'</option>');
   });
   html.push('</select></div>');
+  if(!(Store.cards||[]).length)html.push('<button type="button" class="btn btn-secondary btn-sm mt-2" onclick="go(\'addCard\')">Configurar cartão para este tipo de lançamento</button><p class="text-muted text-sm mt-2">Para registrar débito ou uma fatura como dívida sem cadastrar cartão, use Novo gasto em Gastos.</p>');
   html.push('<div class="form-group mt-3"><label class="form-label">Tipo de cartão</label><div class="gasto-option-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">');
   html.push('<button type="button" id="gasto-card-credit" class="btn '+(data.cardType==='credito'?'btn-primary':'btn-secondary')+'" onclick="selectGastoCardType(\'credito\')">Crédito</button>');
   html.push('<button type="button" id="gasto-card-debit" class="btn '+(data.cardType==='debito'?'btn-primary':'btn-secondary')+'" onclick="selectGastoCardType(\'debito\')">Débito</button></div></div>');
@@ -18452,7 +18459,7 @@ function saveDoubtGasto(){
           Store.learnCorrection(interp.merchant,interp.categoria,interp.subcategoria,interp.item);
         }
         showToast('Compra no crédito salva na fatura.');
-        go('cartoes');
+        go('gastos',{gastosView:'debts'});
       }else if(button){
         button.disabled=false;
       }

@@ -85,3 +85,26 @@ ctx.gates[0]();await first;await new Promise(r=>setImmediate(r));
 assert.equal(ctx.writes.length,2);assert.equal(ctx.writes[1].length,0);
 ctx.gates[1]();await second;
 console.log('Movement sync: snapshots are immutable; delete is sent after the earlier update.');
+
+// Simplification: hide the dedicated Card tab and drawer entry, not its ledger.
+const navFrom=html.indexOf('function renderBottomNav(){'),navTo=html.indexOf('/* ALICERCE_LEGAL_CENTER_V1 */',navFrom);
+const menuFrom=html.indexOf('function renderMenu(){'),menuTo=html.indexOf('function toggleMenu()',menuFrom);
+const gastosFrom=html.indexOf('function renderGastos(){'),gastosTo=html.indexOf('/* ALICERCE_GASTOS_RECOVERY_V2',gastosFrom);
+const panel={innerHTML:''};
+const navStore={userId:'qa',lang:'pt',screen:'gastos',screenData:{gastosView:'debts'},movements:[],cards:[],installments:[]};
+const navContext=vm.createContext({Store:navStore,t:x=>x,icon:()=>'',esc:String,aliciaOrb:()=>'',fmtMoney:String,
+  document:{getElementById:()=>panel},window:{},alicerceAdminPermitido:()=>false,alicerceAdminSincronizarEmail:()=>{},
+  Clock:{now:()=>new Date('2026-12-22T12:00:00'),today:()=>'2026-12-22'},Interpreter:{catDisplay:x=>x},
+  AliciaDebtFollowup:{workspaceDebtSummary:()=>'<section>Todas as dívidas</section>'},
+  alicerceObrigacoesEmAberto:()=>[]});
+navContext.window.AliciaDebtFollowup=navContext.AliciaDebtFollowup;
+vm.runInContext(html.slice(navFrom,navTo)+html.slice(menuFrom,menuTo)+html.slice(gastosFrom,gastosTo),navContext);
+const nav=navContext.renderBottomNav();assert.deepEqual([...nav.matchAll(/onclick="go\('([^']+)'\)"/g)].map(m=>m[1]),['home','gastos','emprestimos','calendario']);
+navContext.renderMenu();assert.doesNotMatch(panel.innerHTML,/go\('cartoes'\)/);assert.match(panel.innerHTML,/go\('gastos'\)/);
+assert.doesNotMatch(navContext.renderGastos(),/data-card-history/);
+navStore.cards=[{id:'foreign',userId:'another-account'}];assert.doesNotMatch(navContext.renderGastos(),/data-card-history/);
+navStore.cards=[{id:'existing',userId:'qa',nome:'Teste'}];const cardBefore=JSON.stringify(navStore);assert.match(navContext.renderGastos(),/data-card-history/);assert.equal(JSON.stringify(navStore),cardBefore);
+navStore.cards=[];navStore.installments=[{id:'legacy',userId:'qa',tipo:'cartao',status:'pendente',valor:40,data:'2026-11-10'}];const installmentBefore=JSON.stringify(navStore);assert.match(navContext.renderGastos(),/data-card-history/);assert.equal(JSON.stringify(navStore),installmentBefore);
+assert.match(html,/case 'cartoes':return renderCartoes\(\)/);
+assert.match(html,/Compra no crédito salva na fatura\.'\);\s*go\('gastos',\{gastosView:'debts'\}\)/);
+console.log('Simplified navigation: no dedicated Card tab or drawer, legacy own-account access in debts, card ledger untouched.');
