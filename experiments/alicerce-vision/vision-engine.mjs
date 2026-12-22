@@ -2,14 +2,14 @@ import jsQR from 'jsqr';
 import '../../assets/nfce-sp.js';
 import '../../assets/alicerce-receipt-vision.js';
 import {bands,offsetItems,priceEvidence,deduplicate} from './spatial-receipt.mjs';
-import {detailPlan,retryPlan,cropDetail,reconcileDetails} from './detail-receipt.mjs';
+import {detailPlan,primaryPlan,deferredIdentityPlan,retryPlan,splitPlan,cropDetail,reconcileDetails} from './detail-receipt.mjs';
 const V=globalThis.AlicerceReceiptVision,N=globalThis.AlicerceNfceSP;
 let worker=null,sequence=0;
-function requestMessage(payload,transfer){
+function requestMessage(payload,transfer,timeoutMs=90000){
   if(!worker)worker=new Worker(new URL('./model-worker.mjs',import.meta.url),{type:'module'});
   const id=++sequence;
   return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{cleanup();worker?.terminate();worker=null;reject(Error('O leitor excedeu o tempo de leitura.'));},90000);
+    const timer=setTimeout(()=>{cleanup();worker?.terminate();worker=null;reject(Error('O leitor excedeu o tempo de leitura.'));},timeoutMs);
     const cleanup=()=>{clearTimeout(timer);worker?.removeEventListener('message',message);worker?.removeEventListener('error',error);};
     const message=e=>{if(e.data.id!==id)return;cleanup();e.data.error?reject(Error(e.data.error)):resolve(e.data);};
     const error=e=>{cleanup();reject(Error(e.message||'Falha no leitor'));};
@@ -21,28 +21,34 @@ function request(pixels,w,h){return requestMessage({type:'predict',width:w,heigh
 async function readDetails(image,items,reading,onProgress,cancelled){
  const plan=detailPlan(items,reading,image.width,image.height);
  if(!plan.length)return reconcileDetails(reading,[]);
- const results=[];const start=performance.now();
+ const results=[];const start=performance.now(),limit=62000;
+ let complete=true,retryCrops=0,splitCrops=0;
  async function run(specs,budget,label){
+  if(!specs.length)return 0;
   const began=performance.now();let count=0;
   for(let i=0;i<specs.length;i+=12){
-   if(cancelled?.()||performance.now()-began>budget||performance.now()-start>68000)break;
+   const remaining=Math.min(budget-(performance.now()-began),limit-(performance.now()-start));
+   if(cancelled?.()||remaining<2000){complete=false;break;}
    const batch=specs.slice(i,i+12),crops=batch.map(spec=>{const c=cropDetail(image,spec);return {width:c.width,height:c.height,pixels:c.data.buffer};});
    onProgress(label+' · '+Math.round(i/specs.length*100)+'%');
-   const response=await requestMessage({type:'details',crops},crops.map(c=>c.pixels));
+   const response=await requestMessage({type:'details',crops},crops.map(c=>c.pixels),Math.min(15000,remaining));
    response.results.forEach((r,j)=>results.push({...batch[j],...r}));count+=response.results.length;
   }
+  if(count!==specs.length)complete=false;
   return count;
  }
- let first=0,retried=0,retry=[];
  try{
-   first=await run(plan,48000,'Refinando produtos');
-   const initial=reconcileDetails(reading,results);
-   if(!cancelled?.()&&performance.now()-start<55000){
-     retry=retryPlan(initial,plan,image.width,image.height);
-     if(retry.length)retried=await run(retry,20000,'Conferindo quantidades');
+   await run(primaryPlan(plan),36000,'Reconhecendo produtos');
+   let initial=reconcileDetails(reading,results);
+   await run(deferredIdentityPlan(initial,plan),7000,'Conferindo nomes e códigos');
+   initial=reconcileDetails(reading,results);
+   retryCrops=await run(retryPlan(initial,plan,image.width,image.height,results),18000,'Conferindo quantidades e preços');
+   for(let stage=0;stage<2;stage++){
+    initial=reconcileDetails(reading,results);
+    splitCrops+=await run(splitPlan(initial,plan,results,image.width,image.height,stage),8000,'Separando unidades e quantidades');
    }
- }catch{/* retain complete observations even if the targeted retry fails */}
- return {...reconcileDetails(reading,results),detailStatus:first===plan.length&&retried===retry.length?'completed':'partial',retryCrops:retried};
+ }catch{complete=false;/* retain previously completed local observations */}
+ return {...reconcileDetails(reading,results),detailStatus:complete?'completed':'partial',retryCrops,splitCrops,detailCrops:results.length};
 }
 function imagePixels(img){
   const w=img.width,h=img.height,scale=Math.min(1,1800/Math.max(w,h));

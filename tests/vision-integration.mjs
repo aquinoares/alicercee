@@ -90,3 +90,23 @@ assert.match(B.render(hintedDraft.visionEvidence,{},false,esc),/não validada/);
 assert.match(B.render(hintedDraft.visionEvidence,{},false,esc),/id="vision-items" > /);
 assert.equal(B.fromResult({...hinted,reading:{...hinted.reading,rows:[hinted.reading.rows[0],{...hinted.reading.rows[1],detailConflict:true}]}},qr).visionEvidence.rows[1].suggested,null);
 console.log('Product interpretation: exact abbreviations, repeated text, code conflict, isolated reviewed history, and unconfirmed quantity suggestions OK');
+
+// Independent partial fields assist correction, never count as a complete quantity.
+const originalRow=result.reading.rows[1];
+const resultWithPartial=partial=>({...result,reading:{...result.reading,rows:[result.reading.rows[0],{...originalRow,quantityHint:null,ordinalObserved:true,quantityConflict:false,unitPriceConflict:false,...partial}]}});
+const priceDraft=B.fromResult(resultWithPartial({partialUnitPriceCents:399}),qr);
+assert.equal(priceDraft.visionEvidence.rows[1].quantity,null);
+const priceHTML=B.render(priceDraft.visionEvidence,{},false,esc);
+assert.match(priceHTML,/id="vision-2-quantity"[^>]+value=""/);
+assert.match(priceHTML,/id="vision-2-unitPrice"[^>]+value="3.99"/);
+assert.match(priceHTML,/Ainda não conciliado/);
+const quantityDraft=B.fromResult(resultWithPartial({partialQuantity:{quantity:1,unit:'UN'},unitPriceConflict:true}),qr);
+const quantityHTML=B.render(quantityDraft.visionEvidence,{},false,esc);
+assert.match(quantityHTML,/id="vision-2-quantity"[^>]+value="1"/);
+assert.match(quantityHTML,/id="vision-2-unitPrice"[^>]+value=""/);
+assert.equal(B.fromResult(resultWithPartial({partialUnitPriceCents:399,unitPriceConflict:true}),qr).visionEvidence.rows[1].partialPrice,null);
+assert.equal(B.fromResult(resultWithPartial({partialQuantity:{quantity:2,unit:'UN'},partialUnitPriceCents:399}),qr).visionEvidence.rows[1].partialQuantity,null);
+assert.ok(B.review(quantityDraft.visionEvidence,{...form,2:{...form[2],unitPrice:''}},12.99,qr.date).error);
+console.log('Partial evidence: no inferred prices or quantities, no save until complete review, conflicting fields remain blank');
+
+assert.match(B.answerDraft(quantityDraft,'O que falta conferir na nota?'),/item 2 \(preço unitário\)/);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detailPlan,retryPlan,cropDetail,reconcileDetails,validGTIN} from './detail-receipt.mjs';
+import {detailPlan,primaryPlan,deferredIdentityPlan,retryPlan,splitPlan,cropDetail,reconcileDetails,validGTIN} from './detail-receipt.mjs';
 const reading={status:'prices-reconciled',rows:[{number:1,amountCents:600,code:'',labelHint:'',quantity:null,verified:false},{number:2,amountCents:389,code:'',labelHint:'',quantity:null,verified:false}],sumCents:989};
 const obs=(number,field,text,score=.95,observed=true)=>({number,field,text,score,observed});
 test('reconciles observed code, quantity and unit price only, never marks product verified',()=>{
@@ -43,4 +43,50 @@ test('targeted retry only crops unresolved rows and requires newly observed matc
  assert.equal(second.quantitiesReconciled,2);
  const conflict=reconcileDetails(reading,[obs(2,'quantity','1.000UN x'),obs(2,'unitPrice','3.89'),obs(2,'unitPrice','3.88')]);
  assert.equal(conflict.rows[1].quantity,null);
+});
+
+test('prioritizes two different crops; rereads identity only when necessary',()=>{
+ const p=[1,2].flatMap(number=>['code','name','quantity','unitPrice'].flatMap(field=>[0,.13,field==='code'?-.10:.24].map(variant=>({number,field,variant}))));
+ assert.equal(primaryPlan(p).length,16);
+ const r=reconcileDetails(reading,[obs(1,'code','7891079000229'),obs(1,'name','PRODUTO A'),obs(2,'name','PRODUTO B',.7)]);
+ assert.deepEqual(deferredIdentityPlan(r,p).map(v=>[v.number,v.field]),[[2,'code'],[2,'name']]);
+});
+const parts=(number,stage=0,qty='2.000',unit='UN')=>[
+ {...obs(number,'quantityNumber',qty,.95),variant:.49,splitStage:stage},
+ {...obs(number,'quantityNumber',qty,.94),variant:.53,splitStage:stage},
+ {...obs(number,'quantityUnit',unit,.93),variant:.02,splitStage:stage},
+ {...obs(number,'quantityUnit',unit,.87),variant:.06,splitStage:stage}
+];
+test('split quantity requires two separately read number and unit crops plus an unambiguous observed full numeric prefix',()=>{
+ const full=[obs(1,'quantity','2.0000N x'),obs(1,'unitPrice','3,00')];
+ let r=reconcileDetails(reading,[...full,...parts(1)]);
+ assert.equal(r.rows[0].quantity,2);assert.equal(r.rows[0].quantitySource,'split-crops');
+ assert.equal(r.rows[0].unit,'UN');assert.equal(r.rows[0].quantityEvidence,'arithmetic');
+ r=reconcileDetails(reading,[...full,...parts(1).slice(0,3)]);
+ assert.equal(r.rows[0].quantity,null);
+ r=reconcileDetails(reading,[...parts(1),obs(1,'unitPrice','3,00')]);
+ assert.equal(r.rows[0].quantity,null);
+ r=reconcileDetails(reading,[...full,...parts(1,0,'1.000')]);
+ assert.equal(r.rows[0].quantity,null);
+ r=reconcileDetails(reading,[...full,...parts(1,0,'2.000','KG')]);
+ assert.equal(r.rows[0].quantity,null);
+ r=reconcileDetails(reading,[...full,...parts(1),{...obs(1,'quantityUnit','KG'),variant:.03,splitStage:0}]);
+ assert.equal(r.rows[0].quantity,null);
+ r=reconcileDetails(reading,[...full,...parts(1),obs(1,'quantity','3.0000N x')]);
+ assert.equal(r.rows[0].quantity,null);
+ r=reconcileDetails(reading,[...full,...parts(1),obs(1,'quantity','1.000UN'),obs(1,'quantity','2.000UN')]);
+ assert.equal(r.rows[0].quantity,null);
+ r=reconcileDetails(reading,[...full,...parts(1),obs(1,'unitPrice','3,10')]);
+ assert.equal(r.rows[0].quantity,null);assert.deepEqual(r.rows[0].partialQuantity,{quantity:2,unit:'UN'});
+ assert.equal(r.rows[0].partialUnitPriceCents,null);
+});
+test('partial independent field never completes a product or overrides a conflicting value',()=>{
+ let r=reconcileDetails(reading,[obs(1,'unitPrice','3,00')]);
+ assert.equal(r.rows[0].quantity,null);assert.equal(r.rows[0].partialUnitPriceCents,300);
+ r=reconcileDetails(reading,[obs(1,'unitPrice','3,00'),obs(1,'unitPrice','4,00')]);
+ assert.equal(r.rows[0].partialUnitPriceCents,null);
+ const p=[1,2].map(number=>({number,field:'quantity',variant:0,observed:true,l:100,r:250,cy:200+number*50,slope:0,h:29}));
+ const first=reconcileDetails(reading,[obs(1,'quantity','2.0000N x'),obs(2,'unitPrice','3,89')]);
+ const crops=splitPlan(first,p,[obs(1,'quantity','2.0000N x')],1000,1000);
+ assert.equal(crops.length,5);assert.ok(crops.every(c=>c.number===1&&c.splitStage===0));
 });

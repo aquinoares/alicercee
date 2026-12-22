@@ -138,13 +138,20 @@ function fromResult(r,q,movements=[],owner=""){
   const arithmetic=v.quantityEvidence==='arithmetic'&&Number.isFinite(v.quantity)&&v.quantity>0&&units.includes(v.unit)&&cents(v.unitPriceCents)&&Math.round(v.quantity*v.unitPriceCents)===v.amountCents;
   const hint=v.quantityHint;
   const suggested=!arithmetic&&!v.detailConflict&&Number.isFinite(hint?.quantity)&&hint.quantity>0&&units.includes(hint.unit)&&cents(hint.unitPriceCents)&&Math.round(hint.quantity*hint.unitPriceCents)===v.amountCents?{quantity:hint.quantity,unit:hint.unit,unitPriceCents:hint.unitPriceCents}:null;
-  return {number:v.number,amountCents:v.amountCents,nameHint:understood[i].name,rawName:understood[i].raw,nameSource:understood[i].source,code:understood[i].code,quantity:arithmetic?v.quantity:null,unit:arithmetic?v.unit:'',unitPriceCents:arithmetic?v.unitPriceCents:null,suggested,quantityHint:!arithmetic&&Number.isFinite(hint?.quantity)&&hint.quantity>0&&units.includes(hint.unit)?hint.quantity+' '+hint.unit:''};
+  // A separately observed, uncontested field can assist manual review,
+  // but never changes the reconciled status or the row amount.
+  const pq=v.partialQuantity;
+  let partialQuantity=!arithmetic&&v.ordinalObserved===true&&v.quantityConflict===false&&Number.isFinite(pq?.quantity)&&pq.quantity>0&&pq.quantity<=100000&&units.includes(pq.unit)?{quantity:pq.quantity,unit:pq.unit}:null;
+  let partialPrice=!arithmetic&&v.ordinalObserved===true&&v.unitPriceConflict===false&&cents(v.partialUnitPriceCents)?v.partialUnitPriceCents:null;
+  if(partialQuantity&&partialPrice!==null&&Math.round(partialQuantity.quantity*partialPrice)!==v.amountCents){partialQuantity=null;partialPrice=null;}
+  return {number:v.number,amountCents:v.amountCents,nameHint:understood[i].name,rawName:understood[i].raw,nameSource:understood[i].source,code:understood[i].code,quantity:arithmetic?v.quantity:null,unit:arithmetic?v.unit:'',unitPriceCents:arithmetic?v.unitPriceCents:null,suggested,partialQuantity,partialPrice,quantitySource:arithmetic&&v.quantitySource==='split-crops'?'split-crops':'',quantityHint:!arithmetic&&Number.isFinite(hint?.quantity)&&hint.quantity>0&&units.includes(hint.unit)?hint.quantity+' '+hint.unit:''};
  })};
  return {key:q.key,date:q.date,amountCents:q.amountCents,merchant:safeName(r.merchantHint),items:[],discount:0,paper:true,localQr:true,conflict:false,visionEvidence:evidence};
 }
 function fields(row,form={}){
  const v=form[row.number]||{};
- return {name:v.name??row.nameHint,quantity:v.quantity??(row.quantity??row.suggested?.quantity??''),unit:v.unit??(row.unit||row.suggested?.unit||''),unitPrice:v.unitPrice??(row.unitPriceCents===null?(row.suggested?(row.suggested.unitPriceCents/100).toFixed(2):''):(row.unitPriceCents/100).toFixed(2)),code:v.code??row.code};
+ const price=row.unitPriceCents??row.suggested?.unitPriceCents??row.partialPrice??null;
+ return {name:v.name??row.nameHint,quantity:v.quantity??(row.quantity??row.suggested?.quantity??row.partialQuantity?.quantity??''),unit:v.unit??(row.unit||row.suggested?.unit||row.partialQuantity?.unit||''),unitPrice:v.unitPrice??(price===null?'':(price/100).toFixed(2)),code:v.code??row.code};
 }
 function capture(e,read){
  const result={};
@@ -163,12 +170,14 @@ function review(e,form,amount,date){
  return {items};
 }
 function render(e,form,checked,esc){
- let h='<p class="ag-note">Alícia recuperou '+e.rows.length+' linhas de produtos e conciliou '+fmt(e.totalCents)+' com o QR. Os nomes são sugestões. Nenhum gasto foi salvo.</p><details><summary>Conferir '+e.rows.length+' produtos</summary><p class="ocr-hint">Corrija nomes e quantidades conforme a nota. Para salvar só o total, deixe a opção de incluir produtos desmarcada.</p>';
+ const reconciled=e.rows.filter(r=>r.quantity!==null).length;
+ let h='<p class="ag-note">Alícia recuperou '+e.rows.length+' linhas e conciliou '+fmt(e.totalCents)+' com o QR. '+reconciled+' quantidades conciliadas; confira os demais campos. Nenhum gasto foi salvo.</p><details><summary>Conferir '+e.rows.length+' produtos</summary><p class="ocr-hint">Corrija nomes e quantidades conforme a nota. Para salvar só o total, deixe a opção de incluir produtos desmarcada.</p>';
  for(const row of e.rows){
   const f=fields(row,form),id='vision-'+row.number+'-',input=(k,label,mode='text')=>'<label>'+label+'<input id="'+id+k+'" inputmode="'+mode+'" maxlength="'+(k==='name'?120:20)+'" value="'+esc(f[k])+'" autocomplete="off"></label>';
   h+='<div style="border-top:1px solid var(--border, #334155);padding:10px 0"><div class="nfce-row"><span>Item '+row.number+'</span><b>'+fmt(row.amountCents)+'</b></div>'+input('name','Produto (conferir)')+'<div class="ocr-pair">'+input('quantity','Quantidade','decimal')+'<label>Unidade<select id="'+id+'unit"><option value="">Selecione</option>'+units.map(u=>'<option'+(u===f.unit?' selected':'')+'>'+u+'</option>').join('')+'</select></label></div>';
   if(row.nameSource&&row.nameSource!=='ocr')h+='<p class="ocr-hint">'+(row.nameSource==='confirmed-history'?'Nome sugerido pelo seu histórico':row.nameSource==='repeated-code'?'Nome sugerido pelo código repetido nesta nota':row.nameSource==='similar-text'?'Nome sugerido por trechos semelhantes nesta nota':'Abreviação interpretada')+(row.rawName&&row.rawName!==row.nameHint?' · Lido: '+esc(row.rawName):'')+'</p>';
   if(row.quantityHint)h+='<p class="ocr-hint">Quantidade sugerida: '+esc(row.quantityHint)+' · '+(row.suggested?'preenchida para sua conferência, não validada':'confira na nota')+'.</p>';
+  if(!row.suggested&&row.quantity===null&&(row.partialQuantity||row.partialPrice!==null&&row.partialPrice!==undefined))h+='<p class="ocr-hint">'+(row.partialQuantity?'Quantidade e unidade lidas: confira o preço.':'Preço unitário lido: confira a quantidade e unidade.')+' Ainda não conciliado.</p>';
   h+='<div class="ocr-pair">'+input('unitPrice','Preço unitário (R$)','decimal')+input('code','Código (opcional)','numeric')+'</div></div>';
  }
  h+='</details><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input style="width:18px;height:18px" type="checkbox" id="vision-items" '+(checked?'checked':'')+'> Conferi todos os produtos. Incluir nas pastas de consumo.</label>';
@@ -182,7 +191,11 @@ function answerDraft(d,question){
  if(/\b(outras?|historico|semana|mes|ontem|ano|meus gastos)\b/.test(t))return '';
  const qty=e.rows.filter(r=>r.quantity!==null).length,codes=e.rows.filter(r=>r.code).length,interpreted=e.rows.filter(r=>r.nameSource&&r.nameSource!=='ocr').length;
  let out='Nesta nota, o total lido do QR é '+fmt(e.totalCents)+' em '+e.date.split('-').reverse().join('/')+'. São '+e.rows.length+' linhas conciliadas (não necessariamente '+e.rows.length+' unidades), '+qty+' quantidades conciliadas e '+codes+' códigos com dígito verificador válido. '+interpreted+' nomes têm interpretação ou sugestão do histórico.';
- if(/\b(produtos?|itens|comprei|lista|quais)\b/.test(t))out+='\n'+e.rows.map(r=>'Item '+r.number+' — '+(r.nameHint||'nome a conferir')+' · '+fmt(r.amountCents)).join('\n');
+ if(/\b(falta|faltam|pendentes?|incomplet[oa]s?|conferir|revisar)\b/.test(t)){
+  const pending=e.rows.filter(r=>r.quantity===null);
+  if(pending.length)out+='\nQuantidades ou preços a conferir: '+pending.map(r=>'item '+r.number+(r.suggested?' (sugestão a conferir)':r.partialQuantity?' (preço unitário)':r.partialPrice!==null&&r.partialPrice!==undefined?' (quantidade e unidade)':' (quantidade, unidade e preço)')).join('; ')+'.';
+  else out+='\nTodas as quantidades e preços unitários conciliam; ainda confira os nomes.';
+ }else if(/\b(produtos?|itens|comprei|lista|quais)\b/.test(t))out+='\n'+e.rows.map(r=>'Item '+r.number+' — '+(r.nameHint||'nome a conferir')+' · '+fmt(r.amountCents)).join('\n');
  return out+'\nOs nomes ainda precisam de conferência. Pagamento e autorização fiscal não estão confirmados; a compra ainda não foi salva.';
 }
 g.AlicerceVisionBridge=Object.freeze({fromResult,capture,review,render,answerDraft,expandProduct,interpretRows,catalog});

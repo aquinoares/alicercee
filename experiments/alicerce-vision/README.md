@@ -25,7 +25,7 @@ O cache inclui somente os dois modelos oficiais versionados. Compatibilidade de 
 
 ## Segunda leitura localizada
 
-Quando a coluna de preços concilia com o QR e há ordinais e códigos GTIN observados suficientes, o laboratório estima a inclinação local de cada linha, recorta código, descrição, quantidade e preço unitário e reaproveita o mesmo reconhecedor latino. Nenhum outro modelo é baixado. O protocolo limita a segunda leitura a 30 itens, lotes de até 12 recortes e até 48 s para a primeira leitura localizada, mais uma tentativa dirigida de até 20 s para quantidades não conciliadas, com limite entre lotes de 68 s. Se um lote falhar, conserva as observações anteriores.
+Quando a coluna de preços concilia com o QR e há ordinais e códigos GTIN observados suficientes, o laboratório estima a inclinação local de cada linha, recorta código, descrição, quantidade e preço unitário e reaproveita o mesmo reconhecedor latino. Nenhum outro modelo é baixado. O protocolo limita a segunda leitura a 30 itens, lotes de até 12 recortes e duas primeiras observações por campo (até 36 s), uma leitura de código/nome adicional apenas se necessária (até 7 s), recortes de quantidades e preços pendentes (até 18 s), e até duas passagens de 8 s para número e unidade separados. O limite conjunto entre lotes é 62 s e cada lote tem timeout limitado ao tempo restante; isso não inclui preparo da imagem, carregamento dos modelos ou a leitura espacial. Se um lote falhar, conserva as observações anteriores.
 
 - Código: apenas dígitos efetivamente lidos e dígito verificador válido; candidatos diferentes entram em conflito. Não é consulta a catálogo nem prova de identidade.
 - Quantidade: número e unidade explicitamente reconhecidos, preço unitário observado e multiplicação arredondada exatamente igual ao preço da linha. Campos conflitantes ou incompletos ficam a conferir. Uma leitura ambígua de unidade (0N em vez de UN) com aritmética coerente é somente uma sugestão, nunca uma quantidade conciliada. A revisão pode pré-preencher a sugestão quando o preço unitário foi observado, a multiplicação confere e não há conflito; exige confirmação do usuário.
@@ -35,3 +35,7 @@ Quando a coluna de preços concilia com o QR e há ordinais e códigos GTIN obse
 Testes sintéticos cobrem conflitos, códigos com dígito inválido, dados ausentes, ordinal não observado, limites dos recortes e conciliação de valores.
 
 O dicionário local não é uma base externa de GTIN. Novos nomes confirmados ficam no histórico privado de produtos da conta; não há treinamento global, armazenamento de fotos nem novas APIs.
+
+## Refinamento dirigido de quantidade
+
+Quando o texto completo da linha mostra um número de três casas decimais e uma unidade ambígua (0N), o motor recorta número e unidade separadamente. Exige duas leituras de número iguais e duas de unidade explícita em recortes distintos, com limiares de confiança, concordância com o prefixo efetivamente observado e ausência de concorrentes aceitos. A multiplicação com o preço unitário continua obrigatória para conciliação. Não usa o preço total para escolher um candidato nem copia quantidades entre linhas. Outros campos explicitamente observados sem conflito podem ser sugeridos individualmente no formulário mesmo se a linha estiver incompleta. Campos em conflito permanecem em branco, sem aprovação implícita ou salvamento automático.
