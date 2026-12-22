@@ -2574,10 +2574,11 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
-  <script src="/assets/alicerce-gastos-editor.js?v=20261222-batch"></script>
+  <script src="/assets/alicerce-gastos-editor.js?v=20261222-vision"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
   <script src="/assets/alicerce-receipt-vision.js?v=20261222-receipt"></script>
+  <script src="/assets/alicerce-vision-bridge.js?v=20261222-v3"></script>
   <script src="/assets/nfce-camera.js"></script>
   <style>
 #nfce-camera{position:fixed;inset:0;margin:auto;border:0;padding:0;width:min(100vw,540px);height:100dvh;max-width:100vw;max-height:100dvh;background:#070b13;color:white;overflow:hidden}
@@ -7552,7 +7553,7 @@ AlicerceIA.enviarMensagem=async function(question){
   if(inputSource!=='ocr')this._photoTextPending=false;
   var message=String(question!==undefined?question:(input?input.value:'')||'').trim();
   if(!message){if(inputSource==='ocr')this._photoTextPending=false;return;}
-  if(inputSource!=='ocr'&&this._documentDraftV2){this._capturarCamposDocumentoV2();this._scrollReviewV2();showToast('Conclua ou descarte o comprovante atual antes de continuar a conversa.');return;}
+  if(inputSource!=='ocr'&&this._documentDraftV2){this._capturarCamposDocumentoV2();const draft=this._documentDraftV2;const answer=draft.ownerId===String(Store.userId)&&window.AlicerceVisionBridge?.answerDraft(draft,message);if(answer){if(input)input.value='';this._documentNoticeV2(answer);return;}this._scrollReviewV2();showToast('Conclua ou descarte o comprovante atual antes de continuar a conversa.');return;}
   if(!Array.isArray(this._messages))this._messages=[];
   var questionForEngine=inputSource==='ocr'?message:message.replace(/^(?:al[ií]cia[, ]+)?(?:me fala |me diz |me diga |me conta |queria saber )(?=quanto|onde|qual|quais|como)/i,'');
   // Textos OCR não são perguntas comuns e nunca podem criar despesas automaticamente.
@@ -8677,9 +8678,10 @@ AlicerceIA._capturarCamposDocumentoV2=function(){
   }
   const status=document.querySelector('#ocr-v2-review input[name=ocr-status]:checked');
   if(status)d.form.status=status.value;
-  for(const id of ['ocr-v2-confirm','ocr-v2-class-confirm','ocr-v2-learn','nfce-items','nfce-check-repeat']){
+  for(const id of ['ocr-v2-confirm','ocr-v2-class-confirm','ocr-v2-learn','nfce-items','nfce-check-repeat','vision-items']){
     const el=document.getElementById(id);if(el)d.form[id]=!!el.checked;
   }
+  if(d.visionEvidence)d.visionForm=window.AlicerceVisionBridge.capture(d.visionEvidence,id=>document.getElementById(id));
 };
 AlicerceIA._enqueueDocumentoV2=function(d,raw,qr){
   if(!Store.userId||d.ownerId!==String(Store.userId))return false;
@@ -8750,7 +8752,7 @@ AlicerceIA.revisarFiscal=async function(note,qr,owner){
   const draft={ownerId:owner,kind:'receipt',token,amountCents:note.amountCents,
     date:note.date,merchant:note.merchant,category:mixed?'outros':market?'comida':'',
     subcategory:mixed?'nao_identificado':market?(/padaria/i.test(note.merchant)?'padaria':'mercado'):'',mixedCategories:mixed?purposes:[],
-    fiscalItems:note.items,discount:note.discount,paper:!!note.paper,localQr:!!note.localQr,conflict:!!note.conflict,purpose:note.merchant?'':'Nota de compra'};
+    fiscalItems:note.items,visionEvidence:note.visionEvidence||null,discount:note.discount,paper:!!note.paper,localQr:!!note.localQr,conflict:!!note.conflict,purpose:note.merchant?'':'Nota de compra'};
   if(!this._enqueueDocumentoV2(draft,'',qr?.url||'')){showToast('Essa nota já está na fila de conferência.');return;}
   if(this._messages.at(-1)?.ocrRetry)this._messages.pop();
   this._question='';this._answer='';render();this._scrollReviewV2();
@@ -8805,7 +8807,7 @@ AlicerceIA.renderDocumentoV2=function(){
   if(d.fiscalItems){
     if(d.localQr)h+='<p class="ocr-hint">QR Code recuperado no aparelho · autorização não verificada na SEFAZ.</p>';
     if(d.conflict)h+='<p class="ag-note">Há divergência entre as leituras. Confira a data e o valor no comprovante.</p>';
-    if(d.localQr&&!d.fiscalItems.length)h+='<p class="ag-note">Data e valor podem vir do QR. Produtos não confirmados; nenhum item será inventado.</p>';
+    if(d.localQr&&!d.fiscalItems.length&&!d.visionEvidence)h+='<p class="ag-note">Data e valor podem vir do QR. Produtos não confirmados; nenhum item será inventado.</p>';
     if(d.mixedCategories?.length>1)h+='<p class="ag-note">Mais de uma finalidade: '+esc(d.mixedCategories.map(c=>Interpreter.catDisplay(c)).join(' · '))+'. Escolha a categoria principal, se desejar. O valor completo permanece em um único pagamento.</p>';
     if(!d.paper)h+='<p class="ocr-hint">NFC-e de São Paulo</p>';
     if(d.fiscalItems.length){
@@ -8818,6 +8820,8 @@ AlicerceIA.renderDocumentoV2=function(){
       h+='<label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input style="width:18px;height:18px" type="checkbox" '+(value('nfce-items',true)?'checked':'')+' id="nfce-items">Incluir produtos nas pastas de consumo</label>';
     }
   }
+  if(d.visionEvidence&&d.merchant)h+='<p class="ocr-hint">Confira o nome do estabelecimento sugerido pela leitura.</p>';
+  if(d.visionEvidence)h+=window.AlicerceVisionBridge.render(d.visionEvidence,d.visionForm,f['vision-items'],esc);
   h+='<div class="ocr-pair"><label>Valor (R$)<input id="ocr-v2-amount" inputmode="decimal" type="number" placeholder="0,00" min="0.01" step="0.01" max="1000000" value="'+esc(value('amount',d.amountCents===null?'':(d.amountCents/100).toFixed(2)))+'"></label>';
   h+='<label>'+(d.kind==='bill'?'Vencimento':proof?'Data do pagamento':'Data da compra')+'<input id="ocr-v2-date" type="date" '+(proof?'max="'+esc(Clock.today())+'" ':'')+'value="'+esc(value('date',d.date||''))+'"></label></div>';
   h+='<label>Descrição<input id="ocr-v2-description" maxlength="120" onchange="AlicerceIA.reclassificarDocumentoV2()" value="'+esc(value('description',d.purpose||d.merchant||(proof?title:'')))+'"></label>';
@@ -8884,21 +8888,27 @@ AlicerceIA.salvarDocumentoV2=function(btn){
     showToast('Confirme a quantidade sugerida ou desmarque a inclusão dos produtos.');return;
   }
   if(includeItems&&Math.round(amount*100)!==d.amountCents){showToast('O valor mudou. Confira o total ou desmarque a inclusão dos produtos.');return;}
+  let visionItems=[];
+  if(d.visionEvidence&&document.getElementById('vision-items')?.checked){
+    const reviewed=window.AlicerceVisionBridge.review(d.visionEvidence,window.AlicerceVisionBridge.capture(d.visionEvidence,id=>document.getElementById(id)),amount,date);
+    if(reviewed.error){showToast(reviewed.error);return;}visionItems=reviewed.items;
+  }
+  const visionPurposes=visionItems.length?(window.AlicerceGastosEditor?.receiptPurposes?.(visionItems,alicerClassificationPairIsValid)||[]):[];
   btn.disabled=true;
   const classConfirmed=!!document.getElementById('ocr-v2-class-confirm')?.checked&&category!=='outros';
   const initialDescription=d.purpose||d.merchant||(d.kind==='debit'?'Compra no débito':d.kind==='pix'?'Despesa via Pix':'');
   const changed=proof&&(description!==initialDescription||merchant!==String(d.merchant||''));
   const hint=changed&&!classConfirmed&&category!=='outros'?alicerClassificarDespesaV3({item:description,merchant}):null;
-  const finalCategory=location&&!merchant&&!classConfirmed&&/^(?:Compra no débito|Pagamento Pix|Despesa via Pix|Despesa)$/.test(description)?'outros':changed&&!classConfirmed&&category!=='outros'?(hint?.category||'outros'):category;
+  const finalCategory=visionPurposes.length>1&&!classConfirmed?'outros':location&&!merchant&&!classConfirmed&&/^(?:Compra no débito|Pagamento Pix|Despesa via Pix|Despesa)$/.test(description)?'outros':changed&&!classConfirmed&&category!=='outros'?(hint?.category||'outros'):category;
   const finalSub=finalCategory==='outros'?'nao_identificado':changed&&!classConfirmed&&category!=='outros'?(hint?.subcategory||'nao_identificado'):subcategory;
   const safePair=alicerClassificationPairIsValid(finalCategory,finalSub);
   const payload={tipo:'despesa',descricao:description,estabelecimento:merchant,valor:amount,data:date,status,paymentStatus:status,categoria:safePair?finalCategory:'outros',subcategoria:safePair?finalSub:'nao_identificado',forma:status==='pago'?method:'',classificationConfirmed:classConfirmed&&safePair,classificationSource:classConfirmed&&safePair?'user-confirmed':hint?.source||'unconfirmed',source:'ocr-v2',documentToken:d.token};
   if(location)payload.documentLocation=location;
   if(payload.classificationConfirmed)payload.classificationReviewKey=window.AlicerceGastosEditor?.reviewKey(description,merchant,payload.categoria,payload.subcategoria)||'';
   if(d.fiscalItems){
-    if(d.mixedCategories?.length>1)payload.classificationMixed=true;
+    if(d.mixedCategories?.length>1||visionPurposes.length>1)payload.classificationMixed=true;
     payload.source=d.paper?'ocr-v2':'nfce-sp';
-    payload.analysis={origin:'receipt_ocr',financialRole:'consumption',purchaseId:d.token,items:includeItems?d.fiscalItems:[]};
+    payload.analysis={origin:'receipt_ocr',financialRole:'consumption',purchaseId:d.token,items:visionItems.length?visionItems:includeItems?d.fiscalItems:[]};
   }
   if(d.kind==='bill')payload.dataVencimento=date;
   if(status==='pago')payload.dataPagamento=paidDate;
@@ -8908,7 +8918,7 @@ AlicerceIA.salvarDocumentoV2=function(btn){
   if(payload.classificationConfirmed&&document.getElementById('ocr-v2-learn')?.checked&&merchant)Store.learnCorrection(merchant,payload.categoria,payload.subcategoria,description);
   this._nextDocumentoV2();
   const recordDate=status==='pago'?paidDate:date;
-  this._documentNoticeV2((status==='pago'?'Pago':'Em aberto')+' · '+fmtMoney(amount)+' · '+description+' · '+fmtDate(recordDate),{savedDocument:{ownerId:String(Store.userId),id:saved.id,date:recordDate}});
+  this._documentNoticeV2((status==='pago'?'Pago':'Em aberto')+' · '+fmtMoney(amount)+' · '+description+' · '+fmtDate(recordDate)+(visionItems.length?' · '+visionItems.length+' itens conferidos nas pastas de consumo':''),{savedDocument:{ownerId:String(Store.userId),id:saved.id,date:recordDate}});
 
 };
 AlicerceIA._responderOcrIndeterminado=function(){
@@ -8986,6 +8996,22 @@ AlicerceIA.processarFoto=async function(input,capturedQR){
         if(note.date&&note.items.length){await this.revisarFiscal(note,fiscal,ownerId);return;}
         partial=note;
       }else unavailable=true;
+    }
+    if(fiscal?.offline&&window.AlicerceVisionBridge&&ownerId&&String(Store.userId)===ownerId&&Store.screen==='assistente'){
+      let engine;
+      const cancelled=()=>String(Store.userId)!==ownerId||Store.screen!=='assistente';
+      try{
+        if(status)status.textContent='Alícia está lendo os produtos no aparelho…';
+        engine=await import('/vision-lab/assets/vision-engine.js?v=20261222-v3');
+        const evidence=await engine.analyze(file,t=>{if(status&&!cancelled())status.textContent=t;},{cancelled,requireOffline:true});
+        const note=window.AlicerceVisionBridge.fromResult(evidence,fiscal);
+        if(note&&!cancelled()){
+          if(partial?.merchant&&partial.key===note.key&&partial.amountCents===note.amountCents)note.merchant=partial.merchant;
+          await this.revisarFiscal(note,fiscal,ownerId);return;
+        }
+      }catch(error){console.warn('Leitura visual indisponível; usando leitor anterior.');}
+      finally{engine?.dispose?.();}
+      if(cancelled())return;
     }
     if(status)status.textContent='Lendo o texto da foto no aparelho…';
     var ocr=await this._loadPhotoOcr();

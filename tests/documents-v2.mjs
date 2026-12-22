@@ -238,3 +238,40 @@ assert.equal(navigations,0);
 assert.equal(A._messages.at(-1).savedDocument.date,'2026-12-19');
 console.log('Two-document queue: preserves manual dates/merchant; failed scan keeps earlier draft; one paid movement per confirmation; no redirects or carried-over confirmation.');
 
+
+// Exercise the same save function with reconciled vision evidence, not a second ledger.
+vm.runInContext(readFileSync(new URL('../assets/alicerce-vision-bridge.js',import.meta.url),'utf8'),ctx);
+vm.runInContext(readFileSync(new URL('../assets/alicia-consumo-pastas.js',import.meta.url),'utf8'),ctx);
+ctx.Store.movements=[];
+ctx.Store.addMovement=function(m){const row={...m,userId:this.userId,id:'vision-saved-'+this.movements.length};this.movements.push(row);return row;};
+ctx.confirm=()=>true;
+const vqr={offline:true,key:'fixture',date:'2026-11-17',amountCents:1299};
+const vn=ctx.AlicerceVisionBridge.fromResult({fiscalKey:'fixture',date:vqr.date,amountCents:1299,reading:{status:'prices-reconciled',rows:[
+ {number:1,amountCents:900,labelHint:'Leite',quantity:2,unit:'UN',unitPriceCents:450,quantityEvidence:'arithmetic'},
+ {number:2,amountCents:399,labelHint:'Lámen',quantity:null}
+]}},vqr);
+const draft={...vn,ownerId:'test',kind:'receipt',token:'vision-test',fiscalItems:vn.items,purpose:'Nota de compra',category:'outros',subcategory:'nao_identificado'};
+A._documentDraftV2=draft;
+fields['ocr-v2-review']={dataset:{token:draft.token}};
+for(const [k,v] of Object.entries({'amount':'12.99','date':vqr.date,'description':'Compra teste','merchant':'','category':'outros','subcategory':'nao_identificado','paid-date':vqr.date,'method':'debito'}))fields['ocr-v2-'+k]={value:v};
+ctx.document.querySelector=sel=>sel.includes('ocr-status')?{value:'pago'}:null;
+fields['ocr-v2-confirm'].checked=true;
+fields['vision-items']={checked:true};
+for(const [n,values] of [[1,{name:'Leite',quantity:'2',unit:'UN',unitPrice:'4,50',code:''}],[2,{name:'Lámen',quantity:'',unit:'UN',unitPrice:'3,99',code:''}]]){
+ for(const [k,value] of Object.entries(values))fields['vision-'+n+'-'+k]={value};
+}
+A.salvarDocumentoV2({disabled:false,dataset:{token:draft.token}});
+assert.equal(ctx.Store.movements.length,0);
+fields['vision-2-quantity'].value='1';
+A.salvarDocumentoV2({disabled:false,dataset:{token:draft.token}});
+assert.equal(ctx.Store.movements.length,1);
+assert.equal(ctx.Store.movements[0].valor,12.99);
+assert.equal(ctx.Store.movements[0].analysis.items.length,2);
+assert.equal(ctx.AlicerceConsumo.records().length,1);
+assert.equal(ctx.AlicerceConsumo.records()[0].items[0].folder,'alimentacao');
+A._documentDraftV2=draft;
+A.salvarDocumentoV2({disabled:false,dataset:{token:draft.token}});
+assert.equal(ctx.Store.movements.length,1);
+ctx.Store.userId='other';
+assert.equal(ctx.AlicerceConsumo.records().length,0);
+console.log('Vision: real review-save path rejects unknown quantities, writes exactly one movement, exposes confirmed products to Alícia and isolates accounts.');

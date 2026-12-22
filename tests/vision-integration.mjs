@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import '../assets/alicerce-vision-bridge.js';
+const B=globalThis.AlicerceVisionBridge;
+const qr={key:'synthetic',offline:true,date:'2026-11-17',amountCents:1299};
+const result={fiscalKey:qr.key,date:qr.date,amountCents:1299,merchantHint:'Mercado Exemplo',reading:{status:'prices-reconciled',rows:[
+ {number:1,amountCents:900,labelHint:'Leite',code:'7891000100103',quantity:2,unit:'UN',unitPriceCents:450,quantityEvidence:'arithmetic'},
+ {number:2,amountCents:399,labelHint:'Lámen',quantity:1,unit:'UN',unitPriceCents:399,quantityEvidence:'unresolved',quantityHint:{quantity:1,unit:'UN'}}
+]}};
+const note=B.fromResult(result,qr);
+assert.equal(note.merchant,'Mercado Exemplo');
+assert.deepEqual(note.items,[]);
+assert.equal(note.visionEvidence.rows[0].quantity,2);
+assert.equal(note.visionEvidence.rows[1].quantity,null);
+assert.equal(note.visionEvidence.rows[1].quantityHint,'1 UN');
+assert.equal(note.paymentSuggested,undefined);
+assert.equal(B.fromResult(result,{...qr,key:'other'}),null);
+assert.equal(B.fromResult(result,{...qr,date:'2026-11-18'}),null);
+assert.equal(B.fromResult(result,{...qr,offline:false}),null);
+assert.equal(B.fromResult({...result,reading:{...result.reading,rows:[result.reading.rows[0],{...result.reading.rows[1],amountCents:398}]}},qr),null);
+assert.equal(B.fromResult({...result,merchantHint:'CPF 12345678900'},qr).merchant,'');
+const e=note.visionEvidence;
+const form={1:{name:'Leite',quantity:'2',unit:'UN',unitPrice:'4,50',code:''},2:{name:'Lámen',quantity:'1',unit:'UN',unitPrice:'3,99',code:''}};
+assert.equal(B.review(e,form,12.99,qr.date).items.length,2);
+assert.equal(B.review(e,form,12.99,qr.date).items.reduce((s,it)=>s+Math.round(it.total*100),0),1299);
+assert.ok(B.review(e,{...form,2:{...form[2],quantity:''}},12.99,qr.date).error);
+assert.ok(B.review(e,{...form,2:{...form[2],quantity:'2'}},12.99,qr.date).error);
+assert.ok(B.review(e,{...form,2:{...form[2],name:'CPF 12345678900'}},12.99,qr.date).error);
+assert.ok(B.review(e,{...form,2:{...form[2],code:'00000001'}},12.99,qr.date).error);
+assert.ok(B.review(e,form,13,qr.date).error);
+assert.ok(B.review(e,form,12.99,'2026-11-18').error);
+assert.match(B.answerDraft({visionEvidence:e},'O que comprei nesta nota?'),/Leite/);
+assert.match(B.answerDraft({visionEvidence:e},'Qual o total desta nota?'),/12,99/);
+assert.equal(B.answerDraft({visionEvidence:e},'Salve esta nota'), '');
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const html=B.render(e,{},false,esc);
+assert.match(html,/id="vision-2-quantity"[^>]+value=""/);
+assert.match(html,/id="vision-items" > /);
+const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const fn=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end));
+const scripts=[...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(v=>!/(?:\bsrc=|type=["']application\/(?:ld\+)?json)/i.test(v[1]));
+for(const [_,attrs,script] of scripts)if(!/type=["']module/i.test(attrs))new vm.Script(script);
+assert.match(fn('AlicerceIA.processarFoto=','function renderConferenciaEdicao'),/engine\.analyze[\s\S]*fromResult[\s\S]*revisarFiscal\(note,fiscal,ownerId\)/);
+assert.match(fn('AlicerceIA.revisarFiscal=','AlicerceIA._mostrarDocumentoV2='),/visionEvidence:note\.visionEvidence/);
+assert.match(fn('AlicerceIA.salvarDocumentoV2=','AlicerceIA._responderOcrIndeterminado='),/AlicerceVisionBridge\.review[\s\S]*items:visionItems\.length\?visionItems[\s\S]*Store\.addMovement\(payload\)/);
+console.log('Vision integration: independent reconciliation, user confirmation, protected product persistence, draft Q&A, inline script syntax OK');

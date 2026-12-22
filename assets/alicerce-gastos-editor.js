@@ -117,14 +117,14 @@
       [/\b(?:gasolina|etanol|diesel|combustivel|abastecimento)\b/,'transporte','combustivel'],
       [/\b(?:lanche|hamburguer|pastel|sanduiche|coxinha)\b/,'comida','lanchonete'],
       [/\b(?:almoco|jantar|refeicao|restaurante)\b/,'comida','restaurante'],
-      [/\b(?:mercado|supermercado|arroz|feijao|macarrao)\b/,'comida','mercado'],
+      [/\b(?:mercado|supermercado|arroz|feijao|macarrao|lamen|leite|iogurte|requeijao|ovos?)\b/,'comida','mercado'],
       [/\b(?:pao|padaria)\b/,'comida','padaria'],
       [/\b(?:cafe|refrigerante|suco|agua mineral)\b/,'comida','bebidas'],
       [/\b(?:remedio|medicamento|dipirona|paracetamol)\b/,'saude','medicamentos'],
       [/\b(?:energia eletrica|conta de luz|energia)\b/,'moradia','energia'],
       [/\b(?:internet|banda larga)\b/,'moradia','internet'],
       [/\b(?:camiseta|roupas?|calca)\b/,'vestuario','roupas'],
-      [/\b(?:shampoo|sabonete|creme hidratante)\b/,'beleza','cosmeticos']
+      [/\b(?:shampoo|sabonete|creme hidratante|desodorante|condicionador)\b/,'beleza','cosmeticos']
     ];
     const found=rules.find(r=>r[0].test(n));return found?{c:found[1],s:found[2]}:null;
   }

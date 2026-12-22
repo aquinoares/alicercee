@@ -13,7 +13,7 @@
     "test:debt": "node --test tests/alicia-debt-followup.test.mjs tests/gastos-editor.mjs",
     "build:finance": "node scripts/build-finance-vendor.mjs && npm run test:finance && npm run test:debt && npm run test:properties && npm run test:classification && npm run test:documents && npm run test:ocr-engine",
     "test:classification": "node tests/classification-rules.mjs && node --test tests/alicia-classificacao-v3.test.mjs",
-    "test:documents": "node tests/documents-v2.mjs && node tests/nfce-sp.mjs && node tests/nfce-camera.mjs && node tests/receipt-vision.mjs",
+    "test:documents": "node tests/documents-v2.mjs && node tests/nfce-sp.mjs && node tests/nfce-camera.mjs && node tests/receipt-vision.mjs && node tests/vision-integration.mjs",
     "test:ocr-engine": "node tests/ocr-engine-smoke.mjs"
   },
   "devDependencies": {
@@ -29,4 +29,3 @@
     "@tesseract.js-data/por": "1.0.0"
   }
 }
-
