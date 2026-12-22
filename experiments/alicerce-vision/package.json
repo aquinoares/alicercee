@@ -2,7 +2,7 @@
   "name": "alicerce-vision-lab",
   "version": "1.0.0",
   "scripts": {
-    "test": "node --test spatial-receipt.test.mjs",
+    "test": "node --test *.test.mjs",
     "prepare-assets": "node prepare-assets.mjs",
     "build": "npm run prepare-assets && vite build",
     "dev": "npm run prepare-assets && vite"

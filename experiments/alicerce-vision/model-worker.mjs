@@ -34,11 +34,27 @@ async function start(base){
   return {ocr,cv};
 }
 self.onmessage=async({data:m})=>{
-  if(m.type!=='predict')return;
+  if(m.type!=='predict'&&m.type!=='details')return;
   let mat;
   try{
     if(!pending)pending=start(m.base).catch(e=>{pending=null;throw e});
     const {ocr,cv}=await pending;
+    if(m.type==='details'){
+      // Pinned SDK 0.4.2 exposes this recognizer on its runner. If that
+      // implementation changes, retain the first-pass result.
+      if(typeof ocr.recModel?.predict!=='function')throw Error('Leitura localizada indisponível');
+      if(!Array.isArray(m.crops)||m.crops.length>12)throw Error('Regiões inválidas');
+      const mats=[];
+      try{
+        for(const c of m.crops){
+          if(!Number.isInteger(c.width)||!Number.isInteger(c.height)||c.width*c.height>100000||c.pixels.byteLength!==c.width*c.height*4)throw Error('Recorte inválido');
+          mats.push(cv.matFromArray(c.height,c.width,cv.CV_8UC4,new Uint8Array(c.pixels)));
+        }
+        const results=await ocr.recModel.predict(cv,mats,{batchSize:4});
+        self.postMessage({id:m.id,results});
+      }finally{mats.forEach(x=>x.delete())}
+      return;
+    }
     if(!Number.isInteger(m.width)||!Number.isInteger(m.height)||m.width*m.height>3200000||m.pixels.byteLength!==m.width*m.height*4)throw Error('Imagem inválida');
     mat=cv.matFromArray(m.height,m.width,cv.CV_8UC4,new Uint8Array(m.pixels));
     const [r]=await ocr.predict(mat,{textDetLimitSideLen:1536,textDetLimitType:'max',textDetMaxSideLimit:2048,textRecScoreThresh:.35,textDetThresh:.25,textDetBoxThresh:.45});

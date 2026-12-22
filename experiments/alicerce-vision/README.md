@@ -22,3 +22,14 @@ Modelo da PaddlePaddle (Apache-2.0), origem pública:
 - https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/latin_PP-OCRv5_mobile_rec_onnx_infer.tar
 
 O cache inclui somente os dois modelos oficiais versionados. Compatibilidade de Safari/iOS, Android e aparelhos de memória baixa permanece a validar.
+
+## Segunda leitura localizada
+
+Quando a coluna de preços concilia com o QR e há ordinais e códigos GTIN observados suficientes, o laboratório estima a inclinação local de cada linha, recorta código, descrição, quantidade e preço unitário e reaproveita o mesmo reconhecedor latino. Nenhum outro modelo é baixado. O protocolo limita a segunda leitura a 30 itens, lotes de até 12 recortes e cerca de 50 s adicionais; se não for possível, conserva o resultado independente da primeira leitura.
+
+- Código: apenas dígitos efetivamente lidos e dígito verificador válido; candidatos diferentes entram em conflito. Não é consulta a catálogo nem prova de identidade.
+- Quantidade: número e unidade explicitamente reconhecidos, preço unitário observado e multiplicação arredondada exatamente igual ao preço da linha. Campos conflitantes ou incompletos ficam a conferir. Uma leitura ambígua de unidade (0N em vez de UN) com aritmética coerente é somente uma sugestão, nunca uma quantidade conciliada.
+- Descrição: texto OCR sugerido, sem inventar produtos e sem normalizar nomes por semelhança. Sem aprovação de item completo ou salvamento automático.
+- O reconhecimento localizado depende da interface do runner da versão fixada 0.4.2. Caso ela não exista, preserva a leitura inicial.
+
+Testes sintéticos cobrem conflitos, códigos com dígito inválido, dados ausentes, ordinal não observado, limites dos recortes e conciliação de valores.
