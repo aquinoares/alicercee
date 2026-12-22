@@ -81,6 +81,7 @@ const ctx={
  AlicerceIA:{_validarQRNfce:()=>null,_messages:[]},document:{querySelector:()=>null,getElementById:()=>null},
  Clock:{today:()=> '2026-12-21'},render(){},fmtMoney:n=>'R$ '+n.toFixed(2),fmtDate:d=>d,
  esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
+ alicerClassificarDespesaV3:()=>null,
  alicerClassificationPairIsValid:(c,s)=>c==='comida'&&s==='padaria'||c==='outros'&&s==='nao_identificado',
  ALICERCE_CATEGORIES:{comida:{subs:['padaria']},outros:{subs:['nao_identificado']}},
  Interpreter:{catDisplay:c=>c,subDisplay:s=>s},
@@ -236,3 +237,4 @@ assert.equal(A._documentDraftV2,null);
 assert.equal(navigations,0);
 assert.equal(A._messages.at(-1).savedDocument.date,'2026-12-19');
 console.log('Two-document queue: preserves manual dates/merchant; failed scan keeps earlier draft; one paid movement per confirmation; no redirects or carried-over confirmation.');
+

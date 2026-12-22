@@ -624,7 +624,8 @@
           data: paidDate,
           status: 'pago',
           categoria: record.categoria || 'outros',
-          subcategoria: record.subcategoria || 'outros',
+          subcategoria: record.subcategoria || 'nao_identificado',
+          classificationConfirmed: record.classificationConfirmed === true,
           naturezaFinanceira: 'divida',
           commitmentId: record.id,
           source: 'alicia-debt-payment'
@@ -678,8 +679,9 @@
           valor: draft.amount,
           data: draft.paidDate || today(),
           status: 'pago',
-          categoria: 'outros',
-          subcategoria: 'outros',
+          categoria: item.categoria || 'outros',
+          subcategoria: item.subcategoria || 'nao_identificado',
+          classificationConfirmed: item.classificationConfirmed === true,
           naturezaFinanceira: 'divida',
           commitmentId: item.id,
           source: 'alicia-debt-payment'
@@ -1960,3 +1962,4 @@
     if (root.console && typeof root.console.warn === 'function') root.console.warn('[Alicia] follow-up module not installed:', error);
   }
 })(typeof window !== 'undefined' ? window : this);
+

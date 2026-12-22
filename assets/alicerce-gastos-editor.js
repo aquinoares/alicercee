@@ -83,16 +83,28 @@
     return {ok:true,record:raw,patch};
   }
   function remove(store,input){const p=guarded(store,input);return p.ok?{ok:true,record:p.record,status:p.status}:p;}
-  function specific(description,merchant,currentCategory){
-    const a=norm(description),b=norm(merchant),both=a+' '+b;
+  function specific(description,merchant,currentCategory,context){
+    const a=norm(description),b=norm(merchant),purpose=norm(context),both=a+' '+b;
+    if(/\b(?:uber eats|ubereats)\b/.test(both))return {c:'comida',s:'delivery'};
+    if(/\b99\s*(?:app|pop|taxi)\b/.test(both))return {c:'transporte',s:'99'};
+    if(/^(?:corrida (?:de |do |da )?)?uber(?: trip| do brasil)?$/.test(a)||/^(?:uber|uber trip|uber do brasil)$/.test(b)&&/^(?:|compra|pagamento|corrida)$/.test(a))return {c:'transporte',s:'uber'};
+    if(/\b(?:ajuda|doacao|dei|doei|mesada)\b/.test(a+' '+purpose)&&!/\b(?:emprest\w*|reembolso|devolu\w*|recebi|voltar)\b/.test(a+' '+purpose)){
+      if(/\b(?:mae|pai|pais)\b/.test(a+' '+purpose))return {c:'familia',s:'pais'};
+      if(/\b(?:irma|irmao|irmaos)\b/.test(a+' '+purpose))return {c:'familia',s:'irmaos'};
+      if(/\b(?:filha|filho|filhos)\b/.test(a+' '+purpose))return {c:'familia',s:'filhos'};
+      if(/\b(?:esposa|marido|companheira|companheiro)\b/.test(a+' '+purpose))return {c:'familia',s:'esposa_marido'};
+    }
+    if(/^(?:(?:pagamento|conta|mensalidade) (?:de |do |da )?)?aluguel(?: (?:da casa|do apartamento|residencial))?$/.test(a))return {c:'moradia',s:'aluguel'};
     if(/\b(?:moto\s*taxi|mototaxi)\b/.test(both))return {c:'transporte',s:'mototaxi'};
     if(/\b(?:plano|recarga|chip|conta)\b/.test(a)&&/\b(?:tim|claro|vivo|oi|celular|telefon[eia])\b/.test(both))return {c:'moradia',s:'telefone'};
     if(/\b(?:chat\s*gpt|gpt|openai)\b/.test(both)&&(/\b(?:assinatura|plano|mensalidade|chat\s*gpt|openai)\b/.test(both))){
-      return currentCategory==='trabalho'||/\b(?:trabalho|profissional|empresa)\b/.test(a)?{c:'trabalho',s:'software_assinaturas'}:{c:'servicos',s:'assinaturas_digitais'};
+      return currentCategory==='trabalho'||/\b(?:trabalho|profissional|empresa)\b/.test(a+' '+purpose)?{c:'trabalho',s:'software_assinaturas'}:{c:'servicos',s:'assinaturas_digitais'};
     }
     if(/\b(?:xerox\w*|fotocopia|fotocopias|impressao|copias impressas)\b/.test(both))return {c:'servicos',s:'impressao_copias'};
     if(/\bperfumes?\b/.test(a)&&!/\b(?:presente|revenda|trabalho)\b/.test(a))return {c:'beleza',s:'perfume'};
-    if(/\b(?:barbearia|corte de cabelo masculino)\b/.test(a))return {c:'beleza',s:'barbearia'};
+    if(/\b(?:barbearia|corte de cabelo masculino)\b/.test(a)||/\bbarbearia\b/.test(b)&&/^(?:|compra|pagamento)$/.test(a))return {c:'beleza',s:'barbearia'};
+    if(/\b(?:corte de cabelo|cabeleireiro)\b/.test(a))return {c:'beleza',s:'cabelo'};
+    if(/\b(?:manicure|pedicure|unhas?)\b/.test(a))return {c:'beleza',s:'unhas'};
     return null;
   }
   function reviewKey(description,merchant,c,s){
@@ -101,15 +113,19 @@
     return (hash>>>0).toString(36);
   }
   const city=/^[^,\d]{2,60},\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/i;
+  function isCityOnly(value){return city.test(String(value||'').trim());}
   function review(row,validPair){
-    if(!row||row.tipo!=='despesa'||row.obligationSource&&row.obligationSource!=='movement')return null;
+    if(!row)return null;
+    const commitment=row.obligationSource==='commitment'&&row.tipo==='compromisso'&&!row.expenseMovementId&&!row.personId;
+    if(!commitment&&(row.tipo!=='despesa'||row.obligationSource&&row.obligationSource!=='movement'))return null;
     const c=row.categoria,s=row.subcategoria,desc=String(row.descricao||'').trim(),merchant=String(row.estabelecimento||row.local||'').trim();
-    const suggestion=specific(desc,merchant,c);
+    const proposed=specific(desc,merchant,c),suggestion=proposed&&validPair(proposed.c,proposed.s)?proposed:null;
     if(row.classificationConfirmed===false||!validPair(c,s)||c==='outros'&&s==='nao_identificado')return {label:'A classificar',suggestion};
     if(city.test(desc)||city.test(merchant)||/^(compra no debito|pagamento pix|despesa|compra|gasto)$/.test(norm(desc)))return {label:'Conferir descrição',suggestion};
     if(suggestion&&(c!==suggestion.c||s!==suggestion.s)&&row.classificationReviewKey!==reviewKey(desc,merchant,c,s))return {label:'Sugestão de categoria',suggestion};
-    if(state(row)==='pago'&&!date(row.dataPagamento||row.paidAt||row.paid_at))return {label:'Data de pagamento a conferir',suggestion:null};
+    if(!commitment&&state(row)==='pago'&&!date(row.dataPagamento||row.paidAt||row.paid_at))return {label:'Data de pagamento a conferir',suggestion:null};
     return null;
   }
-  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,review,methods,state});
+  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,review,isCityOnly,methods,state});
 })(typeof window!=='undefined'?window:globalThis);
+

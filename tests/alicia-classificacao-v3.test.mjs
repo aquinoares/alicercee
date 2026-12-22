@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import '../assets/alicerce-gastos-editor.js';
+import '../assets/alicerce-classification-rules.js';
+import '../assets/alicerce-finance-v2.js';
+import '../assets/alicerce-documents-v2.js';
+
+const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const extract=(start,end)=>{
+  const i=html.indexOf(start),j=html.indexOf(end,i+start.length);
+  assert.ok(i>=0&&j>i, start);
+  return html.slice(i,j);
+};
+function runtime(){
+  const Store={userId:'qa',learning:{},movements:[],commitments:[],save(){},_uid:()=>Math.random().toString(36)};
+  const window={AlicerceGastosEditor:globalThis.AlicerceGastosEditor,AlicerceRulesV2:globalThis.AlicerceRulesV2,AlicerceFinanceV2:globalThis.AlicerceFinanceV2,AlicerceDocumentsV2:globalThis.AlicerceDocumentsV2};
+  const ctx=vm.createContext({window,Store,t:x=>x,document:{getElementById:()=>null},render(){},showToast(){},AlicerceIA:{_validarQRNfce:()=>null,_enqueueDocumentoV2(d){this.draft=d;return true;},_scrollReviewV2(){},_messages:[]}});
+  vm.runInContext(extract('const ALICERCE_CATEGORIES = {','/* =============================================================\n   SECTION 10: SECURITY'),ctx);
+  vm.runInContext(extract('function alicerceDocumentoOCRSuspeito(','/* ALICERCE_GASTOS_STATUS_V1'),ctx);
+  vm.runInContext('Object.assign(Store,({'+extract('  learnCorrection(estab,cat,sub,item){','\n};\n')+'}));',ctx);
+  vm.runInContext('globalThis.api={ALICERCE_CATEGORIES,ALICERCE_MERCHANT_ALIASES,Interpreter,alicerClassificationPairIsValid,alicerClassificarDespesaV3,alicerClassificarCompromisso};',ctx);
+  return {ctx,Store,window,...ctx.api};
+}
+const pair=x=>x?[x.category,x.subcategory]:null;
+test('classificador compartilhado respeita catálogo de produção e português cotidiano',()=>{
+  const {alicerClassificarDespesaV3: classify,alicerClassificationPairIsValid:valid}=runtime();
+  for(const [item,merchant,context,c,s] of [
+    ['mototaxi','','','transporte','mototaxi'],['moto táxi','','','transporte','mototaxi'],
+    ['MP * XeroxIdAbob','','','servicos','impressao_copias'],['','MP * XeroxIdAbob','','servicos','impressao_copias'],
+    ['Ajuda para minha mãe','','','familia','pais'],['Ajuda para meu irmão','','','familia','irmaos'],
+    ['ChatGPT','','trabalho','trabalho','software_assinaturas'],['ChatGPT','','','servicos','assinaturas_digitais'],
+    ['Compra','Uber Eats','','comida','delivery'],['Compra','Uber','','transporte','uber'],
+    ['Corrida 99 Taxi','','','transporte','99'],['Corte de cabelo','','','beleza','cabelo'],
+    ['Manicure','','','beleza','unhas'],['Barbearia','','','beleza','barbearia'],
+    ['Recarga de celular','','','moradia','telefone'],['Conta de aluguel','','','moradia','aluguel'],
+    ['Pagamento: Aluguel','','','moradia','aluguel']
+  ]){
+    const found=classify({item,merchant,context});
+    assert.deepEqual(pair(found),[c,s],item+' '+merchant+' '+context);
+    assert.equal(valid(found.category,found.subcategory),true);
+  }
+  for(const [item,merchant] of [['Mãe',''],['Milagres, BA',''],['Compra','Milagres, BA'],['Compra','Shopee'],['Pagamento Pix','Pessoa desconhecida'],['Empréstimo para minha mãe','']]){
+    assert.equal(classify({item,merchant}),null,item+' '+merchant);
+  }
+});
+test('correção permanece isolada por comerciante e item, e não aprende compra genérica',()=>{
+  const {Store,alicerClassificarDespesaV3:classify}=runtime();
+  assert.equal(Store.learnCorrection('Loja','comida','mercado','Compra no débito'),false);
+  assert.equal(Store.learnCorrection('Loja','outros','nao_identificado','Shampoo'),false);
+  Store.learning['loja::compra']={categoria:'comida',subcategoria:'mercado'};
+  assert.equal(classify({item:'compra',merchant:'Loja'}),null);
+  assert.equal(Store.learnCorrection('Carrefour Express','comida','mercado','Shampoo'),true);
+  assert.deepEqual(pair(classify({item:'Shampoo',merchant:'Carrefour'})),['comida','mercado']);
+  assert.deepEqual(pair(classify({item:'Detergente',merchant:'Carrefour'})),['casa_dia_a_dia','produtos_limpeza']);
+  assert.deepEqual(pair(classify({item:'Shampoo',merchant:'Outra loja'})),['beleza','cosmeticos']);
+});
+test('extrato de Uber, mototáxi e alimentação soma apenas o par solicitado',()=>{
+  const {ctx}=runtime();
+  vm.runInContext('globalThis.query=({'+extract('  _matchedRows:function(question,rows){','  responder:function(question){')+'});',ctx);
+  ctx.query._norm=globalThis.AlicerceRulesV2?x=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''):null;
+  const rows=[{categoria:'transporte',subcategoria:'uber',valor:10},{categoria:'transporte',subcategoria:'mototaxi',valor:7},{categoria:'transporte',subcategoria:'combustivel',valor:60},{categoria:'comida',subcategoria:'delivery',descricao:'Uber Eats',valor:20}];
+  const sum=q=>ctx.query._matchedRows(q,rows).reduce((n,r)=>n+r.valor,0);
+  assert.equal(sum('Quanto gastei com Uber?'),10);
+  assert.equal(sum('Quanto gastei de mototáxi?'),7);
+  assert.equal(sum('Quanto gastei com Uber Eats?'),20);
+  assert.equal(sum('Quanto gastei com transporte?'),77);
+});
+test('compromisso sem finalidade fica a classificar e não altera valor, data ou pagamento',()=>{
+  const {alicerClassificarCompromisso,alicerClassificationPairIsValid:valid,window,ctx,Store}=runtime();
+  const row={id:'a',tipo:'compromisso',descricao:'Mãe',valor:366.67,data:'2026-12-20',status:'pendente'};
+  const before={...row};
+  alicerClassificarCompromisso(row);
+  for(const key of Object.keys(before))assert.equal(row[key],before[key]);
+  assert.equal(row.subcategoria,'nao_identificado');
+  assert.equal(window.AlicerceGastosEditor.review({...row,obligationSource:'commitment'},valid).label,'A classificar');
+  const rent=alicerClassificarCompromisso({...before,descricao:'Aluguel'});
+  assert.equal(rent.categoria,'moradia');assert.equal(rent.subcategoria,'aluguel');
+  Store.commitments=[row];
+  vm.runInContext(extract('function alicerceCompromissoCategoriaRecord(','function changeGastosWorkspace('),ctx);
+  const btn={dataset:{id:'a',owner:'qa',oldCat:'outros',oldSub:'nao_identificado'},closest:()=>({querySelector:s=>({value:s==='.ag-edit-cat'?'familia':'pais'})})};
+  ctx.alicerceSalvarCategoriaCompromisso(btn);
+  assert.equal(row.categoria,'familia');assert.equal(row.subcategoria,'pais');
+  for(const key of Object.keys(before))assert.equal(row[key],before[key]);
+  assert.equal(ctx.alicerceCompromissoCategoriaRecord('a','other'),null);
+  Store.movements=[{commitmentId:'a'}];
+  assert.equal(ctx.alicerceCompromissoCategoriaRecord('a','qa'),null);
+});
+test('revisão do mototáxi sugere uma classificação realmente salvável',()=>{
+  const {window,alicerClassificationPairIsValid:valid}=runtime();
+  const row={tipo:'despesa',descricao:'mototaxi',categoria:'transporte',subcategoria:'uber',status:'pago',dataPagamento:'2026-12-21'};
+  const review=window.AlicerceGastosEditor.review(row,valid);
+  assert.equal(review.label,'Sugestão de categoria');
+  assert.equal(valid(review.suggestion.c,review.suggestion.s),true);
+});
+test('OCR usa o mesmo motor para comprovante de débito e recusa recebimento',()=>{
+  const {ctx}=runtime();
+  vm.runInContext(extract('AlicerceIA._mostrarDocumentoV2=function','AlicerceIA._mostrarLeituraDocumento=function'),ctx);
+  const raw='COMPROVANTE DE VENDA\nVIA CLIENTE\nCARTÃO DE DÉBITO\nEstabelecimento: MP * Xerox Exemplo\nValor: R$ 4,50\nData: 21/12/2026\nTransação aprovada';
+  assert.equal(ctx.AlicerceIA._mostrarDocumentoV2(raw,''),true);
+  const d=ctx.AlicerceIA.draft;
+  assert.equal(d.category,'servicos');assert.equal(d.subcategory,'impressao_copias');
+  assert.equal(d.amountCents,450);assert.equal(d.date,'2026-12-21');assert.equal(d.paymentSuggested,true);
+  ctx.AlicerceIA.draft=null;ctx.AlicerceIA._documentNoticeV2=()=>{};
+  assert.equal(ctx.AlicerceIA._mostrarDocumentoV2(raw.replace('aprovada','recusada'),''),true);
+  assert.equal(ctx.AlicerceIA.draft,null);
+});

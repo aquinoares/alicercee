@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "index.html"
+      - "assets/alicerce-classification-rules.js"
+      - "assets/alicerce-gastos-editor.js"
+      - "tests/alicia-classificacao-v3.test.mjs"
       - "assets/alicia-debt-followup.js"
       - "assets/alicia-cashflow.js"
       - "assets/alicia-analitica.js"
@@ -37,4 +40,4 @@ jobs:
         with:
           node-version: 22
       - name: Run Alicia follow-up tests
-        run: node --test tests/alicia-debt-followup.test.mjs tests/alicia-cashflow.test.mjs tests/alicia-analitica.test.mjs tests/alicerce-beneficios.test.mjs tests/alicerce-compra-beneficio.test.mjs tests/alicia-compra-beneficio-chat.test.mjs tests/alicerce-beneficios-correcao.test.mjs tests/alicia-guia-carrossel.test.mjs tests/alicia-contextual.test.mjs
+        run: node --test tests/alicia-classificacao-v3.test.mjs tests/gastos-editor.mjs tests/alicia-debt-followup.test.mjs tests/alicia-cashflow.test.mjs tests/alicia-analitica.test.mjs tests/alicerce-beneficios.test.mjs tests/alicerce-compra-beneficio.test.mjs tests/alicia-compra-beneficio-chat.test.mjs tests/alicerce-beneficios-correcao.test.mjs tests/alicia-guia-carrossel.test.mjs tests/alicia-contextual.test.mjs
