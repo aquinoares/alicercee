@@ -6172,6 +6172,7 @@ const AlicerceIA = {
   _answer:'',
   _messages:[],
   _pendingExpenseDraft:null,
+  _pendingIntentLaunch:null,
   _pendingExpenseEdit:null,
   _spendingConversation:null,
   _pendingFinancialReview:null,
@@ -6192,6 +6193,7 @@ const AlicerceIA = {
       this._answer='';
       this._messages=[];
       this._pendingExpenseDraft=null;
+      this._pendingIntentLaunch=null;
       this._lastChatExpenseId=null;
       this._pendingExpenseEdit=null;
       this._spendingConversation=null;
@@ -6787,6 +6789,7 @@ AlicerceIA.limparConversa=function(){
   this._historyLoadedForUser=userId;
   this._messages=[];
   this._pendingExpenseDraft=null;
+  this._pendingIntentLaunch=null;
   this._lastChatExpenseId=null;
       this._pendingExpenseEdit=null;
   this._spendingConversation=null;
@@ -18622,7 +18625,21 @@ function renderAddEntrada(){
   html+='<button class="btn btn-primary btn-block" onclick="saveEntrada()">'+t('salvar')+'</button></section></div>';
   return html;
 }
-function saveEntrada(){const desc=document.getElementById('ae-desc').value.trim();const val=parseFloat(document.getElementById('ae-val').value)||0;const date=document.getElementById('ae-date').value||today();if(val<=0)return;Store.addMovement({tipo:'receita',descricao:desc,valor:val,data:date,status:'pago',categoria:'renda',subcategoria:'outras'});showToast(t('salvoDireto'));go('home')}
+function alicerceRegistrarEntrada(draft){
+  return window.AliciaIntentRouter?.registerIncome(Store,window.AlicerceFinanceV2,draft,Clock.today());
+}
+function alicerceRegistrarEmprestimo(draft){
+  const result=window.AliciaIntentRouter?.registerLoan(Store,window.AlicerceFinanceV2,draft,Clock.today(),()=>Store._uid(),installmentDate);
+  if(result)alicerceTrackEvent('movement_created');
+  return result;
+}
+function saveEntrada(){
+  const desc=document.getElementById('ae-desc').value.trim();
+  const val=window.AlicerceFinanceV2?.cents(document.getElementById('ae-val').value);
+  const date=document.getElementById('ae-date').value||today();
+  if(!alicerceRegistrarEntrada({description:desc,amountCents:val,transactionDate:date,extra:false})){showToast('Confira descrição, valor e data real do recebimento.');return;}
+  showToast(t('salvoDireto'));go('home');
+}
 
 function renderAddEmprestimo(){
   let html='<div class="content al-add-premium al-add-form">'+alAddPremiumHead(t('novoEmprestimo'),'emprestimos','add','')+'<section class="al-add-fields">';
@@ -18630,6 +18647,7 @@ function renderAddEmprestimo(){
   html+='<input type="hidden" id="al-type" value="emprestei">';
   html+='<div class="form-group"><label class="form-label" for="al-pessoa">'+t('pessoa')+'</label><input id="al-pessoa"></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="al-val">'+t('valor')+'</label><input id="al-val" type="number" step="0.01" inputmode="decimal"></div><div class="form-group"><label class="form-label" for="al-parc">'+t('parcelas')+'</label><input id="al-parc" type="number" value="1"></div></div>';
+  html+='<div class="form-group"><label class="form-label" for="al-cash-date">Data em que o dinheiro entrou ou saiu</label><input id="al-cash-date" type="date" max="'+Clock.today()+'" value="'+Clock.today()+'"></div>';
   html+='<div class="form-group"><label class="form-label" for="al-date">'+t('primeiraParcela')+'</label><input id="al-date" type="date"></div>';
   html+='<button class="btn btn-primary btn-block" id="al-save" onclick="saveEmprestimo()">'+t('salvar')+'</button></section></div>';
   return html;
@@ -18639,23 +18657,13 @@ function selectLoanType(el,type){el.parentElement.querySelectorAll('.radio-item'
 function saveEmprestimo(){
   const type=document.getElementById('al-type').value;
   const pessoa=document.getElementById('al-pessoa').value.trim();
-  const val=parseFloat(document.getElementById('al-val').value)||0;
+  const val=window.AlicerceFinanceV2?.cents(document.getElementById('al-val').value);
   const parc=Number(document.getElementById('al-parc').value||1);
-  const date=document.getElementById('al-date').value||today();
-  const amounts=window.AlicerceFinanceV2.allocateCents(window.AlicerceFinanceV2.cents(val),parc);
-  if(!pessoa||!amounts.length||!window.AlicerceFinanceV2.date(date)){showToast('Confira nome, valor, data e quantidade de parcelas.');return;}
-  if(!travarSalvar('emprestimo',type+'|'+pessoa+'|'+val+'|'+parc+'|'+date,'al-save'))return;
-  const parcelaVal=amounts[0]/100;
-  const loan=Store.addLoan({tipo:type,pessoa,valorTotal:val,parcelas:parc,valorParcela:parcelaVal,forma:'pix',dataInicio:date,status:'ativo'});
-  /* A1: caixa automatico */
-  if(type==='emprestei'){
-    Store.addMovement({tipo:'transferencia',direction:'saida',descricao:t('emprestei')+' - '+pessoa,valor:val,data:date,status:'pago',loanId:loan.id});
-  }else{
-    Store.addMovement({tipo:'transferencia',direction:'entrada',descricao:t('pegueiEmprestado')+' - '+pessoa,valor:val,data:date,status:'pago',loanId:loan.id});
-  }
-  for(let i=0;i<parc;i++){
-    Store.addInstallment({loanId:loan.id,tipo:type==='emprestei'?'receber':'pagar',descricao:pessoa,parcelaAtual:i+1,parcelas:parc,valor:amounts[i]/100,data:installmentDate(date,i),status:'pendente'});
-  }
+  const cashDate=document.getElementById('al-cash-date').value;
+  const date=document.getElementById('al-date').value;
+  if(!travarSalvar('emprestimo',type+'|'+pessoa+'|'+val+'|'+parc+'|'+cashDate+'|'+date,'al-save'))return;
+  const result=alicerceRegistrarEmprestimo({direction:type,person:pessoa,amountCents:val,installments:parc,transactionDate:cashDate,dueDate:date,method:''});
+  if(!result){const btn=document.getElementById('al-save');if(btn)btn.disabled=false;showToast('Confira nome, valor, data real, primeiro vencimento e parcelas.');return;}
   showToast(t('salvoDireto'));go('emprestimos');
 }
 
@@ -19126,7 +19134,7 @@ function saveRendaExtra(){
   if(!Store.userId||!btn||btn.disabled||!Number.isSafeInteger(val)||val<=0||!core.date(date)||date>Clock.today()){showToast('Informe um valor e uma data de recebimento válida.');return;}
   if(!confirm('Confirma que recebeu '+fmtMoney(val/100)+'? Nenhuma dívida será quitada automaticamente.'))return;
   btn.disabled=true;
-  const saved=Store.addMovement({tipo:'receita',descricao:desc||'Renda extra',valor:val/100,data:date,dataPagamento:date,status:'pago',categoria:'renda',subcategoria:'outras',incomeKind:'extra'});
+  const saved=alicerceRegistrarEntrada({description:desc||'Renda extra',amountCents:val,transactionDate:date,extra:true});
   if(!saved){btn.disabled=false;return;}
   showToast(t('salvoDireto'));render();
   const target=document.getElementById('re-recovery-preview');if(target)target.innerHTML=alicerceRecoveryHTML(val/100);
@@ -21250,6 +21258,7 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js"></script>
+<script src="/assets/alicia-intent-router.js?v=20261222-intent"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261222-intent"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

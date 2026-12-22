@@ -1814,6 +1814,7 @@
           paymentFilter = 'pendentes';
           this._pendingDebtDraft = null;
           this._pendingAppointmentDraft = null;
+          this._pendingIntentLaunch = null;
         }
         return result;
       };
@@ -1836,6 +1837,17 @@
         }
         if (opening) message = opening.remaining;
         if (message) {
+          // The existing OCR review owns its own draft and must never turn receipt text into a new loan or income.
+          if (this._documentDraftV2) return originalSend.apply(this, arguments);
+          var router = root.AliciaIntentRouter;
+          if (router && typeof alicerceRegistrarEmprestimo === 'function' && typeof alicerceRegistrarEntrada === 'function') {
+            var launch = router.handle(this, stripWakeWord(message), Store, {
+              core: root.AlicerceFinanceV2, today: today, parseDate: parseDate, parseTime: parseTime,
+              numberWords: this._parsePtNumberWords ? this._parsePtNumberWords.bind(this) : null,
+              formatMoney: formatMoney, registerLoan: alicerceRegistrarEmprestimo, registerIncome: alicerceRegistrarEntrada
+            });
+            if (launch !== null) return respond(this, message, launch);
+          }
           var handled = handleMessage(this, message);
           if (handled !== null && handled !== undefined) return respond(this, message, handled);
         }
