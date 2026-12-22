@@ -88,8 +88,75 @@
     return {ok:true,record:raw,patch};
   }
   function remove(store,input){const p=guarded(store,input);return p.ok?{ok:true,record:p.record,status:p.status}:p;}
+  // Statement descriptors are evidence only. A payment intermediary by itself is never a merchant.
+  function bankDescriptor(value){
+    const raw=String(value||'').trim();
+    if(!raw||locationParts(raw).location)return '';
+    const n=norm(raw.replace(/^(?:(?:mp|mercado\s*pago|pagseguro|pagbank|sum\s*up|stone|ton|picpay|pag|pg|ec|cielo|rede)\s*[*:]\s*)+/i,''));
+    if(/^(?:mp|mercado pago|pagseguro|pagbank|sum up|sumup|stone|ton|picpay|pag|pg|ec|cielo|rede|ifd|google|google play|apple com bill|apple bill|99pay|99 pay)$/.test(n))return '';
+    if(/^(?:i\s*food|rappi|uber|99)\b/.test(n)&&/\b(?:beneficios?|wallet|saldo|recarga|cash|pay)\b/.test(n))return '';
+    return n;
+  }
+  function ambiguousBankDescriptor(value){return !!String(value||'').trim()&&!locationParts(value).location&&!bankDescriptor(value);}
+  function bankHint(value){
+    const n=bankDescriptor(value);if(!n||/\b(?:beneficios?|wallet|saldo|recarga|estorno|reembolso|pay)\b/.test(n))return null;
+    if(/^(?:uber\s*eats|ubereats|99\s*food)(?:\s|$)/.test(n))return {c:'comida',s:'delivery'};
+    if(/^(?:uber\s*trip|uber\s*do\s*brasil|uber)$/.test(n))return {c:'transporte',s:'uber'};
+    if(/^(?:uber\s*trip|uber\s*do\s*brasil)\s+\d+$/.test(n))return {c:'transporte',s:'uber'};
+    if(/^(?:99\s*(?:app|pop|taxi|corrida))(?:\s+\d+)?$/.test(n))return {c:'transporte',s:'99'};
+    if(/^(?:moto\s*taxi|mototaxi|mototax)(?:\s|$)/.test(n))return {c:'transporte',s:'mototaxi'};
+    if(/^(?:i\s*food|ifd\s+ifood|rappi)(?:\s|$)/.test(n))return {c:'comida',s:'delivery'};
+    if(/^(?:netflix(?:\s+com)?|spotify(?:\s+premium)?|google\s+youtube(?:\s+premium)?|youtube\s+premium)$/.test(n))return {c:'lazer',s:'streaming'};
+    if(/^(?:xerox\w*|copiadora|fotocopiadora|impressao\s+e\s+copias)(?:\s|$)/.test(n))return {c:'servicos',s:'impressao_copias'};
+    return null;
+  }
+  function purposeHint(value){
+    const specific=specificSingle(value,'');if(specific)return specific;
+    const n=norm(value);
+    const rules=[
+      [/\b(?:gasolina|etanol|diesel|combustivel|abastecimento)\b/,'transporte','combustivel'],
+      [/\b(?:lanche|hamburguer|pastel|sanduiche|coxinha)\b/,'comida','lanchonete'],
+      [/\b(?:almoco|jantar|refeicao|restaurante)\b/,'comida','restaurante'],
+      [/\b(?:mercado|supermercado|arroz|feijao|macarrao)\b/,'comida','mercado'],
+      [/\b(?:pao|padaria)\b/,'comida','padaria'],
+      [/\b(?:cafe|refrigerante|suco|agua mineral)\b/,'comida','bebidas'],
+      [/\b(?:remedio|medicamento|dipirona|paracetamol)\b/,'saude','medicamentos'],
+      [/\b(?:energia eletrica|conta de luz|energia)\b/,'moradia','energia'],
+      [/\b(?:internet|banda larga)\b/,'moradia','internet'],
+      [/\b(?:camiseta|roupas?|calca)\b/,'vestuario','roupas'],
+      [/\b(?:shampoo|sabonete|creme hidratante)\b/,'beleza','cosmeticos']
+    ];
+    const found=rules.find(r=>r[0].test(n));return found?{c:found[1],s:found[2]}:null;
+  }
+  function mixedPurpose(description,context){
+    // Only independent segments with recognizable, different purposes. Never infer item amounts.
+    const raw=[description,context].filter(Boolean).join(' ; ');
+    if(!raw||locationParts(raw).location)return false;
+    const pieces=raw.split(/\s+(?:e|mais|junto com)\s+|\s*\+\s*|\s*;\s*|\s*\|\s*|\s*,\s*|\s+\/\s+/i).filter(Boolean);
+    if(pieces.length<2)return false;
+    const pairs=new Set(pieces.map(purposeHint).filter(Boolean).map(p=>p.c+'/'+p.s));
+    return pairs.size>1;
+  }
+  function receiptPurposes(items,validPair){
+    const categories=new Set();
+    for(const item of Array.isArray(items)?items:[]){
+      if(!item||item.suggested||!String(item.name||'').trim())continue;
+      const hint=purposeHint(item.name);
+      if(hint&&validPair(hint.c,hint.s))categories.add(hint.c);
+    }
+    return [...categories];
+  }
   function specific(description,merchant,currentCategory,context){
-    const a=norm(description),b=norm(merchant),purpose=norm(context),both=a+' '+b;
+    if(mixedPurpose(description,context))return null;
+    return specificSingle(description,merchant,currentCategory,context);
+  }
+  function specificSingle(description,merchant,currentCategory,context){
+    const a=norm(description),b=norm(merchant),purpose=norm(context);
+    const generic=/^(?:|compra(?: no debito)?|pagamento(?: pix)?|despesa(?: via pix)?|gasto|corrida|produto|servico)$/;
+    const merchantOnly=generic.test(a)||bankDescriptor(description)===bankDescriptor(merchant);
+    const both=a+' '+(merchantOnly?b:'');
+    const bank=bankHint(description)||(merchantOnly?bankHint(merchant):null);
+    if(bank)return bank;
     if(/\b(?:uber eats|ubereats)\b/.test(both))return {c:'comida',s:'delivery'};
     if(/\b99\s*(?:app|pop|taxi)\b/.test(both))return {c:'transporte',s:'99'};
     if(/^(?:corrida (?:de |do |da )?)?uber(?: trip| do brasil)?$/.test(a)||/^(?:uber|uber trip|uber do brasil)$/.test(b)&&/^(?:|compra|pagamento|corrida)$/.test(a))return {c:'transporte',s:'uber'};
@@ -101,13 +168,13 @@
     }
     if(/^(?:(?:pagamento|conta|mensalidade) (?:de |do |da )?)?aluguel(?: (?:da casa|do apartamento|residencial))?$/.test(a))return {c:'moradia',s:'aluguel'};
     if(/\b(?:moto\s*taxi|mototaxi)\b/.test(both))return {c:'transporte',s:'mototaxi'};
-    if(/\b(?:plano|recarga|chip|conta)\b/.test(a)&&/\b(?:tim|claro|vivo|oi|celular|telefon[eia])\b/.test(both))return {c:'moradia',s:'telefone'};
+    if(/\b(?:plano|recarga|chip|conta)\b/.test(a)&&/\b(?:tim|claro|vivo|oi|celular|telefon[eia])\b/.test(a+' '+b))return {c:'moradia',s:'telefone'};
     if(/\b(?:chat\s*gpt|gpt|openai)\b/.test(both)&&(/\b(?:assinatura|plano|mensalidade|chat\s*gpt|openai)\b/.test(both))){
       return currentCategory==='trabalho'||/\b(?:trabalho|profissional|empresa)\b/.test(a+' '+purpose)?{c:'trabalho',s:'software_assinaturas'}:{c:'servicos',s:'assinaturas_digitais'};
     }
     if(/\b(?:xerox\w*|fotocopia|fotocopias|impressao|copias impressas)\b/.test(both))return {c:'servicos',s:'impressao_copias'};
     if(/\bperfumes?\b/.test(a)&&!/\b(?:presente|revenda|trabalho)\b/.test(a))return {c:'beleza',s:'perfume'};
-    if(/\b(?:barbearia|corte de cabelo masculino)\b/.test(a)||/\bbarbearia\b/.test(b)&&/^(?:|compra|pagamento)$/.test(a))return {c:'beleza',s:'barbearia'};
+    if(/\b(?:barbearia|corte de cabelo masculino)\b/.test(a)||/\bbarbearia\b/.test(b)&&generic.test(a))return {c:'beleza',s:'barbearia'};
     if(/\b(?:corte de cabelo|cabeleireiro)\b/.test(a))return {c:'beleza',s:'cabelo'};
     if(/\b(?:manicure|pedicure|unhas?)\b/.test(a))return {c:'beleza',s:'unhas'};
     return null;
@@ -153,9 +220,10 @@
     const c=row.categoria,s=row.subcategoria,desc=String(row.descricao||'').trim(),merchant=String(row.estabelecimento||row.local||'').trim();
     // Location must be separated even on previously "confirmed" legacy OCR records.
     if(locationParts(desc).location||locationParts(merchant).location)return {label:'Conferir descrição',kind:'location',suggestion:null};
+    const confirmed=row.classificationConfirmed===true&&row.classificationReviewKey===reviewKey(desc,merchant,c,s);
+    if(!confirmed&&mixedPurpose(desc,row.purpose||row.finalidade))return {label:'Mais de uma finalidade',kind:'mixed',suggestion:null};
     const proposed=specific(desc,merchant,c),suggestion=proposed&&validPair(proposed.c,proposed.s)?proposed:null;
     const exact=suggestion&&c===suggestion.c&&s===suggestion.s;
-    const confirmed=row.classificationConfirmed===true&&row.classificationReviewKey===reviewKey(desc,merchant,c,s);
     if(!validPair(c,s)||c==='outros'&&s==='nao_identificado'||row.classificationConfirmed===false&&!exact)return {label:'A classificar',suggestion};
     if(!confirmed&&!exact&&/^(compra no debito|pagamento pix|despesa|compra|gasto)$/.test(norm(desc)))return {label:'Conferir descrição',suggestion};
     if(suggestion&&!exact&&!confirmed)return {label:'Sugestão de categoria',suggestion};
@@ -173,6 +241,48 @@
     if(!proposed||proposed.c!==input.category||proposed.s!==input.subcategory)return err('A sugestão mudou. Abra a correção novamente.');
     return {ok:true,record:row,patch:{categoria:proposed.c,subcategoria:proposed.s,classificationConfirmed:true,classificationSource:'user-confirmed',classificationReviewKey:reviewKey(row.descricao,row.estabelecimento||row.local,proposed.c,proposed.s)}};
   }
-  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,review,isCityOnly,reviewKey,locationRepair,repairLocation,confirmSuggestion,methods,state});
+  const metadataOnly=new Set(['descricao','estabelecimento','local','documentLocation','categoria','subcategoria','classificationConfirmed','classificationReviewKey','classificationSource']);
+  function batchCandidate(store,id,validPair,isSuspicious){
+    const found=get(store,id);if(!found)return null;
+    const r=found.record,desc=String(r.descricao||''),merchant=String(r.estabelecimento||r.local||'');
+    if(isSuspicious?.(desc)||isSuspicious?.(merchant)||desc.length>120||merchant.length>100)return null;
+    const info=review(r,validPair);if(!info)return null;
+    const request={id:String(r.id),owner:String(store.userId),signature:found.signature};
+    let plan,kind;
+    if(info.kind==='location'){
+      kind='location';plan=repairLocation(store,request,validPair);
+    }else if(info.suggestion&&(r.categoria!==info.suggestion.c||r.subcategoria!==info.suggestion.s)){
+      kind='category';request.category=info.suggestion.c;request.subcategory=info.suggestion.s;
+      plan=confirmSuggestion(store,request,validPair);
+    }else return null;
+    if(!plan.ok||!Object.keys(plan.patch).every(k=>metadataOnly.has(k)))return null;
+    return {kind,request,patch:plan.patch,description:desc||'Gasto',date:String(r.data||''),amount:r.valor,oldCategory:r.categoria||'outros',oldSubcategory:r.subcategoria||'nao_identificado'};
+  }
+  function batchPreview(store,ids,validPair,isSuspicious,limit=50){
+    const unique=[...new Set((ids||[]).map(String))],byId=new Map(list(store,'movements').filter(r=>own(store,r)&&r.tipo==='despesa').map(r=>[String(r.id),r]));const rows=[];
+    for(const id of unique){
+      const row=byId.get(id),info=review(row,validPair);
+      if(!info||info.kind!=='location'&&!info.suggestion)continue;
+      const candidate=batchCandidate(store,id,validPair,isSuspicious);
+      if(candidate)rows.push(candidate);
+      if(rows.length>=Math.min(50,Math.max(1,limit)))break;
+    }
+    return rows;
+  }
+  function batchPlan(store,requests,validPair,isSuspicious){
+    if(!store?.userId||!Array.isArray(requests)||!requests.length||requests.length>50)return err('Selecione de 1 a 50 sugestões.');
+    if(new Set(requests.map(r=>String(r.id))).size!==requests.length)return err('Seleção duplicada. Abra a revisão novamente.');
+    const plans=[];
+    for(const request of requests){
+      const found=batchCandidate(store,request.id,validPair,isSuspicious);
+      if(!found||String(request.owner)!==String(store.userId)||request.signature!==found.request.signature||request.kind!==found.kind||
+        request.kind==='category'&&(request.category!==found.request.category||request.subcategory!==found.request.subcategory))return err('Uma das sugestões mudou. Nenhuma correção foi aplicada. Abra a revisão novamente.');
+      const current=get(store,request.id);
+      if(!current||current.signature!==request.signature)return err('Um lançamento mudou. Nenhuma correção foi aplicada.');
+      plans.push({record:current.record,patch:found.patch});
+    }
+    return {ok:true,plans};
+  }
+  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,bankDescriptor,ambiguousBankDescriptor,bankHint,mixedPurpose,receiptPurposes,review,isCityOnly,reviewKey,locationRepair,repairLocation,confirmSuggestion,batchPreview,batchPlan,methods,state});
 })(typeof window!=='undefined'?window:globalThis);
 

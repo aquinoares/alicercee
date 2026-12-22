@@ -10,16 +10,16 @@
   const location=v=>city.test(String(v||'').trim())||!!root.AlicerceDocumentsV2?.splitLocation?.(v)?.location;
   const key=(merchant,item)=>'v2:'+JSON.stringify([merchant,item]);
   function learn(memory,merchant,item,category,subcategory,valid,normalizeMerchant=norm){
-    if(location(merchant)||location(item))return null;
+    if(location(merchant)||location(item)||root.AlicerceGastosEditor?.ambiguousBankDescriptor?.(merchant)||root.AlicerceGastosEditor?.mixedPurpose?.(item))return null;
     merchant=normalizeMerchant(merchant);item=norm(item);
-    if(!merchant||generic.has(item)||merchant.length>100||item.length>120||category==='outros'||!valid(category,subcategory))return null;
+    if(!merchant||/^(?:mp|mercado pago|pagseguro|pagbank|sumup|sum up|stone|ton|picpay|cielo|rede|ifd|google|apple com bill)$/.test(merchant)||generic.has(item)||merchant.length>100||item.length>120||category==='outros'||!valid(category,subcategory))return null;
     const k=key(merchant,item),prior=Object.hasOwn(memory||{},k)?memory[k]:null;
     return {key:k,rule:{version:2,conditions:[{field:'merchant',op:'is',value:merchant},{field:'item',op:'is',value:item}],actions:[{field:'category',value:category},{field:'subcategory',value:subcategory}],confirmed:true,category,subcategory,confirmations:Math.min(10000,prior&&prior.category===category&&prior.subcategory===subcategory?(Number(prior.confirmations)||0)+1:1)}};
   }
   function suggest(memory,merchant,item,valid,normalizeMerchant=norm){
-    if(location(merchant)||location(item))return null;
+    if(location(merchant)||location(item)||root.AlicerceGastosEditor?.ambiguousBankDescriptor?.(merchant)||root.AlicerceGastosEditor?.mixedPurpose?.(item))return null;
     merchant=normalizeMerchant(merchant);item=norm(item);
-    if(!merchant||generic.has(item)||merchant.length>100||item.length>120)return null;
+    if(!merchant||/^(?:mp|mercado pago|pagseguro|pagbank|sumup|sum up|stone|ton|picpay|cielo|rede|ifd|google|apple com bill)$/.test(merchant)||generic.has(item)||merchant.length>100||item.length>120)return null;
     const k=key(merchant,item),r=Object.hasOwn(memory||{},k)?memory[k]:null;
     if(!r||r.version!==2||r.confirmed!==true||r.category==='outros'||!valid(r.category,r.subcategory)||!Array.isArray(r.conditions)||r.conditions.length!==2)return null;
     const fields={merchant,item};
@@ -27,7 +27,7 @@
     return {categoria:r.category,subcategoria:r.subcategory,source:'confirmed-rule',scope:'merchant_item',confirmations:r.confirmations||1};
   }
   function history(store,merchant,item,valid,normalizeMerchant=norm){
-    if(location(merchant)||location(item))return null;
+    if(location(merchant)||location(item)||root.AlicerceGastosEditor?.ambiguousBankDescriptor?.(merchant)||root.AlicerceGastosEditor?.mixedPurpose?.(item))return null;
     merchant=normalizeMerchant(merchant);item=norm(item);
     if(!store||!store.userId||!merchant||generic.has(item))return null;
     const counts=new Map(),seen=new Set();

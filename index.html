@@ -2574,8 +2574,8 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
-  <script src="/assets/alicerce-gastos-editor.js?v=20261222-location"></script>
-  <script src="/assets/alicerce-classification-rules.js?v=20261222-location"></script>
+  <script src="/assets/alicerce-gastos-editor.js?v=20261222-batch"></script>
+  <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js"></script>
   <script src="/assets/nfce-camera.js"></script>
   <style>
@@ -8727,10 +8727,12 @@ AlicerceIA.revisarFiscal=async function(note,qr,owner){
   if((Store.movements||[]).some(m=>m.userId===owner&&(m.documentToken===token||m.analysis?.purchaseId===token))){
     this._responderNoChat('Essa nota já foi registrada nos seus gastos.');return;
   }
-  const market=/mercado|atacad|padaria/i.test(note.merchant);
+  const market=/mercado|atacad|padaria/i.test(note.merchant)&&!/mercado\s*(?:livre|pago)/i.test(note.merchant);
+  const purposes=window.AlicerceGastosEditor?.receiptPurposes?.(note.items,alicerClassificationPairIsValid)||[];
+  const mixed=purposes.length>1;
   const draft={ownerId:owner,kind:'receipt',token,amountCents:note.amountCents,
-    date:note.date,merchant:note.merchant,category:market?'comida':'',
-    subcategory:market?(/padaria/i.test(note.merchant)?'padaria':'mercado'):'',
+    date:note.date,merchant:note.merchant,category:mixed?'outros':market?'comida':'',
+    subcategory:mixed?'nao_identificado':market?(/padaria/i.test(note.merchant)?'padaria':'mercado'):'',mixedCategories:mixed?purposes:[],
     fiscalItems:note.items,discount:note.discount,paper:!!note.paper};
   if(!this._enqueueDocumentoV2(draft,'',qr?.url||'')){showToast('Essa nota já está na fila de conferência.');return;}
   if(this._messages.at(-1)?.ocrRetry)this._messages.pop();
@@ -8764,7 +8766,7 @@ AlicerceIA._mostrarLeituraDocumento=function(text){
   return this._mostrarDocumentoV2(text,'');
 };
 AlicerceIA.confirmacaoDireta=function(d){
-  return !!(d.fiscalItems?.length&&d.date&&alicerClassificationPairIsValid(d.category,d.subcategory)&&!d.fiscalItems.some(it=>it.suggested));
+  return !!(!d.mixedCategories?.length&&d.fiscalItems?.length&&d.date&&alicerClassificationPairIsValid(d.category,d.subcategory)&&!d.fiscalItems.some(it=>it.suggested));
 };
 AlicerceIA.renderDocumentoV2=function(){
   const d=this._documentDraftV2;
@@ -8784,6 +8786,7 @@ AlicerceIA.renderDocumentoV2=function(){
   const missing=[d.amountCents===null?'valor':'',!d.date?'data':'',!d.merchant&&!d.location?'estabelecimento':''].filter(Boolean);
   h+='<p class="ocr-hint">'+(missing.length?'Confira '+missing.join(', ')+'.':'Confira os dados antes de salvar.')+'</p>';
   if(d.fiscalItems){
+    if(d.mixedCategories?.length>1)h+='<p class="ag-note">Mais de uma finalidade: '+esc(d.mixedCategories.map(c=>Interpreter.catDisplay(c)).join(' · '))+'. Escolha a categoria principal, se desejar. O valor completo permanece em um único pagamento.</p>';
     if(!d.paper)h+='<p class="ocr-hint">NFC-e de São Paulo</p>';
     if(d.fiscalItems.length){
       const suggested=d.fiscalItems.filter(it=>it.suggested);
@@ -8873,6 +8876,7 @@ AlicerceIA.salvarDocumentoV2=function(btn){
   if(location)payload.documentLocation=location;
   if(payload.classificationConfirmed)payload.classificationReviewKey=window.AlicerceGastosEditor?.reviewKey(description,merchant,payload.categoria,payload.subcategoria)||'';
   if(d.fiscalItems){
+    if(d.mixedCategories?.length>1)payload.classificationMixed=true;
     payload.source=d.paper?'ocr-v2':'nfce-sp';
     payload.analysis={origin:'receipt_ocr',financialRole:'consumption',purchaseId:d.token,items:includeItems?d.fiscalItems:[]};
   }
@@ -10209,6 +10213,9 @@ const ALICERCE_MERCHANT_ALIASES = [
 function normalizeAlicerMerchantIdentity(value){
   var n=normalizeAlicerClassificationText(value);
   if(!n)return '';
+  const bank=window.AlicerceGastosEditor?.bankDescriptor?.(value);
+  if(bank=== '')return '';
+  if(bank)n=bank;
 
   n=n
     .replace(/^(?:(?:compra|comp|pagamento|pagto|pgto|pag|pg|transacao|trans|pix|debito|deb|credito|cred|cartao|visa|mastercard|elo|maestro|mp|ec|pagseguro|stone|cielo|rede)\s+)+/,'')
@@ -10255,6 +10262,8 @@ function alicerClassificarDespesaV3(input){
   const editor=window.AlicerceGastosEditor,parser=window.AlicerceDocumentsV2;
   const clean=v=>parser?.splitLocation?parser.splitLocation(v).merchant:editor?.isCityOnly(v)?'':v;
   const item=clean(rawItem),merchant=clean(rawMerchant);
+  if(editor?.mixedPurpose?.(item,context))return null;
+  if(editor?.ambiguousBankDescriptor?.(item)&&(!merchant||editor?.ambiguousBankDescriptor?.(merchant)))return null;
   if(!ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED||!Store.userId||(!item&&!merchant))return null;
   if([item,merchant,context].some(v=>v&&alicerceDocumentoOCRSuspeito(v)))return null;
   const normal=normalizeAlicerClassificationText(item),merchantKey=normalizeAlicerMerchantIdentity(merchant);
@@ -10504,6 +10513,7 @@ const Interpreter={
     return null;
   },
   inferItemCategory(item,text){
+    if(window.AlicerceGastosEditor?.mixedPurpose?.(item)||window.AlicerceGastosEditor?.isCityOnly?.(item))return null;
     const product=this.norm(item||'');
     const context=this.norm(text||'');
     const n=product||context;
@@ -10615,6 +10625,7 @@ const Interpreter={
     const merchant=this.extractMerchant(text);
     const item=this.extractItem(text);
     const n=this.semValor(text);
+    if(window.AlicerceGastosEditor?.mixedPurpose?.(item))return {amount,date,merchant,item,categoria:'outros',subcategoria:'nao_identificado',confidence:'low',source:'mixed-purpose'};
 
     if(merchant){
       const learned=Store.getLearned(merchant,item);
@@ -13114,6 +13125,43 @@ function alicerceGastoConfirmarSugestao(btn){
   Object.assign(plan.record,plan.patch);
   alicercePersistirGastoV3(String(Store.userId),'Categoria confirmada. Valor e pagamento preservados.');render();
 }
+function alicerceGastosLoteHTML(rows,safe,money){
+  const api=window.AlicerceGastosEditor;
+  if(!api?.batchPreview)return '';
+  const ids=rows.filter(r=>r.obligationSource==='movement').map(r=>r.id);
+  const preview=api.batchPreview(Store,ids,alicerClassificationPairIsValid,alicerceDocumentoOCRSuspeito);
+  if(!preview.length)return '';
+  const label=(c,s)=>Interpreter.catDisplay(c||'outros')+' · '+Interpreter.subDisplay(s||'nao_identificado');
+  let h='<details class="ag-category-edit mt-2" data-ag-batch><summary style="font-weight:750">Revisar sugestões do mês ('+preview.length+(preview.length===50?'+':'')+')</summary><p class="ag-note">Selecione apenas as correções certas. Valores, datas e situação dos pagamentos não serão alterados.</p>';
+  h+='<div style="display:flex;gap:8px;margin:8px 0"><button type="button" class="btn btn-secondary btn-sm" onclick="alicerceGastosLoteSelecionar(this,true)">Selecionar todas</button><button type="button" class="btn btn-secondary btn-sm" onclick="alicerceGastosLoteSelecionar(this,false)">Limpar</button></div>';
+  for(const row of preview){
+    const q=row.request,p=row.patch,from=label(row.oldCategory,row.oldSubcategory),to=label(p.categoria||row.oldCategory,p.subcategoria||row.oldSubcategory);
+    const action=row.kind==='location'?'Separar localização: '+p.documentLocation+(from!==to?' · '+to:''):from+' → '+to;
+    h+='<label style="display:flex;align-items:flex-start;gap:9px;padding:10px 0;border-bottom:1px solid var(--line)"><input type="checkbox" style="width:auto;flex-shrink:0;margin-top:4px" data-batch-row data-id="'+safe(q.id)+'" data-owner="'+safe(q.owner)+'" data-signature="'+safe(q.signature)+'" data-kind="'+safe(row.kind)+'" data-cat="'+safe(q.category||'')+'" data-sub="'+safe(q.subcategory||'')+'" onchange="alicerceGastosLoteContar(this)"><span style="min-width:0;flex:1"><strong>'+safe(row.description)+'</strong><small style="display:block;color:var(--text2)">'+safe(row.date)+' · '+safe(money(row.amount))+'</small><small style="display:block;color:var(--accent)">'+safe(action)+'</small></span></label>';
+  }
+  h+='<button type="button" class="btn btn-primary btn-block mt-2" data-batch-apply disabled onclick="alicerceGastosLoteAplicar(this)">Aplicar selecionadas (0)</button><p data-batch-error role="status" class="ag-note"></p></details>';
+  return h;
+}
+function alicerceGastosLoteContar(element){
+  const panel=element?.closest('[data-ag-batch]');if(!panel)return;
+  const count=panel.querySelectorAll('[data-batch-row]:checked').length,button=panel.querySelector('[data-batch-apply]');
+  if(button){button.disabled=!count;button.textContent='Aplicar selecionadas ('+count+')';}
+}
+function alicerceGastosLoteSelecionar(btn,selected){
+  const panel=btn.closest('[data-ag-batch]');if(!panel)return;
+  panel.querySelectorAll('[data-batch-row]').forEach(el=>el.checked=!!selected);
+  alicerceGastosLoteContar(panel);
+}
+function alicerceGastosLoteAplicar(btn){
+  const panel=btn.closest('[data-ag-batch]'),api=window.AlicerceGastosEditor;
+  if(!panel||!api?.batchPlan||btn.disabled)return;
+  const requests=[...panel.querySelectorAll('[data-batch-row]:checked')].map(el=>({id:el.dataset.id,owner:el.dataset.owner,signature:el.dataset.signature,kind:el.dataset.kind,category:el.dataset.cat,subcategory:el.dataset.sub}));
+  const result=api.batchPlan(Store,requests,alicerClassificationPairIsValid,alicerceDocumentoOCRSuspeito);
+  if(!result.ok){panel.querySelector('[data-batch-error]').textContent=result.error;return;}
+  btn.disabled=true;
+  for(const plan of result.plans)Object.assign(plan.record,plan.patch);
+  alicercePersistirGastoV3(String(Store.userId),result.plans.length+' correções aplicadas. Valores e pagamentos preservados.');render();
+}
 function alicerceGastoEditorStatus(form){
   const paid=form.elements.status.value==='pago';
   form.querySelectorAll('[data-paid-field]').forEach(el=>{el.hidden=!paid;el.querySelector('input,select').disabled=!paid;});
@@ -13304,13 +13352,14 @@ function renderGastos(){
   html+=renderGastoManual(true);
   // Search, status, review and category are local filters; no screen redirection or financial mutation.
   const reviewCount=allItems.filter(m=>window.AlicerceGastosEditor?.review(m,alicerClassificationPairIsValid)).length;
+  const batchHTML=reviewCount?alicerceGastosLoteHTML(allItems,safe,money):'';
   html+='<section class="ag-card ag-list"><div class="ag-section-head"><h2>Extrato</h2><span class="ag-visible-count" aria-live="polite">'+filtered.length+(filtered.length===1?' lançamento':' lançamentos')+'</span></div>';
   if(allItems.length){
     html+='<label class="ag-search">'+icon('search','ico-sm')+'<input type="search" placeholder="Buscar gasto" aria-label="Buscar gasto" oninput="gastoSearch(this)"></label>';
     html+='<div class="ag-status-filter" role="group" aria-label="Filtrar por situação">'+[['','Todos'],['pago','Pago'],['pendente','Aberto'],['atrasado','Atrasado'],['indefinido','A confirmar']].map(([state,label])=>'<button type="button" data-state="'+state+'" aria-pressed="'+(!state)+'" onclick="filterGastoStatus(this)">'+label+'</button>').join('')+'</div>';
     html+='<div class="ag-filter-tools"><label class="ag-category-select"><select class="ag-category-filter" aria-label="Filtrar gastos por categoria" onchange="gastoCategoryFilter(this)"><option value="">Todas as categorias</option>'+filterCategoryKeys.map(cat=>'<option value="'+safe(cat)+'"'+(activeCategory===cat?' selected':'')+'>'+safe(Interpreter.catDisplay(cat))+'</option>').join('')+'</select></label>';
     if(reviewCount)html+='<button class="ag-review-filter" type="button" data-review-filter aria-pressed="false" onclick="alicerceFiltrarRevisaoGastos(this)">'+icon('alert','ico-xs')+'A revisar · '+reviewCount+'</button>';
-    html+='</div><p hidden class="ag-filter-empty">Nenhum lançamento corresponde aos filtros.</p>';
+    html+='</div>'+batchHTML+'<p hidden class="ag-filter-empty">Nenhum lançamento corresponde aos filtros.</p>';
   }else html+='<div class="ag-empty-period">'+icon('wallet')+'<strong>Nenhum gasto neste mês</strong><span>Use Novo gasto para registrar uma despesa.</span></div>';
 
   let previousGroup='';
@@ -18358,7 +18407,7 @@ async function sugerirClassificacaoGastoManual(){
     category.value=classification?.category||'outros';updateSubcats(category.value);
     const sub=document.getElementById('gm-sub');if(sub)sub.value=classification?.subcategory||'nao_identificado';
   }
-  if(statusBox)statusBox.textContent=classification?'Sugestão da Alicia: '+Interpreter.catDisplay(classification.category)+' › '+Interpreter.subDisplay(classification.subcategory)+'. Confira antes de salvar.':'A Alicia não encontrou uma classificação segura. Você pode escolher manualmente.';
+  if(statusBox)statusBox.textContent=window.AlicerceGastosEditor?.mixedPurpose?.(item)?'A descrição contém mais de uma finalidade. Escolha a categoria principal ou registre os valores separadamente.':classification?'Sugestão da Alicia: '+Interpreter.catDisplay(classification.category)+' › '+Interpreter.subDisplay(classification.subcategory)+'. Confira antes de salvar.':'A Alicia não encontrou uma classificação segura. Você pode escolher manualmente.';
   return classification;
 }
 function marcarClassificacaoManual(){manualGastoClassificationTouched=true;}

@@ -211,3 +211,77 @@ test('1000 valores sintéticos em comprovantes com cidade não alteram centavos 
     assert.equal(doc.amountCents,cents);assert.equal(doc.location,'Milagres, BA');assert.equal(doc.merchant,'');assert.equal(doc.category,'');
   }
 });
+
+test('descritores bancários reconhecíveis sem confundir intermediário e bandeira com finalidade',()=>{
+  const {alicerClassificarDespesaV3:classify,Store,alicerClassificationPairIsValid:valid}=runtime();
+  for(const [name,c,s] of [
+    ['UBER *TRIP','transporte','uber'],['99APP','transporte','99'],['99*FOOD','comida','delivery'],
+    ['SUMUP*XEROXIDLABOB','servicos','impressao_copias'],['MP * MOTOTAX','transporte','mototaxi'],
+    ['PAG*NETFLIX.COM','lazer','streaming'],['GOOGLE*YOUTUBE PREMIUM','lazer','streaming'],
+    ['IFOOD * RESTAURANTE EXEMPLO','comida','delivery']
+  ]){
+    const hint=classify({item:'Compra no débito',merchant:name});
+    assert.deepEqual(pair(hint),[c,s],name);assert.equal(valid(hint.category,hint.subcategory),true);
+  }
+  for(const name of ['MP','MERCADO PAGO','APPLE.COM/BILL','GOOGLE*PLAY','99PAY','IFOOD BENEFICIOS','SUMUP*LOJA EXEMPLO','Milagres, BA']){
+    assert.equal(classify({item:'Compra no débito',merchant:name}),null,name);
+  }
+  assert.deepEqual(pair(classify({item:'Shampoo',merchant:'MP * Xerox Exemplo'})),['beleza','cosmeticos']);
+  assert.equal(Store.learnCorrection('MERCADO PAGO','comida','mercado','Compras do mês'),false);
+});
+test('múltiplas finalidades ficam para decisão do usuário, sem classificar pela primeira palavra',()=>{
+  const {window,Store,alicerClassificarDespesaV3:classify,alicerClassificationPairIsValid:valid}=runtime();
+  const E=window.AlicerceGastosEditor;
+  for(const item of ['Gasolina e lanche','Mototáxi + almoço','Aluguel; energia','Shampoo e arroz']){
+    assert.equal(E.mixedPurpose(item),true,item);
+    assert.equal(classify({item,merchant:'Loja Exemplo'}),null,item);
+    assert.equal(Store.learnCorrection('Loja Exemplo','comida','mercado',item),false,item);
+    const row={tipo:'despesa',descricao:item,categoria:'comida',subcategoria:'mercado',data:'2026-12-21',status:'pago',valor:25};
+    const review=E.review(row,valid);assert.equal(review.kind,'mixed');assert.equal(review.suggestion,null);
+  }
+  assert.equal(E.mixedPurpose('Arroz e feijão'),false);
+  assert.equal(E.mixedPurpose('Impressão e cópias'),false);
+  assert.deepEqual(E.receiptPurposes([{name:'Arroz 1kg'},{name:'Shampoo 300ml'},{name:'Suco'},{name:'Gasolina',suggested:true}],valid),['comida','beleza']);
+});
+test('lote revisa somente gastos independentes, selecionados e atuais; nenhum valor ou data muda',()=>{
+  const {Store,window,alicerClassificationPairIsValid:valid}=runtime(),E=window.AlicerceGastosEditor,F=window.AlicerceFinanceV2;
+  const base={userId:'qa',tipo:'despesa',data:'2026-12-20',dataPagamento:'2026-12-20',status:'pago',paymentStatus:'pago',forma:'debito',valor:23};
+  const city={...base,id:'city',descricao:'Milagres, BA',estabelecimento:'Milagres, BA',categoria:'viagens',subcategoria:'alimentacao'};
+  const moto={...base,id:'moto',descricao:'MP * MOTOTAXI',categoria:'transporte',subcategoria:'uber',valor:7};
+  const mixed={...base,id:'mixed',descricao:'Gasolina e lanche',categoria:'outros',subcategoria:'nao_identificado'};
+  const linked={...moto,id:'linked',commitmentId:'d1'};
+  const other={...moto,id:'other',userId:'other'};
+  Store.movements=[city,moto,mixed,linked,other];
+  const snapshot=JSON.stringify(Store.movements),before=F.month(Store,'2026-12','2026-12-22').paidCents;
+  const candidates=E.batchPreview(Store,Store.movements.map(r=>r.id),valid,()=>false);
+  assert.deepEqual(candidates.map(r=>r.kind),['location','category']);
+  assert.equal(JSON.stringify(Store.movements),snapshot);
+  const requests=candidates.map(r=>({...r.request,kind:r.kind}));
+  assert.equal(E.batchPlan(Store,[requests[0],{...requests[1],subcategory:'99'}],valid).ok,false);
+  assert.equal(E.batchPlan(Store,[requests[0],requests[0]],valid).ok,false);
+  assert.equal(JSON.stringify(Store.movements),snapshot);
+  moto.valor=8;
+  assert.equal(E.batchPlan(Store,requests,valid).ok,false);
+  assert.equal(city.categoria,'viagens');
+  moto.valor=7;
+  const plan=E.batchPlan(Store,requests,valid);assert.equal(plan.ok,true);
+  for(const p of plan.plans)Object.assign(p.record,p.patch);
+  assert.equal(city.documentLocation,'Milagres, BA');assert.equal(city.categoria,'outros');
+  assert.equal(moto.subcategoria,'mototaxi');
+  assert.equal(linked.subcategoria,'uber');assert.equal(other.subcategoria,'uber');assert.equal(mixed.categoria,'outros');
+  assert.equal(F.month(Store,'2026-12','2026-12-22').paidCents,before);
+  assert.equal(E.batchPlan(Store,requests,valid).ok,false);
+});
+test('confirmação visual de lote é explícita e não gera nova movimentação',()=>{
+  const {ctx,Store,window}=runtime();
+  const row={id:'qa-1',userId:'qa',tipo:'despesa',descricao:'UBER *TRIP',categoria:'outros',subcategoria:'nao_identificado',status:'pago',valor:19,data:'2026-12-20',dataPagamento:'2026-12-20'};
+  Store.movements=[row];ctx.fmtMoney=n=>'R$ '+n;ctx.Interpreter=ctx.api.Interpreter;
+  let writes=0;ctx.alicercePersistirGastoV3=()=>writes++;
+  vm.runInContext(extract('function alicerceGastosLoteHTML(','function alicerceGastoEditorStatus('),ctx);
+  const html=ctx.alicerceGastosLoteHTML([{...row,obligationSource:'movement'}],String,n=>'R$ '+n);
+  assert.match(html,/Revisar sugestões do mês/);assert.match(html,/Aplicar selecionadas \(0\)/);assert.doesNotMatch(html,/type="checkbox"[^>]*\bchecked\b/);
+  const candidate=window.AlicerceGastosEditor.batchPreview(Store,[row.id],ctx.api.alicerClassificationPairIsValid)[0];
+  const panel={querySelectorAll:()=>[{dataset:{...candidate.request,kind:candidate.kind,cat:candidate.request.category,sub:candidate.request.subcategory}}],querySelector:()=>({textContent:''})};
+  ctx.alicerceGastosLoteAplicar({closest:()=>panel,disabled:false});
+  assert.equal(writes,1);assert.equal(Store.movements.length,1);assert.equal(row.subcategoria,'uber');assert.equal(row.valor,19);
+});
