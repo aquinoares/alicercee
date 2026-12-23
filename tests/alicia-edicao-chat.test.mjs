@@ -136,3 +136,21 @@ test('não usa cartão de outra conta nem converte documento com produtos para f
   assert.equal(receipt.store.movements.length,1);assert.equal(receipt.store.installments.length,0);
   assert.equal(receipt.writes.length,0);
 });
+
+test('localiza e prepara correção de despesa antiga sem categoria; não seleciona registros de outra conta',()=>{
+  const row={id:'padaria',tipo:'despesa',status:'pago',valor:50,forma:'pix',data:'2026-11-22',descricao:'Padaria Central'};
+  const h=harness(row);
+  vm.runInNewContext(html.slice(html.indexOf('AlicerceIA._entenderMovimentacao=function'),html.indexOf('AlicerceIA._responderNoChat=function')),{Store:h.store,AlicerceIA:h.assistant,fmtMoney:String,formatDateBR:String});
+  h.store.movements.push({...row,id:'other',userId:'other'});
+  const message='Corrige o gasto da Padaria Central. Foi em dinheiro, mas lancei no Pix';
+  const found=h.assistant._entenderMovimentacao(message);
+  assert.equal(found.movementId,row.id);
+  assert.equal(h.assistant._tratarEdicao(message,row),true);
+  assert.equal(h.assistant._pendingExpenseEdit.token,'token');
+  assert.equal(row.forma,'pix');
+  const ctx={Store:h.store,AlicerceIA:h.assistant,esc:String};
+  vm.runInNewContext(html.slice(html.indexOf('function renderConferenciaEdicao('),html.indexOf('function renderAcaoDaConversa(')),ctx);
+  assert.match(ctx.renderConferenciaEdicao('token'),/Confirmar correção/);
+  assert.equal(ctx.renderConferenciaEdicao('old'),'');
+  h.store.userId='other';assert.equal(ctx.renderConferenciaEdicao('token'),'');
+});

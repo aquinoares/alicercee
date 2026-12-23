@@ -314,3 +314,35 @@ test('decisão compartilhada prevalece sobre classificação antiga, inclusive q
   assert.match(chat,/else if\(!ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED&&/);
   assert.match(html,/alicerAplicarClassificacaoCompartilhada\(result,\{item:item,merchant:local/);
 });
+
+test('benchmark bancário: sem produto identificado, não elevar a confiança; perfume tem subcategoria própria',()=>{
+  const {ctx,Interpreter,alicerClassificarDespesaV3:classify}=runtime();
+  ctx.Clock={now:()=>new Date('2026-12-23T12:00:00Z')};
+  const bank=JSON.parse(fs.readFileSync(new URL('./fixtures/bank-description-benchmark-ptbr.json',import.meta.url),'utf8'));
+  for(const example of bank){
+    const actual=Interpreter.interpretLocal(example.text);
+    for(const field of ['merchant','amount','item','categoria','subcategoria','confidence'])
+      assert.equal(actual?.[field]??null,example[field],example.id+' '+field);
+  }
+  const benchmark=JSON.parse(fs.readFileSync(new URL('./fixtures/classification-benchmark-ptbr.json',import.meta.url),'utf8'));
+  for(const example of benchmark){
+    const actual=Interpreter.interpretLocal(example.text);
+    assert.equal(actual?.categoria+'/'+actual?.subcategoria,example.categoria+'/'+example.subcategoria,example.id);
+  }
+  assert.equal(classify({item:'Compra',merchant:'iFood'}).confidence,'medium');
+  assert.equal(classify({item:'mototaxi'}).confidence,'high');
+});
+
+test('falha de consulta fiscal preserva dados lidos, informa a origem e exige conferência',()=>{
+  const {ctx,Store}=runtime();
+  vm.runInContext(extract('AlicerceIA._mostrarDocumentoV2=function','AlicerceIA._mostrarLeituraDocumento=function'),ctx);
+  vm.runInContext(extract('AlicerceIA.confirmacaoDireta=function','AlicerceIA.reclassificarDocumentoV2=function'),ctx);
+  ctx.Clock={today:()=> '2026-12-23'};ctx.esc=String;ctx.fmtMoney=String;
+  assert.equal(ctx.AlicerceIA._mostrarDocumentoV2('DANFE NFC-e Mercado\nTotal 22,50','',true),true);
+  const d=ctx.AlicerceIA.draft;ctx.AlicerceIA._documentDraftV2=d;
+  assert.equal(d.amountCents,2250);assert.equal(d.date,'');assert.equal(d.portalUnavailable,true);
+  const view=ctx.AlicerceIA.renderDocumentoV2();
+  assert.match(view,/Consulta à SEFAZ indisponível/);
+  assert.match(view,/id="ocr-v2-confirm"/);
+  assert.equal(Store.movements.length,0);
+});

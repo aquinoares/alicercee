@@ -7096,7 +7096,7 @@ AlicerceIA._entenderMovimentacao=function(message){
     };
     var query=' '+search(message)+' ';
     var matches=(Store.movements||[]).filter(function(row){
-      if(!row||row.tipo!=='despesa')return false;
+      if(!row||row.tipo!=='despesa'||row.userId&&String(row.userId)!==String(Store.userId))return false;
       var name=search(row.descricao||row.item);
       return name.length>=4&&query.includes(' '+name+' ');
     });
@@ -7189,7 +7189,7 @@ AlicerceIA.enviarMensagem=async function(question){
       }
       if(String(Store.userId)!==owner||Store.screen!=='assistente')return;
       if(note&&!note.rejected)await this.revisarFiscal(note,fiscal,owner);
-      else this._responderOcrIndeterminado();
+      else this._responderOcrIndeterminado(!!fiscal);
       return;
     }
   }
@@ -8349,7 +8349,7 @@ AlicerceIA.revisarFiscal=async function(note,qr,owner){
   const draft={ownerId:owner,kind:'receipt',token,amountCents:note.amountCents,
     date:note.date,merchant:note.merchant,category:mixed?'outros':market?'comida':'',
     subcategory:mixed?'nao_identificado':market?(/padaria/i.test(note.merchant)?'padaria':'mercado'):'',mixedCategories:mixed?purposes:[],
-    fiscalItems:note.items,visionEvidence:note.visionEvidence||null,discount:note.discount,paper:!!note.paper,localQr:!!note.localQr,conflict:!!note.conflict,purpose:note.merchant?'':'Nota de compra'};
+    fiscalItems:note.items,visionEvidence:note.visionEvidence||null,discount:note.discount,paper:!!note.paper,localQr:!!note.localQr,portalUnavailable:!!note.portalUnavailable,conflict:!!note.conflict,purpose:note.merchant?'':'Nota de compra'};
   if(!this._enqueueDocumentoV2(draft,'',qr?.url||'')){showToast('Essa nota já está na fila de conferência.');return;}
   if(this._messages.at(-1)?.ocrRetry)this._messages.pop();
   this._question='';this._answer='';render();this._scrollReviewV2();
@@ -8370,7 +8370,7 @@ AlicerceIA._mostrarDocumentoV2=function(text,qrRaw,unavailable){
   const hint=alicerClassificarDespesaV3({item:doc.purpose||'',merchant:doc.merchant||''});
   if(hint&&(!alicerClassificationPairIsValid(doc.category,doc.subcategory)||doc.category==='outros')){doc.category=hint.category;doc.subcategory=hint.subcategory;}
   // Parser and classifier disagreement stays visible for human review.
-  const draft={ownerId:String(Store.userId||''),kind:doc.kind,purpose:doc.purpose,amountCents:doc.amountCents,date:doc.date,time:doc.time||'',merchant:doc.merchant,location:doc.location||'',category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,method:doc.method||'',paymentSuggested:doc.state==='completed'&&(doc.direction==='out'||doc.kind==='receipt'),proofDirection:doc.direction,proofState:doc.state,token:Store._uid()};
+  const draft={ownerId:String(Store.userId||''),kind:doc.kind,portalUnavailable:!!unavailable,purpose:doc.purpose,amountCents:doc.amountCents,date:doc.date,time:doc.time||'',merchant:doc.merchant,location:doc.location||'',category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,method:doc.method||'',paymentSuggested:doc.state==='completed'&&(doc.direction==='out'||doc.kind==='receipt'),proofDirection:doc.direction,proofState:doc.state,token:Store._uid()};
   if(!this._enqueueDocumentoV2(draft,doc.kind==='receipt'?String(text||'').slice(0,30000):'',qr?.url||'')){
     showToast('Não foi possível adicionar o documento à conferência.');return true;
   }
@@ -8401,6 +8401,7 @@ AlicerceIA.renderDocumentoV2=function(){
   if(proof)h+='<div class="ag-detail-line">'+(d.paymentSuggested?'<span class="ag-badge" data-state="pago">Pagamento aprovado</span>':'<span class="ag-badge" data-state="indefinido">A confirmar</span>')+'</div>';
   const missing=[d.amountCents===null?'valor':'',!d.date?'data':'',!d.merchant&&!d.location?'estabelecimento':''].filter(Boolean);
   h+='<p class="ocr-hint">'+(missing.length?'Confira '+missing.join(', ')+'.':'Confira os dados antes de salvar.')+'</p>';
+  if(d.portalUnavailable)h+='<p class="ocr-hint">Consulta à SEFAZ indisponível. Confira os dados lidos da foto.</p>';
   if(d.fiscalItems){
     if(d.localQr)h+='<p class="ocr-hint">QR Code recuperado no aparelho · autorização não verificada na SEFAZ.</p>';
     if(d.conflict)h+='<p class="ag-note">Há divergência entre as leituras. Confira a data e o valor no comprovante.</p>';
@@ -8518,10 +8519,10 @@ AlicerceIA.salvarDocumentoV2=function(btn){
   this._documentNoticeV2((status==='pago'?'Pago':'Em aberto')+' · '+fmtMoney(amount)+' · '+description+' · '+fmtDate(recordDate)+(visionItems.length?' · '+visionItems.length+' itens conferidos nas pastas de consumo':''),{savedDocument:{ownerId:String(Store.userId),id:saved.id,date:recordDate}});
 
 };
-AlicerceIA._responderOcrIndeterminado=function(){
+AlicerceIA._responderOcrIndeterminado=function(fiscalUnavailable=false){
   this._receiptDraft=null;this._pixProofDraft=null;
   this._capturarCamposDocumentoV2();
-  var msg='Não consegui ler este documento com segurança. Tente uma imagem com a data e o total visíveis. Nenhum gasto foi criado para esta imagem.';
+  var msg=fiscalUnavailable?'Não consegui consultar a nota na SEFAZ-SP. Fotografe o documento com a data e o total visíveis para tentar a leitura local. Nenhum gasto foi criado.':'Não consegui ler este documento com segurança. Tente uma imagem com a data e o total visíveis. Nenhum gasto foi criado para esta imagem.';
   this._photoTextPending=false;
   var field=document.getElementById('alicerce-assistant-input');
   if(field)field.value='';
@@ -8604,6 +8605,7 @@ AlicerceIA.processarFoto=async function(input,capturedQR){
         const note=window.AlicerceVisionBridge.fromResult(evidence,fiscal,Store.movements,ownerId);
         if(note&&!cancelled()){
           if(partial?.merchant&&partial.key===note.key&&partial.amountCents===note.amountCents)note.merchant=partial.merchant;
+          note.portalUnavailable=unavailable;
           await this.revisarFiscal(note,fiscal,ownerId);return;
         }
       }catch(error){console.warn('Leitura visual indisponível; usando leitor anterior.');}
@@ -8680,14 +8682,14 @@ AlicerceIA.processarFoto=async function(input,capturedQR){
   }
   if(fiscal?.offline){
     const offline=window.AlicerceNfceSP.offlineNote(fiscal,printed,checked);
-    if(offline){await this.revisarFiscal(offline,fiscal,ownerId);return;}
+    if(offline){await this.revisarFiscal({...offline,portalUnavailable:unavailable},fiscal,ownerId);return;}
   }
   if(printed&&(printed.conflict||printed.dateConflict)){
-    await this.revisarFiscal({...printed,paper:true,items:[],conflict:true},null,ownerId);return;
+    await this.revisarFiscal({...printed,paper:true,items:[],conflict:true,portalUnavailable:unavailable},null,ownerId);return;
   }
-  if(screenNote){await this.revisarFiscal(screenNote,null,ownerId);return;}
+  if(screenNote){await this.revisarFiscal({...screenNote,portalUnavailable:unavailable},null,ownerId);return;}
   if(printed&&checked.length){
-    await this.revisarFiscal({...printed,paper:true,items:checked,merchant:printed.merchant||'Nota de compra'},null,ownerId);return;
+    await this.revisarFiscal({...printed,paper:true,items:checked,merchant:printed.merchant||'Nota de compra',portalUnavailable:unavailable},null,ownerId);return;
   }
   if(this._mostrarDocumentoV2(extracted,qrText,unavailable))return;
   // OCR não classificado: não colocar um documento bruto no campo de conversa.
@@ -8695,7 +8697,7 @@ AlicerceIA.processarFoto=async function(input,capturedQR){
 };
 
 function renderConferenciaEdicao(token){
-  if(!token||!AlicerceIA._pendingExpenseEdit||AlicerceIA._pendingExpenseEdit.token!==token)return '';
+  if(!token||!Store.userId||!AlicerceIA._pendingExpenseEdit||AlicerceIA._pendingExpenseEdit.ownerId!==String(Store.userId)||AlicerceIA._pendingExpenseEdit.token!==token)return '';
   return '<div class="alicia-benefit-review-actions mt-2"><button type="button" class="btn btn-primary" data-edit="'+esc(token)+'" onclick="AlicerceIA.confirmarEdicao(this.dataset.edit)">Confirmar correção</button><button type="button" class="btn btn-secondary" data-edit="'+esc(token)+'" onclick="AlicerceIA.cancelarEdicao(this.dataset.edit)">Cancelar</button></div>';
 }
 
@@ -8833,7 +8835,7 @@ function renderAssistente(forceOpenLaunchMenu=false){
       if(role==='assistant'&&/^(?:Usei a foto da nota\.\n)?(?:Comprovante de débito|Comprovante Pix|Nota de compra|Conta de consumo)(?: ·|\n)/.test(item.text)&&/Confira|Corrija apenas|Não consegui ler|Encontrei dados diferentes/.test(item.text))return;
       if(role==='assistant'&&/^(?:Encontrei \d+ despesa\(s\) para revisar|Próxima despesa:|Revisão · \d+ restante)/.test(item.text)&&(!AlicerceIA._pendingFinancialReview||index!==messages.length-1))return;
       if(role==='assistant'){
-        html+='<div class="alicerce-assistant-line assistant"><span class="alicerce-assistant-message-avatar">'+aliciaOrb()+'</span><div class="alicerce-assistant-message assistant"><span class="alicerce-assistant-message-label">ALICIA</span><span class="alicerce-assistant-message-text">'+esc(item.text)+'</span>'+(item.chart&&window.AlicerceAnalitica?'<details class="mt-2"'+(index===messages.length-1?' open':'')+'><summary>Gráfico da resposta</summary>'+window.AlicerceAnalitica.renderChart(item.chart)+'</details>':'')+renderAcaoDaConversa(item.moneyAction,index)+(item.savedDocument?.ownerId===String(Store.userId)?'<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+esc(item.savedDocument.id)+'" data-date="'+esc(item.savedDocument.date)+'" onclick="alicerceAbrirGastoCompromisso(this.dataset.date,this.dataset.id,\'movement\')">Ver gasto</button>':'')+renderConferenciaEdicao(item.expenseEdit)+(item.benefitReview&&index===messages.length-1&&AlicerceIA._pendingBenefitPurchase&&window.AlicerceCompraBeneficioChat?window.AlicerceCompraBeneficioChat.renderDraft(AlicerceIA._pendingBenefitPurchase,Store):'')+'</div></div>';
+        html+='<div class="alicerce-assistant-line assistant"><span class="alicerce-assistant-message-avatar">'+aliciaOrb()+'</span><div class="alicerce-assistant-message assistant"><span class="alicerce-assistant-message-label">ALICIA</span><span class="alicerce-assistant-message-text">'+esc(item.text)+'</span>'+(item.chart&&window.AlicerceAnalitica?'<details class="mt-2"'+(index===messages.length-1?' open':'')+'><summary>Gráfico da resposta</summary>'+window.AlicerceAnalitica.renderChart(item.chart)+'</details>':'')+renderAcaoDaConversa(item.moneyAction,index)+(item.savedDocument?.ownerId===String(Store.userId)?'<button type="button" class="btn btn-secondary btn-sm mt-2" data-id="'+esc(item.savedDocument.id)+'" data-date="'+esc(item.savedDocument.date)+'" onclick="alicerceAbrirGastoCompromisso(this.dataset.date,this.dataset.id,\'movement\')">Ver gasto</button>':'')+(item.benefitReview&&index===messages.length-1&&AlicerceIA._pendingBenefitPurchase&&window.AlicerceCompraBeneficioChat?window.AlicerceCompraBeneficioChat.renderDraft(AlicerceIA._pendingBenefitPurchase,Store):'')+'</div></div>';
       }else{
         html+='<div class="alicerce-assistant-line user"><div class="alicerce-assistant-message user"><span class="alicerce-assistant-message-label">VOCÊ</span>'+esc(item.text)+'</div></div>';
       }
@@ -8848,7 +8850,10 @@ function renderAssistente(forceOpenLaunchMenu=false){
     if(messages.at(-1)?.ocrRetry)html+='<button type="button" onclick="go(\'addGasto\')">Digitar gasto</button>';
     html+='</div>';
   }
-  if(!hasDocument)html+=AlicerceIA.renderRevisaoGastosV2();
+  if(!hasDocument){
+    html+=AlicerceIA.renderRevisaoGastosV2();
+    if(AlicerceIA._pendingExpenseEdit?.token)html+=renderConferenciaEdicao(AlicerceIA._pendingExpenseEdit.token);
+  }
   if(AlicerceIA._pixProofDraft&&AlicerceIA._pixProofDraft.ownerId===String(Store.userId||'')){
     if(!AlicerceIA._pixProofDraft.incoming&&AlicerceIA._pixProofDraft.amount)html+='<button type="button" class="btn btn-secondary btn-sm mt-2" onclick="AlicerceIA.conferirPixDespesa()">Conferir Pix como despesa</button>';
   }
@@ -9881,9 +9886,10 @@ function alicerClassificarDespesaV3(input){
   }
   const learned=Store.getLearned(merchant,item)||(!purpose&&generic.test(normal)&&merchant?Store.getLearned(merchant,merchant):null);
   if(learned&&alicerClassificationPairIsValid(learned.categoria,learned.subcategoria))return {category:learned.categoria,subcategory:learned.subcategoria,confidence:'high',source:learned.source||'confirmed-memory'};
-  const specific=result(editor?.specific(item,merchant),'high','local-specific');
+  const merchantOnly=!!merchant&&generic.test(normal);
+  const specific=result(editor?.specific(item,merchant),merchantOnly?'medium':'high',merchantOnly?'local-merchant':'local-specific');
   if(specific)return specific;
-  const hint=result(Interpreter.inferItemCategory(item,normal+' '+merchant+(purpose?' contexto '+purpose:'')),'high','local-item');
+  const hint=result(Interpreter.inferItemCategory(item,normal+' '+merchant+(purpose?' contexto '+purpose:'')),merchantOnly?'medium':'high',merchantOnly?'local-merchant':'local-item');
   if(hint)return hint;
   const identity=merchantKey||normalizeAlicerMerchantIdentity(item);
   if(['amazon','shopee','mercado livre','mercadolivre','magalu','magazine luiza','aliexpress','temu'].includes(identity))return null;
@@ -10248,7 +10254,7 @@ const Interpreter={
 
     const itemCategory=this.inferItemCategory(item,n);
     if(itemCategory&&alicerClassificationPairIsValid(itemCategory.c,itemCategory.s)){
-      return{amount,date,merchant,item,categoria:itemCategory.c,subcategoria:itemCategory.s,confidence:'high',source:'item'};
+      return{amount,date,merchant,item,categoria:itemCategory.c,subcategoria:itemCategory.s,confidence:!item&&merchant?'medium':'high',source:!item&&merchant?'local-merchant':'item'};
     }
 
     if(VEHICLE_RE.test(n)){

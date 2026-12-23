@@ -35,11 +35,16 @@ jobs:
       - name: Instalar dependências com versões fixadas
         run: npm ci --no-audit --no-fund
 
+      - name: Compilar o mesmo aplicativo publicado na Vercel
+        run: npm run build:finance && bash experiments/alicerce-vision/build-preview.sh
+
       - name: Instalar Chromium
         run: npx playwright install --with-deps chromium
 
       - name: Executar testes de interface e acessibilidade
         run: npm run test:e2e
+        env:
+          ALICERCE_TEST_PUBLIC: "1"
 
       - name: Guardar capturas e relatórios
         if: always()
