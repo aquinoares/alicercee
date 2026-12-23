@@ -6793,6 +6793,14 @@ AlicerceIA.limparConversa=function(){
   this._lastChatExpenseId=null;
       this._pendingExpenseEdit=null;
   this._spendingConversation=null;
+  // Discard only transient conversational state, never saved records.
+  this._recordContext=null;
+  this._planningTurn=null;
+  this._billReview=null;
+  this._pendingPaymentCheck=null;
+  this._paymentReview=null;
+  this._pendingDebtDraft=null;
+  this._pendingAppointmentDraft=null;
   this._pendingFinancialReview=null;
   this._pendingBenefitPurchase=null;
   this._receiptDraft=null;this._documentDraftV2=null;this._documentQueueV2=[];this._reviewOffer=false;
@@ -10846,6 +10854,8 @@ function showToast(msg,undoCb){
 function alicerceCanonicalRoute(screen,data){
   if(screen==='add')return {screen:'assistente',data:{openLaunchMenu:true}};
   if(screen==='cartoes')return {screen:'gastos',data:{...(data||{}),gastosView:'cardHistory'}};
+  // Legacy correction links open the current expense ledger.
+  if(screen==='gastoCorrection')return {screen:'gastos',data:{...(data||{}),gastosView:'month'}};
   return {screen,data:data||null};
 }
 function go(screen,data){
@@ -10865,22 +10875,6 @@ function alicerceSplashVideo(){
   if(hora >= 6 && hora < 12) return 'videos/manha.mp4';
   if(hora >= 12 && hora < 18) return 'videos/tarde.mp4';
   return 'videos/noite.mp4';
-}
-
-function renderAlicerceSplash(){
-  var video = alicerceSplashVideo();
-  return '<main class="alicerce-splash" id="alicerce-splash">' +
-    '<video class="alicerce-splash-video" autoplay muted playsinline loop preload="auto" aria-hidden="true">' +
-      '<source src="' + video + '" type="video/mp4">' +
-    '</video>' +
-    '<div class="alicerce-splash-shade"></div>' +
-    '<div class="alicerce-splash-content">' +
-      '<div class="alicerce-splash-mark">Alicer<span>ce</span></div>' +
-      '<p class="alicerce-splash-caption">Construa hoje a tranquilidade financeira que você quer viver amanhã.</p>' +
-      '<button type="button" class="alicerce-splash-enter" onclick="alicerceSplashEntrar()">Começar minha jornada <span aria-hidden="true">→</span></button>' +
-      '<div class="alicerce-splash-hint">Seu dinheiro. Suas escolhas. Seu futuro.</div>' +
-    '</div>' +
-  '</main>';
 }
 
 function alicerceSplashEntrar(){
@@ -10911,7 +10905,7 @@ function render(){
     if(Store.screen!=='trafegoModerar')window.__tfModerationViewAuthorizedUser='';
     const app=document.getElementById('app');
     if(!app)return;
-    if(Store.screen==='add'||Store.screen==='cartoes'){
+    if(Store.screen==='add'||Store.screen==='cartoes'||Store.screen==='gastoCorrection'){
       const route=alicerceCanonicalRoute(Store.screen,Store.screenData);
       Store.screen=route.screen;Store.screenData=route.data;
     }
@@ -11824,7 +11818,7 @@ function renderScreen(){
       case 'add':return renderAdd();
       case 'addGasto':return renderAddGasto();
       case 'addGastoDoubt':return renderAddGastoDoubt();
-      case 'gastoCorrection':return renderGastoCorrection();
+      case 'gastoCorrection':return renderGastos();
       case 'gastoManual':return renderGastoManual();
       case 'addEntrada':return renderAddEntrada();
       case 'addEmprestimo':return renderAddEmprestimo();
@@ -15277,7 +15271,6 @@ function renderCartoesExtras(){
   html+='</div>';
   return html;
 }
-function renderCartoesActionsOutside(){return "";}
 function renderAddCard(){
   return '<div class="content al-card-sub al-card-form">'+
     '<button class="btn btn-secondary btn-sm mt-4" onclick="go(\'cartoes\')">'+icon('back','ico-sm')+' '+t('cartoes')+'</button>'+
@@ -17601,27 +17594,6 @@ function alAddPremiumHead(title,ico,back,sub){
 function renderAdd(){return renderAssistente(true);}
 
 /* ADD GASTO */
-function selectGastoCardType(tipo){
-  if(tipo!=='credito'&&tipo!=='debito')return;
-  Store.screenData=Store.screenData||{};
-  Store.screenData.cardType=tipo;
-  if(tipo==='debito'){
-    Store.screenData.installment=false;
-    Store.screenData.installments=1;
-  }else{
-    var quantidade=Math.max(1,Math.floor(Number(Store.screenData.installments)||1));
-    Store.screenData.installments=quantidade;
-    Store.screenData.installment=quantidade>1;
-  }
-  var credito=document.getElementById('gasto-card-credit');
-  var debito=document.getElementById('gasto-card-debit');
-  var parcelas=document.getElementById('gasto-credit-installments');
-  var campo=document.getElementById('ag-installments');
-  if(credito)credito.className='btn '+(tipo==='credito'?'btn-primary':'btn-secondary');
-  if(debito)debito.className='btn '+(tipo==='debito'?'btn-primary':'btn-secondary');
-  if(parcelas)parcelas.style.display=tipo==='credito'?'block':'none';
-  if(campo)campo.value=String(Math.max(1,Math.floor(Number(Store.screenData.installments)||1)));
-}
 function alicercePurchaseImpactHTML(amount,mode,date){
   const core=window.AlicerceFinanceV2;
   if(!core||!Store.userId||Store.lang==='en'||Store.lang==='es')return '';

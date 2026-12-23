@@ -382,3 +382,57 @@ assert.equal(cc.data,'2026-12-20');
 assert.match(await chat('Corrija a data de pagamento do gasto Mototáxi Centro para 01/01'),/DD\/MM\/AAAA/);
 assert.match(await chat('cancelar'),/Nenhum registro/);
 assert.equal(persisted.length,7);
+
+// Conservative cleanup: keep the effective selector, route old correction links
+// to the current ledger, and never reuse a confirmation after clearing the chat.
+assert.equal([...html.matchAll(/function selectGastoCardType\(/g)].length,1);
+assert.doesNotMatch(html,/\brenderGastoCorrection\s*\(/);
+assert.doesNotMatch(html,/\bfunction (?:renderAlicerceSplash|renderCartoesActionsOutside)\s*\(/);
+newContext.go('gastoCorrection',{month:12,year:2026,movementId:'expense-1',gastosView:'cardHistory'});
+assert.equal(newStore.screen,'gastos');
+assert.equal(newStore.screenData.gastosView,'month');
+assert.equal(newStore.screenData.month,12);
+assert.equal(newStore.screenData.movementId,'expense-1');
+
+const selectorStart=html.indexOf('function selectGastoCardType(');
+const selectorEnd=html.indexOf('function selectGastoInstallment(',selectorStart);
+const fields=Object.fromEntries(['gasto-card-credit','gasto-card-debit','gasto-credit-installments','ag-installments'].map(id=>[id,{style:{},value:'3'}]));
+const selectorStore={screenData:{installments:3,installment:true}};
+let impacts=0;
+const selectorContext=vm.createContext({Store:selectorStore,document:{getElementById:id=>fields[id]},alicercePurchaseImpactUpdate(){impacts++;}});
+vm.runInContext(html.slice(selectorStart,selectorEnd),selectorContext);
+selectorContext.selectGastoCardType('credito');
+assert.equal(selectorStore.screenData.installments,3);
+assert.equal(fields['gasto-credit-installments'].style.display,'block');
+selectorContext.selectGastoCardType('debito');
+assert.equal(selectorStore.screenData.installments,1);
+assert.equal(selectorStore.screenData.installment,false);
+assert.equal(fields['ag-installments'].value,'1');
+assert.equal(fields['gasto-credit-installments'].style.display,'none');
+assert.equal(impacts,2);
+selectorContext.selectGastoCardType('invalid');
+assert.equal(impacts,2);
+
+const clearStart=html.indexOf('AlicerceIA.limparConversa=function(){');
+const clearEnd=html.indexOf('\n};',clearStart)+3;
+const transient=['_recordContext','_planningTurn','_billReview','_pendingPaymentCheck','_paymentReview','_pendingDebtDraft','_pendingAppointmentDraft','_pendingExpenseEdit','_pendingIntentLaunch','_spendingConversation'];
+const clearAssistant={_messages:[{text:'Confirma?'}],_documentDraftV2:{id:'receipt-draft'},pararAudio(){}};
+for(const key of transient)clearAssistant[key]={stage:'confirm',owner:'qa'};
+const savedStore={userId:'qa',lang:'pt',movements:[{id:'saved',valor:100,status:'pendente'}],save(){throw new Error('Clearing chat must not persist financial changes');}};
+const savedSnapshot=JSON.stringify(savedStore.movements);
+let confirmClear=false,clearRenders=0,clearToasts=0;
+const clearContext=vm.createContext({AlicerceIA:clearAssistant,Store:savedStore,window:{confirm:()=>confirmClear,localStorage:{getItem:()=>null}},console,render(){clearRenders++;},showToast(){clearToasts++;}});
+vm.runInContext(html.slice(clearStart,clearEnd),clearContext);
+clearAssistant.limparConversa();
+assert.ok(clearAssistant._documentDraftV2);
+assert.ok(clearAssistant._recordContext);
+assert.equal(clearRenders,0);
+confirmClear=true;
+clearAssistant.limparConversa();
+for(const key of transient)assert.equal(clearAssistant[key],null,key);
+assert.equal(clearAssistant._documentDraftV2,null);
+assert.equal(clearAssistant._messages.length,0);
+assert.equal(JSON.stringify(savedStore.movements),savedSnapshot);
+assert.equal(clearRenders,1);
+assert.equal(clearToasts,1);
+console.log('Safe cleanup: legacy correction route, one active card selector, cancelled draft preservation, full transient confirmation reset, saved records intact.');
