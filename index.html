@@ -4536,6 +4536,11 @@ function alicerceIsConsumptionRecord(record){
 /* =============================================================
    SECTION 8: STORE (Motor central)
    ============================================================= */
+function alicerceRequireFinanceCore(){
+  const core=window.AlicerceFinanceV2;
+  if(!core)throw new Error('Motor financeiro indisponível. Atualize a página antes de consultar os valores.');
+  return core;
+}
 const Store={
   subscription:null,
   userId:null,lang:'pt',theme:'azul',screen:'login',screenData:null,
@@ -4687,173 +4692,8 @@ const Store={
      ========================================================= */
 
   getMonthlyProjection(year,month){
-    if(window.AlicerceFinanceV2)return window.AlicerceFinanceV2.monthlyProjection(this,year,month,Clock.today());
-  const money=v=>Number(v)||0;
-  const pendente=s=>s!=='pago'&&s!=='recebido';
-  const key=String(year)+'-'+String(month).padStart(2,'0');
-  let total=0;
-  let cartao=0;
-  let aPagar=0;
-  const counted={};
-
-  const add=function(valor,grupo,id){
-    valor=money(valor);
-    if(valor<=0)return;
-
-    const chave=grupo+':'+(id||Math.random());
-
-    if(counted[chave])return;
-
-    counted[chave]=true;
-    total+=valor;
-  };
-
-  /*
-   * PARCELAS PENDENTES
-   */
-  (this.installments||[]).forEach(i=>{
-    if(!i||!pendente(i.status)||!i.data)return;
-
-    if(String(i.data).slice(0,7)!==key)return;
-
-    const valor=money(i.valor);
-
-    /*
-     * CARTAO
-     */
-    if(i.tipo==='cartao'){
-
-      /*
-       * Parcela de cartao emprestado ja recebida
-       * nao representa saida futura propria.
-       */
-      if(i.loanId&&i.recebido===true)return;
-
-      cartao+=valor;
-      add(valor,'installment',i.id);
-      return;
-    }
-
-    /*
-     * EMPRESTIMOS A PAGAR
-     */
-    if(i.tipo==='pagar'){
-      aPagar+=valor;
-      add(valor,'installment',i.id);
-      return;
-    }
-
-    /*
-     * FINANCIAMENTO / CONSORCIO
-     */
-    if(
-      i.tipo==='financiamento'||
-      i.tipo==='consorcio'
-    ){
-      add(valor,'installment',i.id);
-    }
-  });
-
-  /*
-   * DESPESAS REALIZADAS NO MES
-   */
-  (this.movements||[]).forEach(m=>{
-    if(
-      !m||
-      m.tipo!=='despesa'||
-      m.status!=='pago'||
-      !m.data||
-      String(m.data).slice(0,7)!==key
-    )return;
-
-    if(m.installmentId)return;
-
-    /*
-     * Compra feita em cartao emprestado
-     * nao e despesa propria.
-     */
-    if(m.loanId){
-      const loan=(this.loans||[]).find(l=>{
-        return l&&l.id===m.loanId;
-      });
-
-      if(
-        loan&&
-        loan.tipo==='emprestei'&&
-        loan.fromCard
-      ){
-        return;
-      }
-    }
-
-    add(m.valor,'realized-movement',m.id);
-  });
-
-  /*
-   * MOVIMENTACOES FUTURAS
-   */
-  (this.movements||[]).forEach(m=>{
-    if(
-      !m||
-      m.tipo!=='despesa'||
-      !pendente(m.status)||
-      !m.data||
-      String(m.data).slice(0,7)!==key
-    )return;
-
-    /*
-     * Parcela ja contabilizada acima.
-     */
-    if(m.installmentId)return;
-
-    /*
-     * Compra feita em cartao emprestado
-     * nao e despesa propria.
-     */
-    if(m.loanId){
-
-      const loan=(this.loans||[]).find(l=>{
-        return l&&l.id===m.loanId;
-      });
-
-      if(
-        loan&&
-        loan.tipo==='emprestei'&&
-        loan.fromCard
-      ){
-        return;
-      }
-    }
-
-    add(m.valor,'movement',m.id);
-  });
-
-  /*
-   * COMPROMISSOS
-   */
-  (this.commitments||[]).forEach(c=>{
-    if(
-      !c||
-      c.personId||
-      c.status==='concluido'||
-      !c.data||
-      String(c.data).slice(0,7)!==key
-    )return;
-
-    if(c.tipo==='lembrete')return;
-
-    add(c.valor,'commitment',c.id);
-  });
-
-  return {
-    year,
-    month,
-    key,
-    total,
-    cartao,
-    aPagar
-  };
-},
+    return alicerceRequireFinanceCore().monthlyProjection(this,year,month,Clock.today());
+  },
 getEntradasRealizadas(){
   return window.AlicerceFinanceV2.position(this,Clock.today(),null).incomeCents/100;
 },
@@ -5232,7 +5072,8 @@ getCashBalanceReference(){
   return ref&&typeof ref.amountCents==='number'&&Number.isSafeInteger(ref.amountCents)&&Number.isSafeInteger(ref.baselineCents)&&/^\d{4}-\d{2}-\d{2}$/.test(String(ref.date||''))?ref:null;
 },
 getCashNetCents(version){
-  if(window.AlicerceFinanceV2&&version!==1)return window.AlicerceFinanceV2.cash(this,Clock.today()).netCents;
+  if(version!==1)return alicerceRequireFinanceCore().cash(this,Clock.today()).netCents;
+  // V1 is retained only to interpret existing historical balance references.
   const today=Clock.today();
   return (this.movements||[]).reduce(function(sum,m){
     if(!m||(m.status!=='pago'&&m.status!=='recebido')||(m.data&&String(m.data).slice(0,10)>today))return sum;
@@ -5244,13 +5085,13 @@ getCashNetCents(version){
   },0);
 },
 setCashBalanceReference(value){
-  if(!this.userId)return false;
+  if(!this.userId||!window.AlicerceFinanceV2)return false;
   const raw=String(value==null?'':value).trim();
   if(!/^-?\d{1,9}(?:[.,]\d{1,2})?$/.test(raw))return false;
   const cents=Math.round(Number(raw.replace(',','.'))*100);
   if(!Number.isSafeInteger(cents))return false;
   if(!this.settings)this.settings={};
-  this.settings.cashBalanceReferenceV1={amountCents:cents,baselineCents:this.getCashNetCents(),motorVersion:window.AlicerceFinanceV2?2:1,date:Clock.today(),updatedAt:new Date().toISOString()};
+  this.settings.cashBalanceReferenceV1={amountCents:cents,baselineCents:this.getCashNetCents(),motorVersion:2,date:Clock.today(),updatedAt:new Date().toISOString()};
   this.save();return true;
 },
 getMotorFinanceiro(){
@@ -5258,33 +5099,17 @@ getMotorFinanceiro(){
   const realizado=s=>s==='pago'||s==='recebido';
   const pendente=s=>s!=='pago'&&s!=='recebido';
 
-  let disponivel=0;
-  let aReceber=0;
-  let aPagar=0;
-
-  /*
-   * 1. CAIXA REAL
-   */
-  (this.movements||[]).forEach(m=>{
-    if(!m||!realizado(m.status))return;
-
-    const valor=money(m.valor);
-
-    if(m.tipo==='receita'){
-      disponivel+=valor;
-    }else if(m.tipo==='despesa'){
-      disponivel-=valor;
-    }else if(m.tipo==='transferencia'){
-      if(m.direction==='entrada')disponivel+=valor;
-      else if(m.direction==='saida')disponivel-=valor;
-    }
-  });
-
-  if(window.AlicerceFinanceV2)disponivel=this.getCashNetCents()/100;
-  const resultadoMovimentacoes=disponivel;
+  const core=alicerceRequireFinanceCore();
+  const netCents=this.getCashNetCents();
+  const resultadoMovimentacoes=netCents/100;
   const referenciaSaldo=this.getCashBalanceReference();
   const saldoInformado=!!referenciaSaldo;
-  if(saldoInformado)disponivel=(referenciaSaldo.amountCents+this.getCashNetCents(referenciaSaldo.motorVersion===2?2:1)-referenciaSaldo.baselineCents)/100;
+  let disponivel=resultadoMovimentacoes;
+  if(saldoInformado){
+    const referenceNet=referenciaSaldo.motorVersion===2?netCents:this.getCashNetCents(1);
+    disponivel=(referenciaSaldo.amountCents+referenceNet-referenciaSaldo.baselineCents)/100;
+  }
+  let aReceber=0;
 
   /*
    * 2. RECEITAS PENDENTES
@@ -5301,14 +5126,13 @@ getMotorFinanceiro(){
 
   if(loanData){
     aReceber+=money(loanData.aReceber);
-    aPagar+=money(loanData.aPagar);
   }
 
   // One outstanding balance across all periods. Insurance on credit belongs to the card.
-  const position=window.AlicerceFinanceV2.position(this,Clock.today(),saldoInformado?disponivel:null);
+  const position=core.position(this,Clock.today(),saldoInformado?disponivel:null);
   const cartao=position.groups.cartao/100,consorcio=position.groups.consorcio/100;
   const financiamento=position.groups.financiamento/100,seguro=position.groups.seguro/100;
-  aPagar=position.groups.pagar/100;
+  const aPagar=position.groups.pagar/100;
   const legacyContracts=[...(this.consortium||[]),...(this.financing||[])].filter(c=>c&&c.situacao==='ativo'&&
     (!c.userId||c.userId===this.userId)&&!this.installments.some(i=>i&&(i.consortiumId===c.id||i.financingId===c.id)));
   position.missingSchedules=legacyContracts.length;
@@ -5876,13 +5700,7 @@ getMotorFinanceiro(){
     return cats;
   },
 
-  /*
-   * Compatibilidade com chamadas antigas.
-   * A tela Gastos passa a consumir o motor central.
-   */
-  getExpensesByCategory(month,year){
-    return this.getSpendingAnalysis(month,year);
-  },  getMonthMovements(month,year){
+  getMonthMovements(month,year){
     const monthStr=year+'-'+String(month).padStart(2,'0');
     return this.movements.filter(m=>m.data&&m.data.startsWith(monthStr)).sort((a,b)=>(a.data||'').localeCompare(b.data||''));
   },
@@ -5898,123 +5716,14 @@ getMotorFinanceiro(){
    *   mas nao alteram o caixa realizado.
    */
   getCalendarData(dateStr,ledgerSnapshot){
-    if(window.AlicerceFinanceV2){
-      const result=window.AlicerceFinanceV2.calendar(this,Clock.today(),dateStr,ledgerSnapshot);
-      const seen=new Set();
-      (this.commitments||[]).forEach(c=>{
-        if(!c||c.personId||c.userId&&String(c.userId)!==String(this.userId)||c.tipo!=='lembrete'||!occursOn(c,dateStr)||c.id&&seen.has(String(c.id)))return;
-        if(c.id)seen.add(String(c.id));
-        result.events.push({tipo:'lembrete',id:c.id,descricao:c.descricao,valor:0,data:dateStr,concluido:reminderDone(c,dateStr)});
-      });
-      return result;
-    }
-    const events=[];
-    let entradas=0;
-    let saidas=0;
-
-    const money=v=>Number(v)||0;
-    const realizado=s=>s==='pago'||s==='recebido';
-    const pendente=s=>s!=='pago'&&s!=='recebido';
-
-    /*
-     * 1. MOVIMENTOS DO DIA
-     *
-     * Sao a fonte do caixa realizado.
-     */
-    (this.movements||[]).forEach(m=>{
-      if(!m||m.data!==dateStr)return;
-
-      const valor=money(m.valor);
-
-      if(realizado(m.status)){
-        if(m.tipo==='receita'){
-          entradas+=valor;
-        }else if(m.tipo==='despesa'){
-          saidas+=valor;
-        }else if(m.tipo==='transferencia'){
-          if(m.direction==='entrada'){
-            entradas+=valor;
-          }else if(m.direction==='saida'){
-            saidas+=valor;
-          }
-        }
-      }
-
-      let tipo='gasto';
-
-      if(m.tipo==='receita'){
-        tipo='entrada';
-      }else if(m.tipo==='transferencia'){
-        tipo=m.direction==='entrada'?'entrada':'gasto';
-      }
-
-      events.push({
-        tipo,
-        descricao:m.descricao||m.estabelecimento||'',
-        valor,
-        data:dateStr
-      });
-    });
-
-    /*
-     * 2. PARCELAS FUTURAS
-     *
-     * Nao alteram o caixa enquanto pendentes.
-     */
-    (this.installments||[]).forEach(i=>{
-      if(!i||i.data!==dateStr||!pendente(i.status))return;
-
-      events.push({
-        tipo:'parcela',
-        descricao:i.descricao||i.pessoa||'',
-        valor:money(i.valor),
-        data:dateStr
-      });
-    });
-
-    /*
-     * 3. COMPROMISSOS E LEMBRETES
-     */
+    const result=alicerceRequireFinanceCore().calendar(this,Clock.today(),dateStr,ledgerSnapshot);
+    const seen=new Set();
     (this.commitments||[]).forEach(c=>{
-      if(!c||c.personId)return;
-
-      if(
-        c.tipo==='lembrete' &&
-        occursOn(c,dateStr)
-      ){
-        events.push({
-          tipo:'lembrete',
-          id:c.id,
-          descricao:c.descricao,
-          valor:0,
-          data:dateStr,
-          concluido:reminderDone(c,dateStr)
-        });
-
-        return;
-      }
-
-      if(
-        c.tipo!=='lembrete' &&
-        c.data===dateStr &&
-        c.status!=='concluido'
-      ){
-        events.push({
-          tipo:'compromisso',
-          descricao:c.descricao,
-          valor:money(c.valor),
-          data:dateStr
-        });
-      }
+      if(!c||c.personId||c.userId&&String(c.userId)!==String(this.userId)||c.tipo!=='lembrete'||!occursOn(c,dateStr)||c.id&&seen.has(String(c.id)))return;
+      if(c.id)seen.add(String(c.id));
+      result.events.push({tipo:'lembrete',id:c.id,descricao:c.descricao,valor:0,data:dateStr,concluido:reminderDone(c,dateStr)});
     });
-
-    return {
-      date:dateStr,
-      entradas,
-      saidas,
-      resultado:entradas-saidas,
-      events
-    };
+    return result;
   },
 
   /*
@@ -12481,32 +12190,7 @@ function saveCashBalance(){
 
 /* ALICERCE_OBRIGACOES_COMPARTILHADAS_V1 — projeção somente leitura; IDs originais preservados. */
 function alicerceObrigacoesEmAberto(store){
-  if(window.AlicerceFinanceV2)return window.AlicerceFinanceV2.snapshot(store,Clock.today()).rows.filter(r=>r.status==='pendente').map(r=>Object.assign({},r,{data:r.dueDate}));
-  const owned=x=>x&&(!x.userId||String(x.userId)===String(store.userId));
-  const valid=x=>owned(x)&&Number.isFinite(Number(x.valor))&&Number(x.valor)>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.data||''));
-  const open=x=>!['pago','recebido','concluido','cancelado'].includes(x.status)&&x.paymentStatus!=='pago';
-  const moves=(store.movements||[]).filter(owned);
-  const rows=[],seen=new Set();
-  const add=(x,source)=>{
-    const key=x.id?source+':'+x.id:null;
-    if(key&&seen.has(key))return;
-    if(key)seen.add(key);
-    rows.push(Object.assign({},x,{obligationSource:source,status:x.status==='pendente'||source!=='movement'?'pendente':x.status,descricao:x.descricao||x.pessoa||'Compromisso',valor:Number(x.valor)}));
-  };
-  moves.forEach(m=>{
-    if(valid(m)&&open(m)&&m.tipo==='despesa'&&!m.installmentId&&!m.commitmentId)add(m,'movement');
-  });
-  (store.installments||[]).forEach(i=>{
-    if(!valid(i)||!open(i)||!['cartao','pagar','financiamento','consorcio'].includes(i.tipo))return;
-    if(moves.some(m=>m.installmentId&&String(m.installmentId)===String(i.id)&&m.status==='pago'))return;
-    add(i,'installment');
-  });
-  (store.commitments||[]).forEach(c=>{
-    if(!valid(c)||!open(c)||c.personId||c.tipo==='lembrete')return;
-    if(moves.some(m=>m.commitmentId&&String(m.commitmentId)===String(c.id)&&m.status==='pago'))return;
-    add(c,'commitment');
-  });
-  return rows.sort((a,b)=>String(a.data).localeCompare(String(b.data)));
+  return alicerceRequireFinanceCore().snapshot(store,Clock.today()).rows.filter(r=>r.status==='pendente').map(r=>Object.assign({},r,{data:r.dueDate}));
 }
 function alicerceAbrirGastoCompromisso(date,id,source){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date)))return;
