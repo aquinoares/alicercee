@@ -2574,7 +2574,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
-  <script src="/assets/alicerce-gastos-editor.js?v=20261222-vision"></script>
+  <script src="/assets/alicerce-gastos-editor.js?v=20261222-unified-correction"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
   <script src="/assets/alicerce-receipt-vision.js?v=20261222-receipt"></script>
@@ -2599,7 +2599,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 <script src="/assets/alicia-compra-beneficio-chat.js"></script>
 <script src="/assets/alicia-guia-carrossel.js"></script>
 <script src="/assets/alicia-contextual.js"></script>
-<script src="/assets/alicia-edicao-chat.js"></script>
+<script src="/assets/alicia-edicao-chat.js?v=20261222-unified-correction"></script>
 <script src="/assets/alicia-conversa.js"></script>
 <style id="alicerce-beneficios-v1-styles">
 .al-benefits-home{display:grid;gap:9px;margin:12px 0}
@@ -7418,9 +7418,8 @@ AlicerceIA._tratarEdicao=function(message,row){
   var pending=this._pendingExpenseEdit;
   if(!editor||(!row&&!pending))return false;
   if(row){
-    if(!editor.eligible(row))return false;
-    var previous=editor.snapshot(row);
-    pending={ownerId:Store.userId,id:row.id,original:previous,next:Object.assign({},previous)};
+    pending=editor.start(Store,row);
+    if(!pending)return false;
   }
   var q=this._norm(message);
   if(!row&&/^(?:cancela|cancelar|cancelar correcao|descartar correcao)$/.test(q)){
@@ -7440,7 +7439,8 @@ AlicerceIA._tratarEdicao=function(message,row){
   }
   if(wantsCard||pending.cardCorrection){
     pending.token='';
-    var cards=Store.cards||[];
+    var ownCards=(Store.cards||[]).filter(function(card){return card&&card.id&&(!card.userId||String(card.userId)===String(Store.userId));});
+    var cards=ownCards.filter(function(card){return ownCards.filter(function(other){return String(other.id)===String(card.id);}).length===1;});
     if(!cards.length){
       this._pendingExpenseEdit=null;
       // An explicitly identified existing expense should remain accessible for review.
@@ -7462,30 +7462,30 @@ AlicerceIA._tratarEdicao=function(message,row){
     if(!pending.cardId){this._responderNoChat('Qual cartão você usou? '+options.join(' / '));return true;}
     if(!pending.cardType){this._responderNoChat('Foi no crédito ou no débito?');return true;}
     var card=cards.find(function(c){return c.id===pending.cardId;});
-    var expense=Store.movements.find(function(m){return m.id===pending.id;});
-    if(!card||!expense){this._pendingExpenseEdit=null;this._responderNoChat('O cartão ou a despesa mudou. Confira o lançamento.');return true;}
+    var check=editor.plan(Store,pending,alicerClassificationPairIsValid,Clock.today(),alicerceDocumentoOCRSuspeito,true);
+    var expense=check.record;
+    if(!check.ok||!card||!expense){this._pendingExpenseEdit=null;this._responderNoChat('O cartão ou a despesa mudou. Confira o lançamento.');return true;}
+    if(pending.cardType==='credito'&&expense.analysis?.items?.length){this._pendingExpenseEdit=null;this._responderNoChat('Este gasto tem produtos de um comprovante. Confira a compra na origem antes de trocar por crédito. Não alterei nada.');return true;}
+    pending.cardSignature=JSON.stringify(card);
     pending.token=Store._uid();
     this._responderNoChat('Corrigir '+expense.descricao+' · '+fmtMoney(expense.valor)+' · '+formatDateBR(expense.data)+' para '+card.nome+' no '+(pending.cardType==='credito'?'crédito à vista':'débito')+'?',pending.token);
     return true;
   }
   if(!row&&!/^(?:foi|era|o valor|valor|na verdade|troque|mude|corrig\w*|a data|data|paguei (?:em|no)|pix|dinheiro|anteontem|ontem|hoje|em|no)\b/.test(q))return false;
   if(!row&&/^(?:pix|dinheiro)$/.test(q))message='Foi '+q;
+  pending.token='';
   var change=editor.changes(message,function(date){return AlicerceIA._extractExpenseDate(date,true);});
   if(change.error){
     if(!row){pending.token='';this._responderNoChat(change.error);}
     return !row;
   }
-  if(change.date&&change.date>today()){
-    this._responderNoChat('Para um gasto já pago, informe a data em que o pagamento aconteceu.');
+  Object.assign(pending.next,change);
+  var result=editor.plan(Store,pending,alicerClassificationPairIsValid,Clock.today(),alicerceDocumentoOCRSuspeito);
+  if(!result.ok){
+    this._pendingExpenseEdit=null;this._responderNoChat(result.error+' Nenhuma alteração foi salva.');
     return true;
   }
-  Object.assign(pending.next,change);
-  var current=(Store.movements||[]).find(function(item){return item&&item.id===pending.id;});
-  var result=editor.updated(current,pending.original,pending.next,Store.userId);
-  if(result.error){
-    if(!row){pending.token='';this._responderNoChat(result.error);}
-    return !row;
-  }
+  var current=result.record;
   this._pendingExpenseEdit=pending;
   if(result.unchanged){
     pending.token='';
@@ -7502,38 +7502,38 @@ AlicerceIA._tratarEdicao=function(message,row){
 AlicerceIA.confirmarEdicao=function(token){
   this._resetUser();
   var pending=this._pendingExpenseEdit;
-  if(!pending||!token||pending.token!==token||!Store.userId||Store.userId!==pending.ownerId)return;
+  if(!pending||!token||pending.token!==token||!Store.userId||String(Store.userId)!==pending.ownerId)return;
   this._pendingExpenseEdit=null;
-  var index=Store.movements.findIndex(function(item){return item&&item.id===pending.id;});
+  var editor=window.AlicerceEdicaoChat;
+  var result=editor?.plan(Store,pending,alicerClassificationPairIsValid,Clock.today(),alicerceDocumentoOCRSuspeito,!!pending.cardCorrection);
+  if(!result?.ok){this._responderNoChat(result?.error||'O lançamento mudou. Confira os dados novamente.');return;}
+  var row=result.record;
   if(pending.cardCorrection){
-    var row=Store.movements[index];
-    var check=window.AlicerceEdicaoChat.updated(row,pending.original,pending.original,Store.userId);
-    var card=(Store.cards||[]).find(function(c){return c.id===pending.cardId;});
-    if(!check.unchanged||!card){this._responderNoChat('O lançamento ou o cartão mudou. Confira os dados novamente.');return;}
+    var cards=(Store.cards||[]).filter(function(c){return c&&String(c.id)===String(pending.cardId)&&(!c.userId||String(c.userId)===String(Store.userId));});
+    var card=cards.length===1?cards[0]:null;
+    if(!card||JSON.stringify(card)!==pending.cardSignature||!['credito','debito'].includes(pending.cardType)){this._responderNoChat('O lançamento ou o cartão mudou. Confira os dados novamente.');return;}
     if(pending.cardType==='credito'){
       var invoiceId='correcao-'+row.id;
-      if(!Store.installments.some(function(it){return it.id===invoiceId;})){
-        var installment=Store.addInstallment(Object.assign({},row,{id:invoiceId,compraId:invoiceId,tipo:'cartao',
-          forma:'cartao',paymentMethod:'cartao',cardType:'credito',cardId:card.id,dataCompra:row.data,
-          data:vencimentoCompraCartao(card,row.data,0),status:'pendente',parcelaAtual:1,parcelas:1,
-          responsavel:'Eu',local:row.estabelecimento||''}));
-        if(!installment){this._responderNoChat('Não consegui vincular a compra à fatura. Confira o lançamento.');return;}
+      if(row.analysis?.items?.length||(Store.installments||[]).some(function(it){return it&&(String(it.id)===invoiceId||String(it.compraId)===invoiceId);})){
+        this._responderNoChat('Existe um comprovante com produtos ou uma parcela relacionada. Confira em Gastos; não removi o original.');return;
       }
-      Store.removeMovement(row.id);
+      var installment=Store.addInstallment(Object.assign({},row,{id:invoiceId,compraId:invoiceId,tipo:'cartao',userId:Store.userId,
+        forma:'cartao',paymentMethod:'cartao',pagamento:'',formaPagamento:'',metodoPagamento:'',cardType:'credito',cardId:card.id,dataCompra:row.data,
+        data:vencimentoCompraCartao(card,row.data,0),status:'pendente',paymentStatus:'pendente',dataPagamento:'',paidAt:'',paid_at:'',parcelaAtual:1,parcelas:1,
+        responsavel:'Eu',local:row.estabelecimento||''}));
+      if(!installment){this._responderNoChat('Não consegui vincular a compra à fatura. Confira o lançamento.');return;}
+      Store.movements=Store.movements.filter(function(m){return m!==row;});Store.save();
     }else{
-      Store.movements[index]=Object.assign({},row,{forma:'cartao',paymentMethod:'cartao',cardType:'debito',cardId:card.id,cardOwnerType:'meu'});
-      Store.save();
+      var paymentPatch={forma:'cartao',paymentMethod:'cartao',cardType:'debito',cardId:card.id,cardOwnerType:'meu'};
+      ['pagamento','formaPagamento','metodoPagamento'].forEach(function(k){if(Object.hasOwn(row,k))paymentPatch[k]='';});
+      if(!alicerceAplicarCorrecaoGastoV3(pending.ownerId,row,paymentPatch,false)){this._responderNoChat('O lançamento mudou. Confira em Gastos.');return;}
     }
     this._responderNoChat('Corrigi o pagamento de '+row.descricao+' para '+card.nome+'.');
     return;
   }
-  var result=window.AlicerceEdicaoChat.updated(Store.movements[index],pending.original,pending.next,Store.userId);
-  if(!result.record){this._responderNoChat(result.error||'O lançamento já tem esses valores.');return;}
-  var movements=Store.movements.slice();
-  movements[index]=result.record;
-  Store.movements=movements;
-  Repository.set(Store.userId,'movements',movements);
-  this._responderNoChat('Atualizei '+(result.record.descricao||'o gasto original')+'. O novo valor é '+fmtMoney(result.record.valor)+'.');
+  if(result.unchanged||!Object.keys(result.patch).length){this._responderNoChat('O lançamento já tem esses valores.');return;}
+  if(!alicerceAplicarCorrecaoGastoV3(pending.ownerId,row,result.patch,false)){this._responderNoChat('O lançamento mudou. Confira em Gastos.');return;}
+  this._responderNoChat('Atualizei '+(row.descricao||'o gasto original')+' neste aparelho. O novo valor é '+fmtMoney(row.valor)+'.');
 };
 
 AlicerceIA.cancelarEdicao=function(token){
@@ -7623,6 +7623,7 @@ AlicerceIA.enviarMensagem=async function(question){
   if(lastId&&shortCorrection&&!awaitingReply){
     var recent=Store.movements.find(function(row){return row.id===lastId;});
     if(recent&&this._tratarEdicao(message,recent))return;
+    this._responderNoChat('Não consegui confirmar o gasto anterior. Consulte o original em Gastos; não criei outro lançamento.');return;
   }
   var moneyIntent=this._entenderMovimentacao(message);
   if(moneyIntent&&moneyIntent.movementId){
@@ -21172,7 +21173,7 @@ try{
 </script>
 <script src="/assets/alicia-contract-actions.js?v=20261222-contracts"></script>
 <script src="/assets/alicia-intent-router.js?v=20261222-contracts"></script>
-<script src="/assets/alicia-expense-correction.js?v=20261222-expense-correction"></script>
+<script src="/assets/alicia-expense-correction.js?v=20261222-unified-correction"></script>
 <script src="/assets/alicia-record-context.js?v=20261222-expense-correction"></script>
 <script src="/assets/alicia-debt-followup.js?v=20261222-expense-correction"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>

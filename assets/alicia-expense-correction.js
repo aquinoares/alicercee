@@ -85,10 +85,7 @@
     if(found.length>1)return {options:found,ask:'Qual classificação você quer usar?'};
     return {error:'Não encontrei essa categoria ou subcategoria na estrutura existente. Informe o nome exato (por exemplo, Transporte / Mototáxi).'};
   }
-  function inputBase(s,r,sg,h){
-    const E=h.editor,status=E.state(r),category=h.validPair(r.categoria,r.subcategoria)?r.categoria:'outros',subcategory=h.validPair(r.categoria,r.subcategoria)?r.subcategoria:'nao_identificado';
-    return {owner:String(s.userId),id:r.id,signature:sg,description:String(r.descricao||''),merchant:String(r.estabelecimento||r.local||''),amount:r.valor,date:r.data,status,dueDate:r.dataVencimento||r.vencimentoOriginal||(status==='pendente'?r.data:'')||'',paidDate:r.dataPagamento||'',method:String(r.pagamento||r.formaPagamento||r.metodoPagamento||r.paymentMethod||r.forma||''),category,subcategory,confirmed:r.classificationConfirmed===true};
-  }
+  const inputBase=(s,r,sg,h)=>h.editor.baseRequest(s,r,sg,h.validPair);
   const money=(raw,h)=>{
     const s=String(raw||'').trim().replace(/^r\$\s*/i,'').replace(/\s+reais?$/i,'').trim();
     if(!/^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$|^\d+\.\d{1,2}$/.test(s))return null;
