@@ -4328,12 +4328,13 @@ test('Caixa unificado cria consórcio e seguro no cartão sem saída antecipada'
     function fill(values){for(const [id,value] of Object.entries(values))document.getElementById(id).value=value;}
     fill({'co-admin':'Grupo','co-total':3,'co-parcVal':100,'co-carta':300,'co-venc':'2027-01-31'});saveConsorcio();
     const app=document.getElementById('app');app.innerHTML=renderInsuranceAdd();
-    fill({'in-premio':100,'in-parcelas':3,'in-pagamento':'cartao','in-inicio':'2027-01-10','insurance-purchase':'2027-01-10'});
+    const purchase=Clock.today(),expectedDates=Array.from({length:3},(_,i)=>vencimentoCompraCartao(Store.cards[0],purchase,i));
+    fill({'in-veiculo':'Moto','in-seguradora':'Seguradora Teste','in-premio':100,'in-parcelas':3,'in-paid':0,'in-pagamento':'cartao','in-inicio':'2027-01-10','in-fim':'2028-01-10','insurance-purchase':purchase});
     saveInsurance();const rejected=Store.insurance.length;
     fill({'insurance-card':'c'});saveInsurance();
-    return [rejected,Store.insurance.length,Store.installments.map(x=>x.data),Store.movements.length,AlicerceFinanceV2.awareness(Store,Clock.today()).openCents];
+    return {actual:[rejected,Store.insurance.length,Store.installments.map(x=>x.data),Store.movements.length,AlicerceFinanceV2.awareness(Store,Clock.today()).openCents],expectedDates};
   });
-  expect(r).toEqual([0,1,['2027-01-31','2027-02-28','2027-03-31','2027-01-27','2027-02-27','2027-03-27'],0,40000]);
+  expect(r.actual).toEqual([0,1,['2027-01-31','2027-02-28','2027-03-31',...r.expectedDates],0,40000]);
 });
 
 test('Caixa unificado simula renda extra e mantém o histórico sem saída vinculada',async({page})=>{

@@ -19029,52 +19029,38 @@ function renderInsurance(){
   return html;
 }
 function renderInsuranceAdd(){
-  let html='<div class="content al-add-premium al-add-form">'+alAddPremiumHead(t('novaApolice'),'shield','insurance','')+'<section class="al-add-fields">';
-  html+='<div class="form-group mt-4"><label class="form-label" for="in-veiculo">'+t('tipoVeiculo')+'</label><input id="in-veiculo"></div>';
-  html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-seguradora">'+t('seguradora')+'</label><input id="in-seguradora"></div><div class="form-group"><label class="form-label" for="in-premio">'+t('premioTotal')+'</label><input id="in-premio" type="number" step="0.01" inputmode="decimal"></div></div>';
-  html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-parcelas">'+t('parcelas')+'</label><input id="in-parcelas" type="number" value="1"></div><div class="form-group"><label class="form-label" for="in-inicio">'+t('inicioVigencia')+'</label><input id="in-inicio" type="date"></div></div>';
-  html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-fim">'+t('fimVigencia')+'</label><input id="in-fim" type="date"></div><div class="form-group"><label class="form-label" for="in-pagamento">'+t('pagamento')+'</label><select id="in-pagamento" onchange="document.getElementById(&quot;insurance-card-fields&quot;).hidden=this.value!==&quot;cartao&quot;"><option value="a_vista">'+t('aVista')+'</option><option value="parcelado">'+t('parcelado')+'</option><option value="cartao">'+t('noCartao')+'</option></select></div></div>';
-  const cards=Store.cards.filter(c=>c&&c.id&&(!c.userId||c.userId===Store.userId));
-  html+='<div id="insurance-card-fields" hidden><label class="form-label" for="insurance-card">Cartão de crédito</label><select id="insurance-card"><option value="">Selecione o cartão</option>'+cards.map(c=>'<option value="'+esc(String(c.id))+'">'+esc(c.nome||'Cartão')+'</option>').join('')+'</select>';
-  html+='<label class="form-label" for="insurance-purchase">Data da compra</label><input id="insurance-purchase" type="date" value="'+today()+'"><p class="text-sm text-muted">As parcelas serão incluídas na fatura. Confira se a compra já foi lançada.</p></div>';
-  html+='<button class="btn btn-primary btn-block" onclick="saveInsurance()">'+t('salvar')+'</button></section></div>';
+  const previous=(Store.insurance||[]).find(p=>p&&p.id===Store.screenData?.renewalId&&(!p.userId||String(p.userId)===String(Store.userId))&&p.situacao!=='encerrado');
+  const base=previous||{},v=x=>esc(String(x??''));
+  const start=window.AlicerceFinanceV2?.date(previous?.fimVigencia)||'';
+  const end=start?installmentDate(start,12):'';
+  let html='<div class="content al-add-premium al-add-form">'+alAddPremiumHead(previous?'Conferir renovação':t('novaApolice'),'shield','insurance','')+'<section class="al-add-fields">';
+  html+='<div class="form-group mt-4"><label class="form-label" for="in-veiculo">'+t('tipoVeiculo')+'</label><input id="in-veiculo" value="'+v(base.veiculo)+'"></div>';
+  html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-seguradora">'+t('seguradora')+'</label><input id="in-seguradora" value="'+v(base.seguradora)+'"></div><div class="form-group"><label class="form-label" for="in-premio">'+t('premioTotal')+'</label><input id="in-premio" type="number" min="0.01" step="0.01" inputmode="decimal" value="'+v(base.premioTotal)+'"></div></div>';
+  html+='<div class="form-row"><div class="form-group"><label class="form-label" for="in-inicio">'+t('inicioVigencia')+'</label><input id="in-inicio" type="date" value="'+v(start)+'"></div><div class="form-group"><label class="form-label" for="in-fim">'+t('fimVigencia')+'</label><input id="in-fim" type="date" value="'+v(end)+'"></div></div>';
+  html+='<div class="form-group"><label class="form-label" for="in-pagamento">'+t('pagamento')+'</label><select id="in-pagamento" onchange="alicerceInsurancePaymentFields()"><option value="">Selecione</option><option value="a_vista">À vista, já pago</option><option value="parcelado">Em aberto, sem cartão</option><option value="cartao">Cartão de crédito</option></select></div>';
+  html+='<div id="insurance-installment-fields" hidden><div class="form-row"><div class="form-group"><label class="form-label" for="in-parcelas">Total de parcelas</label><input id="in-parcelas" type="number" min="1" max="120" value="'+v(base.totalParcelas||1)+'"></div><div class="form-group"><label class="form-label" for="in-paid">Já pagas</label><input id="in-paid" type="number" min="0" value="0"></div></div></div>';
+  html+='<div id="insurance-pending-fields" hidden><label class="form-label" for="in-due">Próximo vencimento em aberto</label><input id="in-due" type="date"></div>';
+  html+='<div id="insurance-paid-fields" hidden><label class="form-label" for="in-paid-date">Data real do pagamento</label><input id="in-paid-date" type="date" max="'+Clock.today()+'"><label class="form-label mt-2" for="in-method">Forma de pagamento</label><select id="in-method"><option value="">Não informada</option><option value="pix">Pix</option><option value="debito">Débito</option><option value="dinheiro">Dinheiro</option><option value="transferencia">Transferência</option></select></div>';
+  const cards=Store.cards.filter(c=>c&&c.id&&(!c.userId||String(c.userId)===String(Store.userId)));
+  html+='<div id="insurance-card-fields" hidden><label class="form-label" for="insurance-card">Cartão de crédito</label><select id="insurance-card"><option value="">Selecione o cartão</option>'+cards.map(c=>'<option value="'+v(c.id)+'">'+v(c.nome||'Cartão')+'</option>').join('')+'</select><label class="form-label" for="insurance-purchase">Data real da compra</label><input id="insurance-purchase" type="date" max="'+Clock.today()+'"><p class="text-sm text-muted">As parcelas em aberto serão incluídas na fatura. Confira se a compra já foi lançada.</p></div>';
+  html+='<p class="text-sm text-muted">A vigência não é uma data de pagamento. Nenhuma parcela anterior será recriada.</p><button class="btn btn-primary btn-block" onclick="saveInsurance()">'+t('salvar')+'</button></section></div>';
   return html;
 }
-function saveInsurance(){
-  const p={id:Store._uid(),veiculo:document.getElementById('in-veiculo').value.trim(),seguradora:document.getElementById('in-seguradora').value.trim(),premioTotal:parseFloat(document.getElementById('in-premio').value)||0,totalParcelas:Number(document.getElementById('in-parcelas').value),inicioVigencia:document.getElementById('in-inicio').value||today(),fimVigencia:document.getElementById('in-fim').value||'',pagamento:document.getElementById('in-pagamento').value,situacao:'ativo',userId:Store.userId};
-  if(p.pagamento==='cartao'){
-    p.cardId=document.getElementById('insurance-card').value;
-    p.dataCompra=document.getElementById('insurance-purchase').value;
-  }
-  if(!recordPolicy(p))return;
-  showToast(t('salvoDireto'));go('insurance');
+function alicerceInsurancePaymentFields(){
+  const mode=document.getElementById('in-pagamento')?.value;
+  const show=(id,yes)=>{const el=document.getElementById(id);if(el)el.hidden=!yes;};
+  show('insurance-installment-fields',mode==='parcelado'||mode==='cartao');
+  show('insurance-pending-fields',mode==='parcelado');
+  show('insurance-paid-fields',mode==='a_vista');
+  show('insurance-card-fields',mode==='cartao');
 }
-function recordPolicy(p,previous){
+function saveInsurance(){
+  const el=id=>document.getElementById(id)?.value||'';
   const core=window.AlicerceFinanceV2;
-  p.totalParcelas=p.pagamento==='a_vista'?1:Number(p.totalParcelas);
-  const amounts=core.allocateCents(core.cents(p.premioTotal),p.totalParcelas);
-  if(!amounts.length||!core.date(p.inicioVigencia)||(p.fimVigencia&&(!core.date(p.fimVigencia)||p.fimVigencia<p.inicioVigencia))){
-    showToast('Confira o valor, as parcelas e as datas do seguro.');return false;
-  }
-  const credit=p.pagamento==='cartao',paid=p.pagamento==='a_vista';
-  const card=credit&&Store.cards.find(c=>c&&String(c.id)===p.cardId&&(!c.userId||c.userId===Store.userId));
-  if(credit&&(!card||!core.date(p.dataCompra)||!Number(card.vencimento))){
-    showToast('Selecione um cartão com vencimento e informe a data da compra.');return false;
-  }
-  if(!travarSalvar('insurance',[p.veiculo,p.seguradora,p.premioTotal,p.inicioVigencia,p.pagamento]))return false;
-  p.valorParcela=amounts[0]/100;p.parcelasRestantes=paid?0:amounts.length;
-  const rows=amounts.map((amount,i)=>{
-    const row={id:Store._uid(),userId:Store.userId,insuranceId:p.id,categoria:'transporte',subcategoria:'seguro',
-      estabelecimento:p.seguradora,descricao:'Seguro · '+(p.veiculo||p.seguradora||'Veículo'),valor:amount/100,
-      data:installmentDate(p.inicioVigencia,i),status:paid?'pago':'pendente',createdAt:new Date().toISOString()};
-    if(credit)return {...row,tipo:'cartao',compraId:'seguro-'+p.id,cardId:card.id,responsavel:'Eu',local:p.seguradora,
-      dataCompra:p.dataCompra,parcelaAtual:i+1,parcelas:amounts.length,data:vencimentoCompraCartao(card,p.dataCompra,i)};
-    return {...row,tipo:'despesa',forma:paid?'dinheiro':'pix'};
-  });
-  Store.insurance.push(p);
-  (credit?Store.installments:Store.movements).push(...rows);
-  if(previous)previous.situacao='encerrado';
-  Store.save();return true;
+  const d={kind:'insurance',asset:el('in-veiculo'),provider:el('in-seguradora'),principalCents:core?.cents(el('in-premio')),installments:Number(el('in-parcelas')),paidCount:Number(el('in-paid')),startDate:el('in-inicio'),endDate:el('in-fim'),paymentMode:el('in-pagamento'),nextDue:el('in-due'),paymentDate:el('in-paid-date'),method:el('in-method'),cardId:el('insurance-card'),purchaseDate:el('insurance-purchase')};
+  const previous=(Store.insurance||[]).find(p=>p&&p.id===Store.screenData?.renewalId);
+  if(!alicerceRegistrarSeguro(d,previous)){showToast('Confira os dados do seguro, vigência, pagamento e se alguma parcela já foi registrada.');return;}
+  showToast(t('salvoDireto'));go('insurance');
 }
 function renderInsuranceDetail(){
   const id=Store.screenData&&Store.screenData.id;
@@ -19086,14 +19072,10 @@ function renderInsuranceDetail(){
   return html;
 }
 function renewInsurance(id){
-  const p=Store.insurance.find(i=>i.id===id);if(!p)return;
-  const d=new Date(p.fimVigencia||today());d.setFullYear(d.getFullYear()+1);
-  const newPolicy={...p,id:Store._uid(),inicioVigencia:p.fimVigencia||today(),fimVigencia:d.toISOString().split('T')[0],situacao:'ativo',parcelasRestantes:p.totalParcelas,previousPolicyId:p.id};
-  if(p.situacao==='encerrado')return;
-  if(!confirm('Renovar o seguro com o mesmo valor e forma de pagamento? Serão gerados novos lançamentos a partir de '+fmtDate(newPolicy.inicioVigencia)+'.'))return;
-  if(newPolicy.pagamento==='cartao')newPolicy.dataCompra=newPolicy.inicioVigencia;
-  if(!recordPolicy(newPolicy,p))return;
-  showToast(t('salvoDireto'));go('insurance');
+  const p=(Store.insurance||[]).find(i=>i&&i.id===id&&(!i.userId||String(i.userId)===String(Store.userId)));
+  if(!p||p.situacao==='encerrado')return;
+  // A renewal is a new contract review, not evidence of a payment or credit purchase.
+  go('insuranceAdd',{renewalId:p.id});
 }
 
 /* Renda Extra, Financiamento, Consorcio - compactos */
@@ -19140,88 +19122,42 @@ function saveRendaExtra(){
   const target=document.getElementById('re-recovery-preview');if(target)target.innerHTML=alicerceRecoveryHTML(val/100);
 }
 
+function alicerceRegistrarContrato(draft){
+  return window.AliciaContractActions?.registerContract(Store,window.AlicerceFinanceV2,draft,()=>Store._uid(),installmentDate);
+}
+function alicerceRegistrarSeguro(draft,previous){
+  return window.AliciaContractActions?.registerPolicy(Store,window.AlicerceFinanceV2,draft,Clock.today(),()=>Store._uid(),installmentDate,vencimentoCompraCartao,previous);
+}
 function renderFinanciamento(){
   let html='<div class="content al-add-premium al-add-form">'+alAddPremiumHead(t('financiamento'),'credit','add','')+'<section class="al-add-fields">';
   html+='<div class="form-group mt-4"><label class="form-label" for="fi-bem">'+t('bemFinanciado')+'</label><input id="fi-bem"></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="fi-inst">'+t('instituicao')+'</label><input id="fi-inst"></div><div class="form-group"><label class="form-label" for="fi-val">'+t('valorFinanciado')+'</label><input id="fi-val" type="number" step="0.01" inputmode="decimal"></div></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="fi-parc">'+t('totalParcelas')+'</label><input id="fi-parc" type="number"></div><div class="form-group"><label class="form-label" for="fi-valParcela">'+t('valorParcela')+'</label><input id="fi-valParcela" type="number" step="0.01" inputmode="decimal"></div></div>';
   html+='<div class="form-group"><label class="form-label" for="fi-venc">'+t('vencimento')+'</label><input id="fi-venc" type="date"></div>';
+  html+='<div class="form-group"><label class="form-label" for="fi-paid">Parcelas já pagas (não serão recriadas)</label><input id="fi-paid" type="number" min="0" step="1" value="0"></div><p class="text-sm text-muted">Informe o próximo vencimento em aberto e o valor fixo de cada parcela.</p>';
   html+='<button class="btn btn-primary btn-block" onclick="saveFinanciamento()">'+t('salvar')+'</button></section></div>';
   return html;
 }
 function saveFinanciamento(){
-  const registro={
-    bem:document.getElementById('fi-bem').value.trim(),
-    instituicao:document.getElementById('fi-inst').value.trim(),
-    valorFinanciado:parseFloat(document.getElementById('fi-val').value)||0,
-    totalParcelas:Number(document.getElementById('fi-parc').value),
-    parcelaAtual:1,
-    valorParcela:parseFloat(document.getElementById('fi-valParcela').value)||0,
-    vencimento:document.getElementById('fi-venc').value,
-    situacao:'ativo',
-    saldoDevedor:parseFloat(document.getElementById('fi-val').value)||0,
-    id:Store._uid()
-  };
-
-  if(!window.AlicerceFinanceV2.date(registro.vencimento)||!Number.isSafeInteger(registro.totalParcelas)||registro.totalParcelas<1||registro.totalParcelas>1200||!window.AlicerceFinanceV2.cents(registro.valorParcela)){
-    showToast('Confira vencimento, valor e quantidade de parcelas.');return;
-  }
-  if(!travarSalvar("contrato",{...registro,id:null}))return;
-  registro.userId=Store.userId;
-  Store.financing.push(registro);
-
-  if(
-    registro.vencimento &&
-    registro.totalParcelas>=1 &&
-    registro.valorParcela>0
-  ){
-    gerarParcelas(registro,'financiamento');
-    registro.parcelasGeradas=true;
-  }
-
-  Store.save();
-  showToast(t('salvoDireto'));
-  render()
+  const core=window.AlicerceFinanceV2;
+  const d={kind:'financing',asset:document.getElementById('fi-bem').value.trim(),provider:document.getElementById('fi-inst').value.trim(),principalCents:core?.cents(document.getElementById('fi-val').value),installments:Number(document.getElementById('fi-parc').value),installmentCents:core?.cents(document.getElementById('fi-valParcela').value),nextDue:document.getElementById('fi-venc').value,paidCount:Number(document.getElementById('fi-paid').value)};
+  if(!alicerceRegistrarContrato(d)){showToast('Confira os dados, parcelas pagas, próximo vencimento e se o contrato já existe.');return;}
+  showToast(t('salvoDireto'));render();
 }
 function renderConsorcio(){
   let html='<div class="content al-add-premium al-add-form">'+alAddPremiumHead(t('consorcio'),'handshake','add','')+'<section class="al-add-fields">';
   html+='<div class="form-group mt-4"><label class="form-label" for="co-admin">'+t('administradora')+'</label><input id="co-admin"></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="co-carta">'+t('valorCarta')+'</label><input id="co-carta" type="number" step="0.01" inputmode="decimal"></div><div class="form-group"><label class="form-label" for="co-parcVal">'+t('valorParcela')+'</label><input id="co-parcVal" type="number" step="0.01" inputmode="decimal"></div></div>';
   html+='<div class="form-row"><div class="form-group"><label class="form-label" for="co-total">'+t('totalParcelas')+'</label><input id="co-total" type="number"></div><div class="form-group"><label class="form-label" for="co-venc">'+t('vencimento')+'</label><input id="co-venc" type="date"></div></div>';
+  html+='<div class="form-group"><label class="form-label" for="co-paid">Parcelas já pagas (não serão recriadas)</label><input id="co-paid" type="number" min="0" step="1" value="0"></div><p class="text-sm text-muted">Informe o próximo vencimento em aberto e o valor fixo de cada parcela.</p>';
   html+='<button class="btn btn-primary btn-block" onclick="saveConsorcio()">'+t('salvar')+'</button></section></div>';
   return html;
 }
 function saveConsorcio(){
-  const registro={
-    administradora:document.getElementById('co-admin').value.trim(),
-    valorCarta:parseFloat(document.getElementById('co-carta').value)||0,
-    valorParcela:parseFloat(document.getElementById('co-parcVal').value)||0,
-    totalParcelas:Number(document.getElementById('co-total').value),
-    parcelaAtual:1,
-    vencimento:document.getElementById('co-venc').value,
-    situacao:'ativo',
-    id:Store._uid()
-  };
-
-  if(!window.AlicerceFinanceV2.date(registro.vencimento)||!Number.isSafeInteger(registro.totalParcelas)||registro.totalParcelas<1||registro.totalParcelas>1200||!window.AlicerceFinanceV2.cents(registro.valorParcela)){
-    showToast('Confira vencimento, valor e quantidade de parcelas.');return;
-  }
-  if(!travarSalvar("contrato",{...registro,id:null}))return;
-  registro.userId=Store.userId;
-  Store.consortium.push(registro);
-
-  if(
-    registro.vencimento &&
-    registro.totalParcelas>=1 &&
-    registro.valorParcela>0
-  ){
-    gerarParcelas(registro,'consorcio');
-    registro.parcelasGeradas=true;
-  }
-
-  Store.save();
-  showToast(t('salvoDireto'));
-  render()
+  const core=window.AlicerceFinanceV2;
+  const d={kind:'consortium',provider:document.getElementById('co-admin').value.trim(),principalCents:core?.cents(document.getElementById('co-carta').value),installmentCents:core?.cents(document.getElementById('co-parcVal').value),installments:Number(document.getElementById('co-total').value),nextDue:document.getElementById('co-venc').value,paidCount:Number(document.getElementById('co-paid').value)};
+  if(!alicerceRegistrarContrato(d)){showToast('Confira os dados, parcelas pagas, próximo vencimento e se o contrato já existe.');return;}
+  showToast(t('salvoDireto'));render();
 }
 /* DIAGNOSTICS */
 function chaveRepet(x){return [x&&x.tipo||'',x&&x.descricao||'',x&&x.data||'',Number(x&&x.valor)||0,x&&x.cardId||'',x&&x.loanId||'',x&&x.financingId||'',x&&x.consortiumId||'',x&&x.insuranceId||''].join('|')}function agruparRepetidos(lista){const mapa={},ordem=[];(lista||[]).forEach(function(x){if(!x)return;const k=chaveRepet(x);if(!mapa[k]){mapa[k]=[];ordem.push(k)}mapa[k].push(x)});return ordem.filter(k=>mapa[k].length>1).map(k=>mapa[k])}
@@ -21258,7 +21194,8 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-intent-router.js?v=20261222-intent"></script>
-<script src="/assets/alicia-debt-followup.js?v=20261222-intent"></script>
+<script src="/assets/alicia-contract-actions.js?v=20261222-contracts"></script>
+<script src="/assets/alicia-intent-router.js?v=20261222-contracts"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261222-contracts"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

@@ -1844,7 +1844,10 @@
             var launch = router.handle(this, stripWakeWord(message), Store, {
               core: root.AlicerceFinanceV2, today: today, parseDate: parseDate, parseTime: parseTime,
               numberWords: this._parsePtNumberWords ? this._parsePtNumberWords.bind(this) : null,
-              formatMoney: formatMoney, registerLoan: alicerceRegistrarEmprestimo, registerIncome: alicerceRegistrarEntrada
+              formatMoney: formatMoney, registerLoan: alicerceRegistrarEmprestimo, registerIncome: alicerceRegistrarEntrada,
+              registerContract: typeof alicerceRegistrarContrato==='function'?alicerceRegistrarContrato:null,
+              registerPolicy: typeof alicerceRegistrarSeguro==='function'?alicerceRegistrarSeguro:null,
+              cards:()=> (Store.cards||[]).filter(c=>c&&c.id&&(!c.userId||String(c.userId)===String(Store.userId)))
             });
             if (launch !== null) return respond(this, message, launch);
           }

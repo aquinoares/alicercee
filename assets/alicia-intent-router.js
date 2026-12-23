@@ -54,6 +54,8 @@
     const n=norm(original);
     if(!n||/\?$/.test(String(raw).trim())||/^(?:quanto|qual|quais|quando|como|onde|quem|por que|me mostra|me diz|me diga|se|nao|ainda nao|vou|pretendo|quero saber)\b/.test(n))return null;
     if(/\b(?:cartao|credito|debito) emprestad[oa]\b/.test(n)||/^emprestei (?:o |meu |um )?cartao\b/.test(n)||/\b(?:nao cheguei a|ainda nao transferi|ainda nao recebi|nao aconteceu)\b/.test(n))return null;
+    const contract=root.AliciaContractActions?.infer(raw,h);
+    if(contract)return contract;
     // Settlements, refunds, transfers and sales conversions are not new income or loans.
     if(/^(?:paguei|quitei)\b/.test(n)&&/\bemprestim[oa]s?\b/.test(n))return {kind:'settlement'};
     if(/^(?:recebi|ganhei|caiu|entrou|paguei|quitei)\b/.test(n)&&/\b(?:de volta|reembols\w*|estorno|devolu\w*|devolveu|quitacao|parcela do emprestimo|paguei (?:o |um )?emprestimo|quitei (?:o |um )?emprestimo|minha (?:outra )?conta|meu (?:outro )?banco|vale alimentacao)\b/.test(n))return {kind:'settlement'};
@@ -98,6 +100,7 @@
     return null;
   }
   function next(d){
+    if(root.AliciaContractActions?.isKind(d.kind))return root.AliciaContractActions.next(d);
     if(d.kind==='reminder')return !d.description?'reminderText':!d.reminderDate?'reminderDate':'confirm';
     if(d.kind==='loan'&&!d.direction)return 'direction';
     if(!positive(d.amountCents))return 'amountCents';
@@ -119,7 +122,9 @@
     dueDate:'Quando será a primeira devolução ou pagamento? Informe o vencimento, por exemplo dia 30 ou 30/01/2027.',
     installments:'Em quantas parcelas será devolvido? Informe de 1 a 120.'
   };
+  function prompt(d,h){return root.AliciaContractActions?.isKind(d.kind)?root.AliciaContractActions.question(d,h):questions[next(d)];}
   function summary(d,h){
+    if(root.AliciaContractActions?.isKind(d.kind))return root.AliciaContractActions.summary(d,h);
     const date=v=>v.split('-').reverse().join('/');
     const money=v=>h.formatMoney(v/100);
     if(d.kind==='reminder')return 'Lembrete · '+d.description+'\nData: '+date(d.reminderDate)+(d.time?' às '+d.time:' · sem horário')+'\nSerá um lembrete na agenda, sem gerar dívida nem pagamento. Confirma? Responda confirmar ou cancelar.';
@@ -128,6 +133,7 @@
   }
   function reply(d,raw,h){
     const n=norm(raw),field=next(d);
+    if(root.AliciaContractActions?.isKind(d.kind)){root.AliciaContractActions.reply(d,raw,h);return '';}
     if(field==='reminderText'){if(/[a-zÀ-ÿ]/.test(raw)&&!/^(?:sim|nao|confirmar)$/.test(n))d.description=clean(raw);}
     else if(field==='reminderDate'){const date=dueDay(raw,h);if(date&&date>=h.today()){d.reminderDate=date;d.time=h.parseTime?.(raw)||d.time||'';}}
     else if(field==='direction'){
@@ -183,28 +189,32 @@
       if(next(d)==='confirm'&&/^(?:sim|confirmar|confirmo|pode salvar|salvar|sim confirmo)$/.test(n)){
         if(!store.userId||d.owner!==String(store.userId)){a._pendingIntentLaunch=null;return 'A conta mudou. Nenhum lançamento foi confirmado.';}
         // Reject exact recent/manual duplicates rather than double-recording principal/receipts.
-        const duplicate=d.kind==='reminder'?(store.commitments||[]).some(r=>owns(store,r)&&r.tipo==='lembrete'&&norm(r.descricao)===norm(d.description)&&r.data===d.reminderDate&&String(r.hora||'')===String(d.time||'')):d.kind==='loan'?(store.loans||[]).some(r=>owns(store,r)&&r.tipo===d.direction&&norm(r.pessoa)===norm(d.person)&&h.core.cents(r.valorTotal)===d.amountCents&&r.dataInicio===d.transactionDate):(store.movements||[]).some(r=>owns(store,r)&&r.tipo==='receita'&&norm(r.descricao)===norm(d.description)&&h.core.cents(r.valor)===d.amountCents&&r.data===d.transactionDate);
+        const isContract=root.AliciaContractActions?.isKind(d.kind);
+        const duplicate=isContract?root.AliciaContractActions.duplicate(store,h.core,d):d.kind==='reminder'?(store.commitments||[]).some(r=>owns(store,r)&&r.tipo==='lembrete'&&norm(r.descricao)===norm(d.description)&&r.data===d.reminderDate&&String(r.hora||'')===String(d.time||'')):d.kind==='loan'?(store.loans||[]).some(r=>owns(store,r)&&r.tipo===d.direction&&norm(r.pessoa)===norm(d.person)&&h.core.cents(r.valorTotal)===d.amountCents&&r.dataInicio===d.transactionDate):(store.movements||[]).some(r=>owns(store,r)&&r.tipo==='receita'&&norm(r.descricao)===norm(d.description)&&h.core.cents(r.valor)===d.amountCents&&r.data===d.transactionDate);
         a._pendingIntentLaunch=null;
         if(duplicate)return 'Encontrei um lançamento com os mesmos dados. Não criei outro. Confira o histórico antes de registrar novamente.';
-        const saved=d.kind==='reminder'?registerReminder(store,h.core,d,h.today()):d.kind==='loan'?h.registerLoan(d):h.registerIncome(d);
+        const saved=isContract?(d.kind==='insurance'?h.registerPolicy?.(d):h.registerContract?.(d)):d.kind==='reminder'?registerReminder(store,h.core,d,h.today()):d.kind==='loan'?h.registerLoan(d):h.registerIncome(d);
+        if(isContract)return saved?(d.kind==='insurance'?'Seguro registrado com as movimentações ou parcelas vinculadas.':'Contrato registrado com as parcelas em aberto vinculadas a Gastos. Nenhum pagamento antigo foi recriado.'):'Não registrei o contrato. Confira os dados e o histórico: pode haver um lançamento semelhante ou um vencimento inválido.';
         return saved?(d.kind==='reminder'?'Lembrete registrado no Calendário. Os avisos funcionam na central de alertas do aplicativo.':d.kind==='loan'?'Empréstimo registrado em Empréstimos, com movimentação no caixa e parcelas vinculadas.':'Entrada registrada. O histórico financeiro e o saldo foram atualizados.'):'Não consegui confirmar o lançamento. Confira os dados e tente novamente.';
       }
       if(next(d)==='confirm')return 'Confira os dados abaixo. Para mudar alguma informação, cancele e descreva o lançamento novamente.\n'+summary(d,h);
       if(next(d)!=='direction'&&infer(raw,h)&&!/^\b(?:emprestei|peguei|recebi)\b$/i.test(raw))return 'Já estou preparando um lançamento. Conclua ou diga cancelar antes de começar outro.';
       if(reply(d,raw,h)==='settlement'){a._pendingIntentLaunch=null;return 'Isso não é uma receita nova. Confira o empréstimo, reembolso ou transferência original; nenhum valor foi salvo.';}
-      return next(d)==='confirm'?summary(d,h):questions[next(d)];
+      return next(d)==='confirm'?summary(d,h):prompt(d,h);
     }
     const found=infer(raw,h);
     if(!found)return null;
     if(hasOtherDraft(a))return 'Há outro lançamento em revisão. Conclua ou cancele antes de iniciar este novo registro.';
+    if(found.kind==='contractUnsupported')return root.AliciaContractActions.unsupportedMessage(found.reason);
     if(found.kind==='recurringReminder')return 'Entendi que é um lembrete recorrente. Use Lembrete no menu + para definir repetição e avisos; não salvei um lembrete único por engano.';
     if(found.kind==='settlement')return 'Isso parece uma devolução, pagamento ou transferência, não uma nova receita. Confira a movimentação original em Gastos ou Empréstimos; nada foi salvo.';
     if(!store.userId)return 'Entre na sua conta para registrar esse lançamento.';
     if(found.kind==='loan'&&found.dueDate&&found.dueDate<found.transactionDate)found.dueDate='';
     if(found.kind==='reminder'&&found.reminderDate<h.today())found.reminderDate='';
     a._pendingIntentLaunch={...found,owner:String(store.userId)};
-    const intro=found.kind==='reminder'?'Entendi: você quer criar um lembrete. ':found.kind==='loan'?(found.direction==='emprestei'?'Entendi: você emprestou dinheiro. ':found.direction==='peguei'?'Entendi: você pegou dinheiro emprestado. ':'Entendi que é um empréstimo. '):'Entendi que você recebeu dinheiro. ';
-    return intro+(next(found)==='confirm'?summary(found,h):questions[next(found)]);
+    const contractLabel={financing:'um financiamento',consortium:'um consórcio',insurance:'um seguro de veículo'};
+    const intro=contractLabel[found.kind]?'Entendi: vamos registrar '+contractLabel[found.kind]+'. ':found.kind==='reminder'?'Entendi: você quer criar um lembrete. ':found.kind==='loan'?(found.direction==='emprestei'?'Entendi: você emprestou dinheiro. ':found.direction==='peguei'?'Entendi: você pegou dinheiro emprestado. ':'Entendi que é um empréstimo. '):'Entendi que você recebeu dinheiro. ';
+    return intro+(next(found)==='confirm'?summary(found,h):prompt(found,h));
   }
   root.AliciaIntentRouter=Object.freeze({infer,handle,next,registerLoan,registerIncome,registerReminder});
 })(typeof window!=='undefined'?window:globalThis);
