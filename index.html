@@ -2573,6 +2573,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/vendor/rrule.min.js"></script>
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
+  <script src="/assets/alicerce-category-catalog.js"></script>
   <script src="/assets/alicerce-finance-v2.js"></script>
   <script src="/assets/alicerce-gastos-editor.js?v=20261222-unified-correction"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
@@ -5347,8 +5348,7 @@ getMotorFinanceiro(){
       }
     }
 
-    const categoria=m.categoria||'outros';
-    const subcategoria=m.subcategoria||'outros';
+    const {category:categoria,subcategory:subcategoria}=window.AlicerceCategoryCatalog.resolve(m.categoria,m.subcategoria);
     const valor=money(m.valor);
 
     if(!gastosPorCategoria[categoria]){
@@ -5590,14 +5590,15 @@ getMotorFinanceiro(){
       var date=String(record&&record.data||'');
       if(value<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
       if(!alicerceIsConsumptionRecord({analysis:analysis}))return;
+      const classification=window.AlicerceCategoryCatalog.resolve(record.categoria,record.subcategoria);
       rows.push({
         id:String(record.id||''),
         purchaseId:String((analysis&&analysis.purchaseId)||record.purchaseId||record.compraId||''),
         data:date,
         dataCompra:source==='card'?record.dataCompra||'':date,
         valor:value,
-        categoria:record.categoria||'outros',
-        subcategoria:record.subcategoria||'outros',
+        categoria:classification.category,
+        subcategoria:classification.subcategory,
         descricao:record.descricao||record.item||(source==='card'?'Compra no cartao':''),
         local:parts.merchant,
         documentLocation:location,
@@ -5660,8 +5661,7 @@ getMotorFinanceiro(){
       }
 
       if(!alicerceIsConsumptionRecord(m))return;
-      const categoria=m.categoria||'outros';
-      const subcategoria=m.subcategoria||'outros';
+      const {category:categoria,subcategory:subcategoria}=window.AlicerceCategoryCatalog.resolve(m.categoria,m.subcategoria);
       const valor=money(m.valor);
 
       if(!cats[categoria]){
@@ -5682,8 +5682,7 @@ getMotorFinanceiro(){
 
     (this.getCardPurchasesByMonth(month,year)||[]).forEach(compra=>{
       if(!alicerceIsConsumptionRecord(compra))return;
-      const categoria=compra.categoria||'outros';
-      const subcategoria=compra.subcategoria||'outros';
+      const {category:categoria,subcategory:subcategoria}=window.AlicerceCategoryCatalog.resolve(compra.categoria,compra.subcategoria);
       const valor=Number(compra.valor)||0;
 
       if(!cats[categoria]){
@@ -7425,15 +7424,8 @@ AlicerceIA.enviarMensagem=async function(question){
         }
         if(!interpretation||typeof interpretation!=='object')interpretation={};
         if(ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED&&!expenseCommand.familyCategory){
-          var aliciaClassification=await aliciaClassificarDespesa({item:expenseCommand.item,merchant:expenseCommand.local,context:expenseCommand.purpose});
-          if(aliciaClassification){
-            interpretation.categoria=aliciaClassification.category;
-            interpretation.subcategoria=aliciaClassification.subcategory;
-            interpretation.confidence=aliciaClassification.confidence||'medium';
-            interpretation.source=aliciaClassification.source||'alicia_knowledge';
-          }
-        }
-        if(!(interpretation.categoria&&interpretation.subcategoria&&alicerClassificationPairIsValid(interpretation.categoria,interpretation.subcategoria))&&
+          alicerAplicarClassificacaoCompartilhada(interpretation,{item:expenseCommand.item,merchant:expenseCommand.local,context:expenseCommand.purpose});
+        }else if(!ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED&&!(interpretation.categoria&&interpretation.subcategoria&&alicerClassificationPairIsValid(interpretation.categoria,interpretation.subcategoria))&&
            typeof Interpreter!=='undefined'&&Interpreter&&typeof Interpreter.inferItemCategory==='function'){
           var localPurpose=String(expenseCommand.purpose||'').replace(/\bpara\s+/i,'').trim();
           var localClassification=Interpreter.inferItemCategory(
@@ -9783,89 +9775,7 @@ function esc(s){return s?s.toString().replace(/&/g,'&amp;').replace(/</g,'&lt;')
    SECTION 9: INTERPRETER (multi-idioma + dicionario)
    ============================================================= */
 
-const ALICERCE_CATEGORIES = {
-  moradia: {
-    name: 'Moradia',
-    subs: ['aluguel','energia','agua','gas','internet','telefone','condominio','iptu','manutencao','moveis','eletrodomesticos','decoracao','limpeza','outros']
-  },
-  comida: {
-    name: 'Alimentação',
-    subs: ['mercado','feira','padaria','restaurante','lanchonete','bar','delivery','fast_food','bebidas','doces','outros']
-  },
-  transporte: {
-    name: 'Transporte',
-    subs: ['combustivel','uber','99','taxi','mototaxi','onibus','metro','estacionamento','pedagio','manutencao','seguro','ipva','multas','moto','carro','outros']
-  },
-  saude: {
-    name: 'Saúde',
-    subs: ['farmacia','medicamentos','consultas','exames','dentista','oculos','plano_saude','terapias','hospital','outros']
-  },
-  beleza: {
-    name: 'Beleza e cuidados',
-    subs: ['cabelo','unhas','cilios','sobrancelhas','maquiagem','cosmeticos','estetica','depilacao','barbearia','perfume','outros']
-  },
-  vestuario: {
-    name: 'Vestuário',
-    subs: ['roupas','calcados','acessorios','bolsas','joias','relogios','roupa_intima','roupa_infantil','outros']
-  },
-  /* Categoria financeira histórica: motivo/finalidade da compra, não cadastro de pessoas. Manter. */
-  familia: {
-    name: 'Família',
-    subs: ['filhos','esposa_marido','pais','irmaos','ajuda_familiar','presentes','mesada','pensao','outros']
-  },
-  educacao: {
-    name: 'Educação',
-    subs: ['escola','faculdade','curso','material_escolar','livros','uniforme','mensalidade','cursos_online','outros']
-  },
-  lazer: {
-    name: 'Lazer',
-    subs: ['streaming','cinema','shows','viagens','passeios','jogos','games','hobbies','eventos','outros']
-  },
-  apostas: {
-    name: 'Apostas',
-    subs: ['apostas_esportivas','cassino','jogos_online','loticas','loterias','outros']
-  },
-  servicos: {
-    name: 'Serviços',
-    subs: ['eletricista','encanador','pedreiro','mecanico','faxina','manutencao','assistencia_tecnica','entregas','impressao_copias','assinaturas_digitais','outros']
-  },
-  eletronicos: {
-    name: 'Eletrônicos',
-    subs: ['celular','computador','notebook','tablet','televisao','fones','acessorios','consoles','outros']
-  },
-  trabalho: {
-    name: 'Trabalho',
-    subs: ['transporte','alimentacao','uniforme','equipamentos','cursos','ferramentas','software_assinaturas','outros']
-  },
-  financeiro: {
-    name: 'Financeiro',
-    subs: ['juros','tarifas_bancarias','anuidade','iof','emprestimo','financiamento','seguro','outros']
-  },
-  dividas: {
-    name: 'Dívidas e compromissos',
-    subs: ['cartao_credito','parcela','emprestimo','financiamento','acordo','conta_atrasada','outros']
-  },
-  presentes: {
-    name: 'Presentes',
-    subs: ['aniversario','casamento','natal','dia_dos_pais','dia_das_maes','namorado','filho','outros']
-  },
-  animais: {
-    name: 'Animais',
-    subs: ['racao','veterinario','medicamentos','banho_tosa','acessorios','outros']
-  },
-  casa_dia_a_dia: {
-    name: 'Casa e dia a dia',
-    subs: ['produtos_limpeza','utensilios','cozinha','cama','mesa','banho','ferramentas','outros']
-  },
-  viagens: {
-    name: 'Viagens',
-    subs: ['passagem','hospedagem','alimentacao','transporte','passeios','compras','seguro_viagem','outros']
-  },
-  outros: {
-    name: 'Outros',
-    subs: ['nao_identificado']
-  }
-};
+const ALICERCE_CATEGORIES = window.AlicerceCategoryCatalog.categories;
 
 function normalizeAlicerClassificationText(value){
   return String(value||'').toLowerCase().normalize('NFD')
@@ -9934,9 +9844,7 @@ function normalizeAlicerMerchantIdentity(value){
 }
 
 function alicerClassificationPairIsValid(category,subcategory){
-  return !!(ALICERCE_CATEGORIES&&ALICERCE_CATEGORIES[category]&&
-    Array.isArray(ALICERCE_CATEGORIES[category].subs)&&
-    ALICERCE_CATEGORIES[category].subs.indexOf(subcategory)!==-1);
+  return window.AlicerceCategoryCatalog.validPair(category,subcategory);
 }
 function alicerLearningKey(merchant,item){
   const merchantKey=normalizeAlicerMerchantIdentity(merchant);
@@ -9982,7 +9890,17 @@ function alicerClassificarDespesaV3(input){
   if(!generic.test(normal)&&normal!=='mercado'&&normalizeAlicerMerchantIdentity(item)!==identity)return null;
   return result(Object.hasOwn(Interpreter.merchantDict,identity)?Interpreter.merchantDict[identity]:null,'medium','local-merchant');
 }
-async function aliciaClassificarDespesa(input){return alicerClassificarDespesaV3(input);}
+function alicerAplicarClassificacaoCompartilhada(draft,input){
+  const classification=alicerClassificarDespesaV3(input);
+  // A rejected/ambiguous classification must not be revived by the older interpreter.
+  draft.categoria=classification?.category||'';
+  draft.subcategoria=classification?.subcategory||'';
+  draft.confidence=classification?.confidence||'low';
+  draft.source=classification?.source||'unclassified';
+  delete draft.confidenceScore;
+  delete draft.confidence_score;
+  return draft;
+}
 function alicerClassificarCompromisso(c){
   if(!c||c.tipo!=='compromisso'||alicerClassificationPairIsValid(c.categoria,c.subcategoria))return c;
   const hint=alicerClassificarDespesaV3({item:c.descricao,merchant:c.estabelecimento||'',context:c.finalidade||''});
@@ -15915,13 +15833,7 @@ async function processGastoText(){
       if(parsedResult&&typeof parsedResult==='object')Object.assign(result,parsedResult);
     }
     if(!selectedCategory&&ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED){
-      const aliciaClassification=await aliciaClassificarDespesa({item:item,merchant:local,context:''});
-      if(aliciaClassification){
-        result.categoria=aliciaClassification.category;
-        result.subcategoria=aliciaClassification.subcategory;
-        result.confidence=aliciaClassification.confidence||'medium';
-        result.source='alicia_knowledge';
-      }
+      alicerAplicarClassificacaoCompartilhada(result,{item:item,merchant:local,context:''});
     }
     if(result&&typeof result==='object'){
       if(selectedCategory&&ALICERCE_CATEGORIES[selectedCategory]){

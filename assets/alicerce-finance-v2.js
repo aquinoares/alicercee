@@ -401,14 +401,14 @@
     const rows=cash(store,today).rows.filter(r=>r.cashDirection==='out'&&r.tipo==='despesa'&&!r.obligationMovementId&&!r.installmentId&&!r.commitmentId&&!r.loanId&&r.naturezaFinanceira!=='divida'&&r.id&&r.cashDate>=previousStart);
     const recent=rows.filter(r=>r.cashDate>=start),previous=rows.filter(r=>r.cashDate<start);
     const total=sum(recent),prior=sum(previous),groups=new Map();
-    const validCategory=x=>typeof x==='string'&&/^[a-z0-9_]{1,64}$/.test(x)?x:'';
     const profile=r=>r.analysis&&r.analysis.expenseProfile;
     const flexible=r=>{const p=profile(r);return p&&p.source==='user_confirmed'&&p.nature==='discretionary'&&p.flexibility==='high'&&p.commitment==='non_contractual';};
     const unknown=r=>{const p=profile(r);return !p||p.source!=='user_confirmed'||!['essential','discretionary'].includes(p.nature);};
     const optional=sum(recent.filter(flexible)),unclassified=sum(recent.filter(unknown));
     recent.forEach(r=>{
-      const category=validCategory(r.categoria),sub=validCategory(r.subcategoria);
-      if(!category||category==='outros'||!sub||sub==='outros')return;
+      const pair=root.AlicerceCategoryCatalog?.resolve(r.categoria,r.subcategoria);
+      if(!pair||pair.category==='outros'||pair.subcategory==='outros')return;
+      const category=pair.category,sub=pair.subcategory;
       const key=category+':'+sub,g=groups.get(key)||{category,subcategory:sub,rows:[],days:new Set()};
       g.rows.push(r);g.days.add(r.cashDate);groups.set(key,g);
     });

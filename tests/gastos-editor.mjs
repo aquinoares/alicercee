@@ -99,6 +99,7 @@ const navContext=vm.createContext({Store:navStore,t:x=>x,icon:()=>'',esc:String,
   AliciaDebtFollowup:{workspaceDebtSummary:()=>'<section>Todas as dívidas</section>'},
   alicerceObrigacoesEmAberto:()=>[]});
 navContext.window.AliciaDebtFollowup=navContext.AliciaDebtFollowup;
+vm.runInContext(readFileSync(new URL('../assets/alicerce-category-catalog.js',import.meta.url),'utf8'),navContext);
 vm.runInContext(html.slice(navFrom,navTo)+html.slice(menuFrom,menuTo)+html.slice(gastosFrom,gastosTo),navContext);
 const nav=navContext.renderBottomNav();assert.deepEqual([...nav.matchAll(/onclick="go\('([^']+)'\)"/g)].map(m=>m[1]),['home','gastos','emprestimos','calendario']);
 navContext.renderMenu();assert.doesNotMatch(panel.innerHTML,/go\('cartoes'\)/);assert.match(panel.innerHTML,/go\('gastos'\)/);
@@ -323,9 +324,8 @@ assert.equal(ctxLedger.saves,1);
 // Conversational corrections use the real editor validator and the same persistence function as the form.
 vm.runInContext(readFileSync(new URL('../assets/alicerce-gastos-editor.js',import.meta.url),'utf8'),intentCore);
 vm.runInContext(readFileSync(new URL('../assets/alicia-expense-correction.js',import.meta.url),'utf8'),intentCore);
-const taxonomyStart=html.indexOf('const ALICERCE_CATEGORIES = {'),taxonomyEnd=html.indexOf('\n};',taxonomyStart)+3;
-vm.runInContext(html.slice(taxonomyStart,taxonomyEnd)+
-  '\nfunction alicerClassificationPairIsValid(c,s){return ALICERCE_CATEGORIES[c]?.subs.includes(s)===true;}\nconst Interpreter={catDisplay:c=>ALICERCE_CATEGORIES[c]?.name||c,subDisplay:s=>s.replace(/_/g," ")};',intentCore);
+vm.runInContext(readFileSync(new URL('../assets/alicerce-category-catalog.js',import.meta.url),'utf8'),intentCore);
+vm.runInContext('const ALICERCE_CATEGORIES=window.AlicerceCategoryCatalog.categories;function alicerClassificationPairIsValid(c,s){return window.AlicerceCategoryCatalog.validPair(c,s);}const Interpreter={catDisplay:c=>ALICERCE_CATEGORIES[c]?.name||c,subDisplay:s=>s.replace(/_/g," ")};',intentCore);
 const writerStart=html.indexOf('function alicercePersistirGastoV3('),writerEnd=html.indexOf('function alicerceSalvarGastoV3(',writerStart);
 intentCore.ALICERCE_CATEGORIES=vm.runInContext('ALICERCE_CATEGORIES',intentCore);intentCore.Interpreter=vm.runInContext('Interpreter',intentCore);
 const persisted=[];

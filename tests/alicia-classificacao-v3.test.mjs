@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import '../assets/alicerce-gastos-editor.js';
 import '../assets/alicerce-classification-rules.js';
+import '../assets/alicerce-category-catalog.js';
 import '../assets/alicerce-finance-v2.js';
 import '../assets/alicerce-documents-v2.js';
 
@@ -16,9 +17,9 @@ const extract=(start,end)=>{
 };
 function runtime(){
   const Store={userId:'qa',learning:{},movements:[],commitments:[],save(){},_uid:()=>Math.random().toString(36)};
-  const window={AlicerceGastosEditor:globalThis.AlicerceGastosEditor,AlicerceRulesV2:globalThis.AlicerceRulesV2,AlicerceFinanceV2:globalThis.AlicerceFinanceV2,AlicerceDocumentsV2:globalThis.AlicerceDocumentsV2};
+  const window={AlicerceCategoryCatalog:globalThis.AlicerceCategoryCatalog,AlicerceGastosEditor:globalThis.AlicerceGastosEditor,AlicerceRulesV2:globalThis.AlicerceRulesV2,AlicerceFinanceV2:globalThis.AlicerceFinanceV2,AlicerceDocumentsV2:globalThis.AlicerceDocumentsV2};
   const ctx=vm.createContext({window,Store,t:x=>x,document:{getElementById:()=>null},render(){},showToast(){},AlicerceIA:{_validarQRNfce:()=>null,_enqueueDocumentoV2(d){this.draft=d;return true;},_scrollReviewV2(){},_messages:[]}});
-  vm.runInContext(extract('const ALICERCE_CATEGORIES = {','/* =============================================================\n   SECTION 10: SECURITY'),ctx);
+  vm.runInContext(extract('const ALICERCE_CATEGORIES = window.','/* =============================================================\n   SECTION 10: SECURITY'),ctx);
   vm.runInContext(extract('function alicerceDocumentoOCRSuspeito(','/* ALICERCE_GASTOS_STATUS_V1'),ctx);
   vm.runInContext('Object.assign(Store,({'+extract('  learnCorrection(estab,cat,sub,item){','\n};\n')+'}));',ctx);
   vm.runInContext('globalThis.api={ALICERCE_CATEGORIES,ALICERCE_MERCHANT_ALIASES,Interpreter,alicerClassificationPairIsValid,alicerClassificarDespesaV3,alicerClassificarCompromisso};',ctx);
@@ -285,4 +286,31 @@ test('confirmação visual de lote é explícita e não gera nova movimentação
   const panel={querySelectorAll:()=>[{dataset:{...candidate.request,kind:candidate.kind,cat:candidate.request.category,sub:candidate.request.subcategory}}],querySelector:()=>({textContent:''})};
   ctx.alicerceGastosLoteAplicar({closest:()=>panel,disabled:false});
   assert.equal(writes,1);assert.equal(Store.movements.length,1);assert.equal(row.subcategoria,'uber');assert.equal(row.valor,19);
+});
+
+test('decisão compartilhada prevalece sobre classificação antiga, inclusive quando não há evidência',()=>{
+  const {ctx}=runtime();
+  const apply=vm.runInContext('alicerAplicarClassificacaoCompartilhada',ctx);
+  for(const input of [
+    {item:'gasolina e lanche',merchant:''},
+    {item:'Milagres, BA',merchant:''},
+    {item:'Compra',merchant:'Shopee'}
+  ]){
+    const old={amount:23,categoria:'viagens',subcategoria:'alimentacao',confidence:'high',confidenceScore:0.99,confidence_score:0.99};
+    assert.equal(apply(old,input),old);
+    assert.equal(old.amount,23);
+    assert.equal(old.categoria,'');
+    assert.equal(old.subcategoria,'');
+    assert.equal(old.confidence,'low');
+    assert.equal(old.source,'unclassified');
+    assert.equal(old.confidenceScore,undefined);
+    assert.equal(old.confidence_score,undefined);
+  }
+  const draft=apply({amount:7,categoria:'transporte',subcategoria:'uber'},{item:'mototaxi',merchant:''});
+  assert.equal(draft.categoria,'transporte');assert.equal(draft.subcategoria,'mototaxi');
+  assert.equal(draft.amount,7);
+  const chat=extract('if(ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED&&!expenseCommand.familyCategory){','if(Store.userId!==actionOwner)return;');
+  assert.match(chat,/alicerAplicarClassificacaoCompartilhada\(interpretation/);
+  assert.match(chat,/else if\(!ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED&&/);
+  assert.match(html,/alicerAplicarClassificacaoCompartilhada\(result,\{item:item,merchant:local/);
 });

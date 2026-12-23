@@ -309,7 +309,7 @@ function alicerceDesvincularPagamento(btn){
 }
 function alicerceEditarCategoriaHTML(m,safe){
   if(!m||m.obligationSource!=='movement'||!m.id||m.reconciliationV2||m.loanId||m.installmentId||m.commitmentId||m.obligationMovementId||alicerceDocumentoOCRSuspeito(m.descricao||''))return '';
-  const cats=Object.keys(ALICERCE_CATEGORIES),current=cats.includes(m.categoria)?m.categoria:cats[0];
+  const cats=Object.keys(ALICERCE_CATEGORIES),current=alicerClassificationPairIsValid(m.categoria,m.subcategoria)?m.categoria:'outros';
   const opts=cats.map(c=>'<option value="'+safe(c)+'"'+(c===current?' selected':'')+'>'+safe(Interpreter.catDisplay(c))+'</option>').join('');
   const subs=(ALICERCE_CATEGORIES[current]?.subs||[]).map(c=>'<option value="'+safe(c)+'"'+(c===m.subcategoria?' selected':'')+'>'+safe(Interpreter.subDisplay(c))+'</option>').join('');
   return '<details class="ag-category-edit mt-2"><summary style="font-weight:700">Corrigir categoria</summary><div style="margin-top:10px"><label>Categoria<select class="ag-edit-cat" onchange="alicerceEditarSubcategoria(this)">'+opts+'</select></label><label>Subcategoria<select class="ag-edit-sub">'+subs+'</select></label><label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" class="ag-edit-learn" style="width:auto"> Lembrar esta classificação para compras iguais</label><button class="btn btn-secondary btn-sm" type="button" data-id="'+safe(m.id)+'" onclick="alicerceSalvarCategoria(this)">Salvar correção</button></div></details>';
@@ -531,6 +531,7 @@ function renderGastos(){
   const mn=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   const money=v=>fmtMoney(Number(v)||0);
   const safe=v=>esc(String(v===undefined||v===null?'':v));
+  const categoryPair=m=>window.AlicerceCategoryCatalog.resolve(m.categoria,m.subcategoria);
 
   const movements=(Store.movements||[]).filter(m=>
     m&&(!m.userId||String(m.userId)===String(Store.userId))&&m.tipo==='despesa'&&m.data&&String(m.data).slice(0,7)===monthStr
@@ -565,8 +566,7 @@ function renderGastos(){
     const value=Number(m.valor)||0;
     if(alicerceGastoStatus(m)!=='pago')return;
     totalMonth+=value;
-    const cat=m.categoria||'outros';
-    const sub=m.subcategoria||'outros';
+    const {category:cat,subcategory:sub}=categoryPair(m);
     if(!categories[cat])categories[cat]={total:0,subs:{}};
     categories[cat].total+=value;
     categories[cat].subs[sub]=(Number(categories[cat].subs[sub])||0)+value;
@@ -587,9 +587,9 @@ function renderGastos(){
   const selected=Store.screenData&&Store.screenData.gastosCategoria
     ?Store.screenData.gastosCategoria:'';
   const categoryKeys=Object.keys(categories).sort((a,b)=>categories[b].total-categories[a].total);
-  const filterCategoryKeys=Array.from(new Set(allItems.map(m=>m.categoria||'outros'))).sort((a,b)=>Interpreter.catDisplay(a).localeCompare(Interpreter.catDisplay(b)));
+  const filterCategoryKeys=Array.from(new Set(allItems.map(m=>categoryPair(m).category))).sort((a,b)=>Interpreter.catDisplay(a).localeCompare(Interpreter.catDisplay(b)));
   const activeCategory=filterCategoryKeys.includes(selected)?selected:'';
-  const filtered=activeCategory?allItems.filter(m=>(m.categoria||'outros')===activeCategory):allItems;
+  const filtered=activeCategory?allItems.filter(m=>categoryPair(m).category===activeCategory):allItems;
 
   const debts=filter.gastosView==='debts'&&window.AliciaDebtFollowup&&typeof AliciaDebtFollowup.workspaceDebtSummary==='function';
   let html='<div id="alicerce-gastos-screen" data-day="'+Clock.today()+'" class="content al-gastos-premium'+(debts?'':' ag-v4')+'">';
@@ -651,8 +651,9 @@ function renderGastos(){
     const isCard=!!(m.compraId||m.cardId||m.tipo==='cartao');
     const card=(Store.cards||[]).find(c=>c&&String(c.id)===String(m.cardId));
     const nomeCartao=card?(card.nome||card.name||card.apelido||'Cartão'):'Cartão';
-    const categoria=Interpreter.catDisplay(m.categoria||'outros');
-    const subcategoria=Interpreter.subDisplay(m.subcategoria||'outros');
+    const categoryView=categoryPair(m);
+    const categoria=Interpreter.catDisplay(categoryView.category);
+    const subcategoria=Interpreter.subDisplay(categoryView.subcategory);
     const produto=m.descricao||m.item||'Despesa';
     const needsReview=window.AlicerceGastosEditor?.review(m,alicerClassificationPairIsValid);
     const documentoSuspeito=!isCard&&alicerceDocumentoOCRSuspeito(produto);
@@ -668,9 +669,9 @@ function renderGastos(){
     const detail=window.AliciaDebtFollowup&&AliciaDebtFollowup.workspaceDisplay?AliciaDebtFollowup.workspaceDisplay(m,false):{dateLine:dataLabel};
 
     const isSelected=filter.movementId&&String(filter.movementId)===String(m.id)&&(!filter.obligationSource||filter.obligationSource===m.obligationSource);
-    html+='<details class="ag-item" data-cat="'+safe(m.categoria||'outros')+'" data-review="'+!!needsReview+'" data-search="'+safe([needsReview?.label,documentoSuspeito?'Documento com leitura incorreta':produto,categoria,subcategoria,local,m.documentLocation,meio,detail.dateLine].filter(Boolean).join(' '))+'"'+(isSelected?' open':'')+'>';
+    html+='<details class="ag-item" data-cat="'+safe(categoryView.category)+'" data-review="'+!!needsReview+'" data-search="'+safe([needsReview?.label,documentoSuspeito?'Documento com leitura incorreta':produto,categoria,subcategoria,local,m.documentLocation,meio,detail.dateLine].filter(Boolean).join(' '))+'"'+(isSelected?' open':'')+'>';
     html+='<summary class="gastos-item-summary" onpointerdown="gastoDragStart(event)" onpointermove="gastoDragMove(event)" onpointerup="gastoDragEnd(event)" onpointercancel="gastoDragEnd(event)" onclick="if(event.detail && performance.now() &lt; this.suppressUntil)event.preventDefault()">';
-    html+='<span class="ag-item-icon" style="--ag-cat:'+colorFor(m.categoria||'outros')+'">'+gastosIconeCategoria(m.categoria||'outros')+'</span>';
+    html+='<span class="ag-item-icon" style="--ag-cat:'+colorFor(categoryView.category)+'">'+gastosIconeCategoria(categoryView.category)+'</span>';
     html+='<span class="gastos-item-copy">';
     html+='<span class="gastos-item-title">'+(documentoSuspeito?'Documento com leitura incorreta':safe(produto))+'</span>';
     html+='<span class="gastos-item-subtitle">'+safe(categoria)+(subcategoria&&subcategoria!==categoria&&subcategoria.toLowerCase()!=='outros'?' · '+safe(subcategoria):'')+(meio?' · '+safe(meio):'')+'</span>';

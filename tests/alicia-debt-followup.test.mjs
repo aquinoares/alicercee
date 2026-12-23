@@ -92,6 +92,7 @@ function createContext(overrides) {
   sandbox.window = sandbox;
   if (overrides) Object.assign(store, overrides.store || {});
   vm.createContext(sandbox);
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-category-catalog.js',import.meta.url),'utf8'),sandbox);
   vm.runInContext(source, sandbox, { filename: 'assets/alicia-debt-followup.js' });
   return { sandbox, Store: store, AlicerceIA: assistant, api: sandbox.AliciaDebtFollowup };
 }

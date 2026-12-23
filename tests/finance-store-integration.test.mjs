@@ -11,7 +11,10 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 function harness(source=html){
   const context=vm.createContext({Clock:{today:()=>day},occursOn:(c,d)=>c.data===d,reminderDone:(c,d)=>(c.feitos||[]).includes(d)});
   context.window=context;
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-category-catalog.js',import.meta.url),'utf8'),context);
   vm.runInContext(engine,context);
+  const normalizeStart=source.indexOf('function normalizeAlicerMovementAnalysis('),normalizeEnd=source.indexOf('/* =============================================================\n   SECTION 8:',normalizeStart);
+  vm.runInContext(source.slice(normalizeStart,normalizeEnd),context);
   const start=source.indexOf('const Store={');
   const end=source.indexOf('\n};',start)+3;
   const coreStart=source.indexOf('function alicerceRequireFinanceCore(){');
@@ -92,4 +95,44 @@ test('sem o motor obrigatório não exibe cálculo legado divergente nem grava r
   assert.deepEqual(clone(s),before);
   assert.equal(context.writes,undefined);
   assert.equal(s.getCashNetCents(1),-58900);
+});
+
+test('categorias inválidas não viram grupos de análise; aliases históricos e totais são preservados sem regravar',()=>{
+  const {s,core,context}=harness();
+  const catalog=context.AlicerceCategoryCatalog;
+  assert.equal(Object.isFrozen(catalog.categories.comida.subs),true);
+  assert.equal(catalog.validPair('transporte','mototaxi'),true);
+  assert.equal(catalog.validPair('viagens','mercado'),false);
+  assert.equal(catalog.validPair('__proto__','outros'),false);
+  assert.equal(catalog.validPair('constructor','outros'),false);
+  assert.deepEqual(clone(catalog.resolve('alimentacao','lanche')),{category:'comida',subcategory:'lanchonete',needsReview:true,reason:'legacy_alias'});
+  s.movements=[
+    row('wrong','despesa',23,'pago',{categoria:'viagens',subcategoria:'mercado'}),
+    row('missing','despesa',7,'pago',{categoria:'transporte'}),
+    row('legacy','despesa',30,'pago',{categoria:'alimentacao',subcategoria:'lanche'}),
+    row('valid','despesa',11,'pago',{categoria:'transporte',subcategoria:'mototaxi'}),
+    row('prototype','despesa',5,'pago',{categoria:'__proto__',subcategoria:'outros'}),
+    row('invalid2','despesa',13,'pago',{data:'2026-12-22',categoria:'viagens',subcategoria:'mercado'}),
+    row('invalid3','despesa',17,'pago',{data:'2026-12-21',categoria:'viagens',subcategoria:'mercado'}),
+    row('legacy2','despesa',20,'pago',{data:'2026-12-22',categoria:'alimentacao',subcategoria:'lanche'}),
+    row('legacy3','despesa',10,'pago',{data:'2026-12-21',categoria:'alimentacao',subcategoria:'lanche'})
+  ];
+  const before=clone(s);
+  const totals=s.getSpendingAnalysis(12,2026);
+  assert.equal(totals.outros.subs.nao_identificado,58);
+  assert.equal(totals.comida.subs.lanchonete,60);
+  assert.equal(totals.transporte.subs.mototaxi,11);
+  assert.equal(totals.transporte.subs.outros,7);
+  assert.equal(Object.values(totals).reduce((n,g)=>n+g.total,0),136);
+  assert.deepEqual(clone(s.getMotorFinanceiro().gastos.categorias),clone(totals));
+  assert.equal(s.getMotorFinanceiro().disponivel,-136);
+  const analysis=s.getAnalysisEntries();
+  assert.ok(analysis.every(r=>catalog.validPair(r.categoria,r.subcategoria)));
+  assert.equal(analysis.find(r=>r.id==='wrong').categoria,'outros');
+  assert.equal(analysis.find(r=>r.id==='legacy').subcategoria,'lanchonete');
+  assert.equal(core.month(s,'2026-12',day).paidCents,13600);
+  assert.deepEqual(clone(core.behavior(s,day).patterns.map(p=>[p.category,p.subcategory,p.count])),[['comida','lanchonete',3]]);
+  assert.deepEqual(clone(s),before);
+  assert.equal(context.writes,undefined);
+  assert.ok(html.indexOf('/assets/alicerce-category-catalog.js')<html.indexOf('/assets/alicerce-finance-v2.js'));
 });

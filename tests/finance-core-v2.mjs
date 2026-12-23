@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as dinero from 'dinero.js';
 globalThis.dinerojs=dinero;
+await import('../assets/alicerce-category-catalog.js');
 await import('../assets/alicerce-finance-v2.js');
 const F=globalThis.AlicerceFinanceV2;
 const day='2026-12-03';
