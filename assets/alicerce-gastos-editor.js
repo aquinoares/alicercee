@@ -38,6 +38,17 @@
     const r=target(store,id);if(!r||linked(store,r))return null;
     return {record:r,signature:signature(store,r),status:state(r)};
   }
+  // Shared base request for conversational corrections. Unknown classifications
+  // are validated as "a classificar" without changing unrelated fields.
+  function baseRequest(store,record,sg,validPair){
+    const status=state(record),valid=validPair(record.categoria,record.subcategoria);
+    return {owner:String(store.userId||''),id:record.id,signature:sg,description:String(record.descricao||''),
+      merchant:String(record.estabelecimento||record.local||''),amount:record.valor,date:record.data,status,
+      dueDate:record.dataVencimento||record.vencimentoOriginal||(status==='pendente'?record.data:'')||'',
+      paidDate:record.dataPagamento||'',method:String(record.pagamento||record.formaPagamento||record.metodoPagamento||record.paymentMethod||record.forma||''),
+      category:valid?record.categoria:'outros',subcategory:valid?record.subcategoria:'nao_identificado',
+      confirmed:record.classificationConfirmed===true};
+  }
   function guarded(store,input){
     const r=get(store,input?.id);
     if(!r)return {ok:false,error:'Este gasto está vinculado a outro registro ou não está disponível. Corrija na origem, sem duplicar pagamentos.'};
@@ -283,6 +294,6 @@
     }
     return {ok:true,plans};
   }
-  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,bankDescriptor,ambiguousBankDescriptor,bankHint,mixedPurpose,receiptPurposes,review,isCityOnly,reviewKey,locationRepair,repairLocation,confirmSuggestion,batchPreview,batchPlan,methods,state});
+  root.AlicerceGastosEditor=Object.freeze({get,edit,baseRequest,remove,specific,bankDescriptor,ambiguousBankDescriptor,bankHint,mixedPurpose,receiptPurposes,review,isCityOnly,reviewKey,locationRepair,repairLocation,confirmSuggestion,batchPreview,batchPlan,methods,state});
 })(typeof window!=='undefined'?window:globalThis);
 

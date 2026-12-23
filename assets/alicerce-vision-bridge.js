@@ -144,10 +144,71 @@ function fromResult(r,q,movements=[],owner=""){
   let partialQuantity=!arithmetic&&v.ordinalObserved===true&&v.quantityConflict===false&&Number.isFinite(pq?.quantity)&&pq.quantity>0&&pq.quantity<=100000&&units.includes(pq.unit)?{quantity:pq.quantity,unit:pq.unit}:null;
   let partialPrice=!arithmetic&&v.ordinalObserved===true&&v.unitPriceConflict===false&&cents(v.partialUnitPriceCents)?v.partialUnitPriceCents:null;
   if(partialQuantity&&partialPrice!==null&&Math.round(partialQuantity.quantity*partialPrice)!==v.amountCents){partialQuantity=null;partialPrice=null;}
-  return {number:v.number,amountCents:v.amountCents,nameHint:understood[i].name,rawName:understood[i].raw,nameSource:understood[i].source,code:understood[i].code,quantity:arithmetic?v.quantity:null,unit:arithmetic?v.unit:'',unitPriceCents:arithmetic?v.unitPriceCents:null,suggested,partialQuantity,partialPrice,quantitySource:arithmetic&&v.quantitySource==='split-crops'?'split-crops':'',quantityHint:!arithmetic&&Number.isFinite(hint?.quantity)&&hint.quantity>0&&units.includes(hint.unit)?hint.quantity+' '+hint.unit:''};
+  const auxiliaryHints={};
+  if(v.ordinalObserved===true&&v.auxiliaryHints&&typeof v.auxiliaryHints==='object'){
+    for(const field of ['name','code','quantity','unitPrice']){const hint=clean(v.auxiliaryHints[field]);if(!hint||hint.length>100)continue;
+    if(field==='name'&&safeName(hint)||field==='code'&&gtin(hint)||field==='quantity'&&/^\d{1,4}(?:[.,]\d{1,3})?\s*(?:UN|KG|G|LT|L|ML|PC|PCT|CX)\s*[Xx.]?$/i.test(hint)||field==='unitPrice'&&/^\d{1,7}[.,]\d{2}$/.test(hint))auxiliaryHints[field]=hint;}
+  }
+  return {number:v.number,amountCents:v.amountCents,auxiliaryHints,nameHint:understood[i].name,rawName:understood[i].raw,nameSource:understood[i].source,code:understood[i].code,quantity:arithmetic?v.quantity:null,unit:arithmetic?v.unit:'',unitPriceCents:arithmetic?v.unitPriceCents:null,suggested,partialQuantity,partialPrice,quantitySource:arithmetic&&v.quantitySource==='split-crops'?'split-crops':'',quantityHint:!arithmetic&&Number.isFinite(hint?.quantity)&&hint.quantity>0&&units.includes(hint.unit)?hint.quantity+' '+hint.unit:''};
  })};
  return {key:q.key,date:q.date,amountCents:q.amountCents,merchant:safeName(r.merchantHint),items:[],discount:0,paper:true,localQr:true,conflict:false,visionEvidence:evidence};
 }
+// Read-only public catalog: optional, one exact barcode per user gesture.
+const catalogEndpoint='https://world.openfoodfacts.org';
+const catalogCache=new Map();
+let catalogBusy=false,lastCatalogRequest=0;
+function catalogCode(value){const code=clean(value);return gtin(code)&&!/^(?:0+|1+)$/.test(code)?code:'';}
+function catalogResult(code,data){
+ code=catalogCode(code);
+ if(!code||!data||String(data.code??data.product?.code??'')!==code||data.status===0||!data.product)return null;
+ const product=data.product,name=safeName(product.product_name_pt)||safeName(product.product_name);
+ return name?{code,name,source:'Open Food Facts'}:null;
+}
+async function lookupCatalog(value,fetcher=g.fetch?.bind(g)){
+ const code=catalogCode(value);
+ if(!code||!fetcher)return null;
+ if(catalogCache.has(code))return catalogCache.get(code);
+ if(catalogBusy||Date.now()-lastCatalogRequest<1500)throw Error('Aguarde antes de consultar outro código.');
+ catalogBusy=true;lastCatalogRequest=Date.now();
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{
+  const url=new URL('/api/v3.6/product/'+code+'.json',catalogEndpoint);
+  url.searchParams.set('fields','code,product_name,product_name_pt');
+  url.searchParams.set('app_name','Alicerce');url.searchParams.set('app_version','1.0');
+  const response=await fetcher(url.href,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal,headers:{'Accept':'application/json','User-Agent':'Alicerce/1.0 (https://alicerce-swart.vercel.app/)'}});
+  if(response.status===404)return null;
+  if(!response.ok)throw Error('Catálogo temporariamente indisponível.');
+  const result=catalogResult(code,await response.json());
+  if(result){if(catalogCache.size>=30)catalogCache.delete(catalogCache.keys().next().value);catalogCache.set(code,result);}
+  return result;
+ }finally{clearTimeout(timer);catalogBusy=false;}
+}
+function catalogClick(event){
+ const button=event.target?.closest?.('[data-vision-catalog]');if(!button||button.disabled)return;
+ const box=button.closest('#ocr-v2-review'),n=Number(button.dataset.visionCatalog);
+ if(!box||!Number.isInteger(n)||n<1||n>120)return;
+ const codeField=g.document.getElementById('vision-'+n+'-code'),nameField=g.document.getElementById('vision-'+n+'-name'),status=g.document.getElementById('vision-'+n+'-catalog-status');
+ if(!codeField||!nameField||!status||!box.contains(codeField)||!box.contains(nameField))return;
+ const code=catalogCode(codeField.value);status.replaceChildren();
+ if(!code){status.textContent='Confira um código de barras válido primeiro.';return;}
+ // Consent is tied to a concrete data transfer; no automatic/bulk lookups.
+ if(!g.confirm('Consultar o código '+code+' no Open Food Facts? Apenas o código e os dados técnicos da conexão serão enviados, não a foto, valores ou dados da sua conta.'))return;
+ button.disabled=true;status.textContent='Consultando catálogo…';
+ const current=()=>button.isConnected&&box.isConnected&&codeField.isConnected&&nameField.isConnected&&g.document.getElementById(codeField.id)===codeField&&catalogCode(codeField.value)===code;
+ lookupCatalog(code).then(product=>{
+  if(!current())return;
+  status.replaceChildren();
+  if(!product){status.textContent='Produto não encontrado no catálogo. Confira na nota.';return;}
+  status.append(g.document.createTextNode('Sugestão do Open Food Facts (ODbL): '+product.name+' '));
+  const apply=g.document.createElement('button');apply.type='button';apply.className='ag-btn';apply.textContent='Usar nome';
+  apply.addEventListener('click',()=>{if(!current())return;nameField.value=product.name;const confirmed=g.document.getElementById('vision-items');if(confirmed)confirmed.checked=false;status.textContent='Nome sugerido preenchido; confira antes de salvar.';});
+  status.append(apply);
+ }).catch(()=>{
+  if(!current())return;status.replaceChildren();status.append(g.document.createTextNode('Catálogo indisponível. '));
+  const link=g.document.createElement('a');link.href=catalogEndpoint+'/product/'+code;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Consultar diretamente';status.append(link);
+ }).finally(()=>{if(button.isConnected)button.disabled=false;});
+}
+if(typeof g.document?.addEventListener==='function')g.document.addEventListener('click',catalogClick);
 function fields(row,form={}){
  const v=form[row.number]||{};
  const price=row.unitPriceCents??row.suggested?.unitPriceCents??row.partialPrice??null;
@@ -178,7 +239,11 @@ function render(e,form,checked,esc){
   if(row.nameSource&&row.nameSource!=='ocr')h+='<p class="ocr-hint">'+(row.nameSource==='confirmed-history'?'Nome sugerido pelo seu histórico':row.nameSource==='repeated-code'?'Nome sugerido pelo código repetido nesta nota':row.nameSource==='similar-text'?'Nome sugerido por trechos semelhantes nesta nota':'Abreviação interpretada')+(row.rawName&&row.rawName!==row.nameHint?' · Lido: '+esc(row.rawName):'')+'</p>';
   if(row.quantityHint)h+='<p class="ocr-hint">Quantidade sugerida: '+esc(row.quantityHint)+' · '+(row.suggested?'preenchida para sua conferência, não validada':'confira na nota')+'.</p>';
   if(!row.suggested&&row.quantity===null&&(row.partialQuantity||row.partialPrice!==null&&row.partialPrice!==undefined))h+='<p class="ocr-hint">'+(row.partialQuantity?'Quantidade e unidade lidas: confira o preço.':'Preço unitário lido: confira a quantidade e unidade.')+' Ainda não conciliado.</p>';
-  h+='<div class="ocr-pair">'+input('unitPrice','Preço unitário (R$)','decimal')+input('code','Código (opcional)','numeric')+'</div></div>';
+  h+='<div class="ocr-pair">'+input('unitPrice','Preço unitário (R$)','decimal')+input('code','Código (opcional)','numeric')+'</div>';
+  const hints=row.auxiliaryHints||{},labels={name:'nome',code:'código',quantity:'quantidade',unitPrice:'preço'};
+  const independent=Object.keys(labels).filter(k=>hints[k]&&(k==='quantity'||k==='unitPrice'?row.quantity===null:k==='code'?!row.code:true)).map(k=>labels[k]+': '+hints[k]);
+  if(independent.length)h+='<p class="ocr-hint">Ocrs · sugestão independente: '+esc(independent.join(' · '))+' (conferir na nota).</p>';
+  h+='<button type="button" class="ag-btn" data-vision-catalog="'+row.number+'">Consultar produto</button><p class="ocr-hint" id="'+id+'catalog-status" role="status"></p></div>';
  }
  h+='</details><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input style="width:18px;height:18px" type="checkbox" id="vision-items" '+(checked?'checked':'')+'> Conferi todos os produtos. Incluir nas pastas de consumo.</label>';
  return h;
@@ -198,5 +263,5 @@ function answerDraft(d,question){
  }else if(/\b(produtos?|itens|comprei|lista|quais)\b/.test(t))out+='\n'+e.rows.map(r=>'Item '+r.number+' — '+(r.nameHint||'nome a conferir')+' · '+fmt(r.amountCents)).join('\n');
  return out+'\nOs nomes ainda precisam de conferência. Pagamento e autorização fiscal não estão confirmados; a compra ainda não foi salva.';
 }
-g.AlicerceVisionBridge=Object.freeze({fromResult,capture,review,render,answerDraft,expandProduct,interpretRows,catalog});
+g.AlicerceVisionBridge=Object.freeze({fromResult,capture,review,render,answerDraft,expandProduct,interpretRows,catalog,catalogCode,catalogResult,lookupCatalog});
 })(typeof window!=='undefined'?window:globalThis);

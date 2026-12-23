@@ -1814,6 +1814,8 @@
           paymentFilter = 'pendentes';
           this._pendingDebtDraft = null;
           this._pendingAppointmentDraft = null;
+          this._pendingIntentLaunch = null;
+          this._recordContext = null;
         }
         return result;
       };
@@ -1836,6 +1838,51 @@
         }
         if (opening) message = opening.remaining;
         if (message) {
+          // The existing OCR review owns its own draft and must never turn receipt text into a new loan or income.
+          if (this._documentDraftV2) {this._recordContext=null;return originalSend.apply(this, arguments);}
+          var context = root.AliciaRecordContext;
+          if (context) {
+            var contextual = context.handle(this, stripWakeWord(message), Store, {
+              core:root.AlicerceFinanceV2,today:today,parseDate:parseDate,parseMoney:parseMoney,money:formatMoney,
+              obligations:overviewRows,
+              editor:root.AlicerceGastosEditor,
+              categories:typeof ALICERCE_CATEGORIES!=='undefined'?ALICERCE_CATEGORIES:null,
+              validPair:typeof alicerClassificationPairIsValid==='function'?alicerClassificationPairIsValid:null,
+              suspicious:typeof alicerceDocumentoOCRSuspeito==='function'?alicerceDocumentoOCRSuspeito:null,
+              categoryLabel:c=>typeof Interpreter!=='undefined'?Interpreter.catDisplay(c):c,
+              subcategoryLabel:s=>typeof Interpreter!=='undefined'?Interpreter.subDisplay(s):s,
+              apply:(record,patch)=>typeof alicerceAplicarCorrecaoGastoV3==='function'&&alicerceAplicarCorrecaoGastoV3(String(Store.userId),record,patch,false),
+              settle:function(item,paidDate){
+                var core=root.AlicerceFinanceV2;
+                var fresh=overviewRows().find(r=>r.key===item.key);
+                if(!fresh||fresh.status!=='pendente'||fresh.readOnly||fresh.amount!==item.amount||fresh.dueDate!==item.dueDate||fresh.paymentHistory?.length||!validIso(paidDate)||paidDate>today())return false;
+                var target=core.paymentTarget(Store,fresh.source,fresh.id,today());
+                var installment=fresh.source==='installment'&&['pagar','financiamento','consorcio'].includes(fresh.record.tipo);
+                if(installment){
+                  var detail=core.debtPaymentState(Store,fresh.source,fresh.id,today());
+                  if(!detail||detail.status!=='pendente'||detail.remainingCents!==core.cents(fresh.amount)||typeof Store.settleOutgoingInstallment!=='function')return false;
+                }else if(!target||target.row.amountCents!==core.cents(fresh.amount))return false;
+                // A plausible existing outflow around the stated payment date must be reconciled, never duplicated.
+                if(core.paymentCandidates(Store,fresh.source,fresh.id,today()).some(r=>Math.abs(Date.parse(r.date)-Date.parse(paidDate))<=3*86400000)||
+                  core.cash(Store,today(),paidDate).rows.some(r=>r.cashDirection==='out'&&r.amountCents===core.cents(fresh.amount)&&!r.installmentId&&!r.commitmentId&&!r.obligationMovementId&&!(fresh.source==='movement'&&String(r.id)===fresh.id)))return 'possible-existing';
+                if(fresh.source==='commitment'&&(fresh.record.expenseMovementId||Store.movements.some(r=>r&&String(r.commitmentId||'')===fresh.id)))return 'possible-existing';
+                try{markPaid(fresh,paidDate);return true;}catch(e){return false;}
+              }
+            });
+            if(contextual!==null)return respond(this,message,contextual);
+          }
+          var router = root.AliciaIntentRouter;
+          if (router && typeof alicerceRegistrarEmprestimo === 'function' && typeof alicerceRegistrarEntrada === 'function') {
+            var launch = router.handle(this, stripWakeWord(message), Store, {
+              core: root.AlicerceFinanceV2, today: today, parseDate: parseDate, parseTime: parseTime,
+              numberWords: this._parsePtNumberWords ? this._parsePtNumberWords.bind(this) : null,
+              formatMoney: formatMoney, registerLoan: alicerceRegistrarEmprestimo, registerIncome: alicerceRegistrarEntrada,
+              registerContract: typeof alicerceRegistrarContrato==='function'?alicerceRegistrarContrato:null,
+              registerPolicy: typeof alicerceRegistrarSeguro==='function'?alicerceRegistrarSeguro:null,
+              cards:()=> (Store.cards||[]).filter(c=>c&&c.id&&(!c.userId||String(c.userId)===String(Store.userId)))
+            });
+            if (launch !== null) return respond(this, message, launch);
+          }
           var handled = handleMessage(this, message);
           if (handled !== null && handled !== undefined) return respond(this, message, handled);
         }

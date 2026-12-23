@@ -1,10 +1,11 @@
+import { readAlicerceSource } from './source-fixtures.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const script = readFileSync(new URL("../assets/alicia-cashflow.js", import.meta.url),"utf8");
-const app = readFileSync(new URL("../index.html", import.meta.url),"utf8");
+const app = readAlicerceSource();
 const context = { console, Intl, Set, Date };
 context.window = context;
 vm.runInNewContext(script,context,{filename:"alicia-cashflow.js"});

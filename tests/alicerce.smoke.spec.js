@@ -213,16 +213,18 @@ test('registra baseline axe nas quatro opções de tema, na abertura e no login'
   }
 });
 
-test('renderiza Home, Gastos, Cartões e Configurações com estado isolado', async function ({ page }) {
+test('renderiza Home, Gastos, histórico de faturas e Configurações com estado isolado', async function ({ page }) {
   await prepararTelaSemNuvem(page, 'home');
   await expect(page.locator('.balance-grid')).toBeVisible();
   await expect(page.locator('.al-home-upcoming')).toHaveCount(0);
 
   await prepararTelaSemNuvem(page, 'gastos');
   await expect(page.locator('#alicerce-gastos-screen')).toBeVisible();
-  await expect(page.locator('#alicerce-gastos-screen')).toContainText('Meus gastos');
-
-  await prepararTelaSemNuvem(page, 'cartoes');
+  await expect(page.locator('#alicerce-gastos-screen').getByRole('heading',{name:'Gastos',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Gastos do mês'})).toBeVisible();
+  await expect(page.locator('.bottom-nav button[aria-label="Cartões"]')).toHaveCount(0);
+  await page.evaluate(()=>go('cartoes'));
+  expect(await page.evaluate(()=>[Store.screen,Store.screenData.gastosView])).toEqual(['gastos','cardHistory']);
   await expect(page.locator('.ccr-head')).toBeVisible();
   await expect(page.locator('.cc2-empty')).toBeVisible();
 
@@ -318,22 +320,23 @@ test('Gastos premium exibe categorias, filtros, detalhes e cabe no mobile', asyn
   await expect(page.locator('.ag-hero')).toContainText('200,00');
   await expect(page.locator('.ag-category-bar')).toBeVisible();
   await expect(page.locator('.ag-item')).toHaveCount(2);
-  await expect(page.locator('.ag-pending')).not.toHaveAttribute('open','');
+  await expect(page.locator('.ag-category-panel')).not.toHaveAttribute('open','');
   for(const width of [320,375,390,430]){
     await page.setViewportSize({width,height:844});
     const result=await page.evaluate(function(){
       const screen=document.querySelector('.al-gastos-premium');
       const bounds=screen.getBoundingClientRect();
-      return {width:bounds.width,doc:document.documentElement.scrollWidth,viewport:innerWidth,overflow:Array.from(screen.querySelectorAll('.ag-hero,.ag-card,.ag-pending,.ag-item')).filter(function(el){const r=el.getBoundingClientRect();return r.right>bounds.right+1||r.left<bounds.left-1;}).length};
+      return {width:bounds.width,doc:document.documentElement.scrollWidth,viewport:innerWidth,overflow:Array.from(screen.querySelectorAll('.ag-hero,.ag-card,.ag-category-panel,.ag-item')).filter(function(el){const r=el.getBoundingClientRect();return r.right>bounds.right+1||r.left<bounds.left-1;}).length};
     });
     expect(result.width).toBeLessThanOrEqual(width+1);
     expect(result.doc).toBeLessThanOrEqual(result.viewport+1);
     expect(result.overflow).toBe(0);
   }
-  await page.locator('.ag-filters [data-cat="comida"]').click();
-  await expect(page.locator('.ag-item')).toHaveCount(1);
-  await page.locator('.ag-item > summary').click();
-  await expect(page.locator('.gastos-item-details')).toBeVisible();
+  await page.getByLabel('Filtrar gastos por categoria').selectOption('comida');
+  await expect(page.locator('.ag-item:visible')).toHaveCount(1);
+  await page.locator('.ag-item:visible > summary').click();
+  await expect(page.locator('.ag-item:visible .gastos-item-details')).toBeVisible();
+  await page.getByRole('button',{name:'Todas as dívidas'}).click();
   await expect(page.locator('.ag-orb .alicia-orb')).toBeVisible();
 });
 
@@ -369,7 +372,7 @@ test('gera prévias dos PDFs de Gastos e Visão Financeira sem abrir janela exte
   });
 
   const popupInicial = page.context().pages().length;
-  await page.locator('#alicerce-gastos-screen button[aria-label="Exportar extrato em PDF"]').click();
+  await page.locator('#alicerce-gastos-screen button[aria-label="Exportar extrato do mês em PDF"]').click();
   await expect(page.locator('#alicerce-gastos-pdf-preview')).toBeVisible();
   const gastosBody = page.frameLocator('#al-gastos-pdf-frame').locator('body');
   await expect(gastosBody).toContainText('RELATÓRIO DE GASTOS');
@@ -787,11 +790,12 @@ test('confirma um gasto após reclassificar categoria e subcategoria', async fun
   });
   expect(resultado.installments).toEqual([]);
   expect(resultado.upserts).toEqual([]);
-  expect(resultado.learning['corrida de teste::deslocamento de teste']).toMatchObject({
+  expect(await page.evaluate(()=>Store.getLearned('Corrida de teste','Deslocamento de teste'))).toMatchObject({
     categoria: 'transporte',
     subcategoria: 'uber',
     scope: 'merchant_item'
   });
+  expect(await page.evaluate(()=>Store.getLearned('Outra loja','Deslocamento de teste'))).toBeNull();
 });
 
 test('registra compra no crédito à vista como uma parcela na fatura', async function ({ page }) {
@@ -833,7 +837,8 @@ test('registra compra no crédito à vista como uma parcela na fatura', async fu
       upserts: window.__alicerceMockUpserts
     };
   });
-  expect(resultado.screen).toBe('cartoes');
+  expect(resultado.screen).toBe('gastos');
+  expect(await page.evaluate(()=>Store.screenData.gastosView)).toBe('debts');
   expect(resultado.movements).toEqual([]);
   expect(resultado.installments).toHaveLength(1);
   expect(resultado.installments[0]).toMatchObject({
@@ -891,7 +896,8 @@ test('divide compra de crédito em parcelas com soma exata do valor original', a
       upserts: window.__alicerceMockUpserts
     };
   });
-  expect(resultado.screen).toBe('cartoes');
+  expect(resultado.screen).toBe('gastos');
+  expect(await page.evaluate(()=>Store.screenData.gastosView)).toBe('debts');
   expect(resultado.installments).toHaveLength(3);
   expect(resultado.installments.map(function (item) { return item.valor; })).toEqual([33.33, 33.33, 33.34]);
   expect(resultado.installments.reduce(function (sum, item) { return Math.round((sum + item.valor) * 100) / 100; }, 0)).toBe(100);
@@ -1625,11 +1631,11 @@ test('Alícia lê a nota localmente, mostra os dados para revisão e libera o ar
     mimeType: 'image/jpeg',
     buffer: Buffer.from('imagem temporária de teste')
   });
-  await expect(page.locator('#alicerce-assistant-messages')).toContainText('SUPERMERCADO CENTRAL');
-  await expect(page.locator('#alicerce-assistant-messages')).toContainText('R$ 18,90');
+  await expect(page.locator('#ocr-v2-merchant')).toHaveValue('SUPERMERCADO CENTRAL');
+  await expect(page.locator('#ocr-v2-amount')).toHaveValue('18.90');
   await expect(page.locator('#alicerce-assistant-input')).toHaveValue('');
-  await expect(page.getByRole('heading', {name:'Conferir documento'})).toBeVisible();
-  await expect(page.getByRole('button', {name:'Salvar lançamento'})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Nota de compra'})).toBeVisible();
+  await expect(page.getByRole('button', {name:'Confirmar e salvar'})).toBeVisible();
   await expect(page.getByRole('checkbox',{name:'Conferi os dados no documento.'})).not.toBeChecked();
   const state = await page.evaluate(function () {
     var fileInput = document.getElementById('alicerce-assistant-photo');
@@ -3281,7 +3287,7 @@ test('Alicia revisa gastos sem contexto pelo chat e salva a finalidade sem alter
   });
 
   expect(result.firstPrompt).toContain('Corrida por aplicativo');
-  expect(result.firstPrompt).toContain('Você lembra para que foi esse gasto?');
+  expect(result.firstPrompt).toContain('Qual foi a finalidade?');
   expect(result.movement).toMatchObject({
     amount: 42.50,
     category: 'transporte',
@@ -4115,7 +4121,7 @@ test('Alícia revisa o mesmo gasto no chat e só altera depois de confirmar', as
   await input.fill('Corrige o gasto da Padaria Central. Foi em dinheiro, mas lancei no Pix');
   await page.locator('#alicerce-assistant-send').click();
   const confirm = page.getByRole('button', { name: 'Confirmar correção' });
-  await expect(confirm).toBeVisible();
+  await expect(confirm,await page.locator('#alicerce-assistant-messages').innerText()).toBeVisible();
   expect(await page.evaluate(() => Store.movements[0].forma)).toBe('pix');
   await input.fill('O valor foi R$ 42,50');
   await page.locator('#alicerce-assistant-send').click();
@@ -4328,12 +4334,13 @@ test('Caixa unificado cria consórcio e seguro no cartão sem saída antecipada'
     function fill(values){for(const [id,value] of Object.entries(values))document.getElementById(id).value=value;}
     fill({'co-admin':'Grupo','co-total':3,'co-parcVal':100,'co-carta':300,'co-venc':'2027-01-31'});saveConsorcio();
     const app=document.getElementById('app');app.innerHTML=renderInsuranceAdd();
-    fill({'in-premio':100,'in-parcelas':3,'in-pagamento':'cartao','in-inicio':'2027-01-10','insurance-purchase':'2027-01-10'});
+    const purchase=Clock.today(),expectedDates=Array.from({length:3},(_,i)=>vencimentoCompraCartao(Store.cards[0],purchase,i));
+    fill({'in-veiculo':'Moto','in-seguradora':'Seguradora Teste','in-premio':100,'in-parcelas':3,'in-paid':0,'in-pagamento':'cartao','in-inicio':'2027-01-10','in-fim':'2028-01-10','insurance-purchase':purchase});
     saveInsurance();const rejected=Store.insurance.length;
     fill({'insurance-card':'c'});saveInsurance();
-    return [rejected,Store.insurance.length,Store.installments.map(x=>x.data),Store.movements.length,AlicerceFinanceV2.awareness(Store,Clock.today()).openCents];
+    return {actual:[rejected,Store.insurance.length,Store.installments.map(x=>x.data),Store.movements.length,AlicerceFinanceV2.awareness(Store,Clock.today()).openCents],expectedDates};
   });
-  expect(r).toEqual([0,1,['2027-01-31','2027-02-28','2027-03-31','2027-01-27','2027-02-27','2027-03-27'],0,40000]);
+  expect(r.actual).toEqual([0,1,['2027-01-31','2027-02-28','2027-03-31',...r.expectedDates],0,40000]);
 });
 
 test('Caixa unificado simula renda extra e mantém o histórico sem saída vinculada',async({page})=>{
@@ -4376,8 +4383,9 @@ async function prepararGastosRapidos(page){
 test('Gastos rápidos separa vencidas, permite toque e reabre sem duplicar caixa',async({page})=>{
   await prepararGastosRapidos(page);
   const row=page.locator('.ag-item').filter({has:page.locator('.gastos-item-title',{hasText:'Energia'})});
-  await expect(page.locator('.ag-split')).toContainText('170,00');
-  await expect(page.locator('.ag-split')).toContainText('89,00');
+  await expect(page.locator('.ag-balance-grid [data-gasto-filter="atrasado"]')).toContainText('170,00');
+  await expect(page.locator('.ag-balance-grid [data-gasto-filter="pendente"]')).toContainText('259,00');
+  expect(await page.evaluate(()=>Store.getMotorFinanceiro().position.openCents)).toBe(25900);
   await expect(row.locator('.ag-badge')).toHaveText('Atrasado');
   await page.locator('.ag-status-filter [data-state="atrasado"]').tap();
   await expect(page.locator('.ag-item:visible')).toHaveCount(1);
@@ -4406,7 +4414,7 @@ test('Gastos rápidos abre com gesto e atualiza o atraso na mudança do dia',asy
   expect(await page.evaluate(()=>Store.getMotorFinanceiro().disponivel)).toBe(500);
   await page.evaluate(()=>{Clock.setOffset(Clock._offset+86400000);window.dispatchEvent(new Event('pageshow'));});
   await expect(row.locator('.ag-badge')).toHaveText('Atrasado');
-  await expect(page.locator('.ag-split')).toContainText('259,00');
+  await expect(page.locator('.ag-balance-grid [data-gasto-filter="atrasado"]')).toContainText('259,00');
   expect(await page.evaluate(()=>Store.movements[1].status)).toBe('pendente');
 });
 
@@ -4519,7 +4527,7 @@ test('Alícia orienta nova foto, aproveita a leitura parcial e só salva com con
   await expect(page.locator('#ocr-v2-review')).toHaveCount(0);
   await page.evaluate(()=>AlicerceIA._mostrarLeituraDocumento('DANFE NFC-e\nSUPERMERCADO CENTRAL\nTOTAL 10,00\nTOTAL 15,00\nEmissão 03/01/2025'));
   await expect(page.locator('#alicerce-assistant-messages')).not.toContainText('Não consegui identificar');
-  await expect(page.locator('#alicerce-assistant-messages')).toContainText('Confira o valor');
+  await expect(page.locator('#ocr-v2-review')).toContainText('Confira valor');
   await expect(page.locator('#ocr-v2-amount')).toHaveValue('');
   await expect(page.locator('#ocr-v2-date')).toHaveValue('2025-01-03');
   await expect(page.locator('#ocr-v2-subcategory')).toHaveValue('mercado');
@@ -4534,7 +4542,7 @@ test('Alícia orienta nova foto, aproveita a leitura parcial e só salva com con
   await expect(page.locator('#ocr-v2-paid-fields')).toBeVisible();
   await page.getByRole('radio',{name:'Em aberto'}).check();
   await expect(page.locator('#ocr-v2-paid-fields')).toBeHidden();
-  const save=page.getByRole('button',{name:'Salvar lançamento'});
+  const save=page.getByRole('button',{name:'Confirmar e salvar'});
   await save.click();
   expect(await page.evaluate(()=>Store.movements.length)).toBe(0);
   await page.locator('#ocr-v2-confirm').check();
@@ -4599,7 +4607,12 @@ test('NFC-e SP consulta só o link autorizado e mantém a leitura local se o por
     await expect(page.locator('#ocr-v2-amount')).toHaveValue(i===0?'43.93':'22.50');
     await expect.poll(()=>page.evaluate(()=>AlicerceIA._photoBusy)).toBe(false);
     if(i===1){
-      await expect(page.locator('#alicerce-assistant-messages')).toContainText('Usei a foto');
+      await expect(page.locator('#ocr-v2-review')).toContainText('Consulta à SEFAZ indisponível');
+    }
+    expect(await page.evaluate(()=>Store.movements.length)).toBe(0);
+    await page.getByRole('button',{name:'Descartar leitura'}).click();
+    await expect(page.locator('#ocr-v2-review')).toHaveCount(0);
+    if(i===1){
       await abrirFerramentasAlicia(page);
       await page.locator('#nfce-session').uncheck();
     }
@@ -4648,7 +4661,7 @@ test('Alícia usa a mesma foto após recusa e pede confirmação da quantidade e
   await page.locator('#ocr-v2-date').fill('2025-01-02');
   await page.getByRole('radio',{name:'Em aberto'}).check();
   await page.locator('#ocr-v2-confirm').check();
-  const save=page.getByRole('button',{name:'Salvar lançamento'});
+  const save=page.getByRole('button',{name:'Confirmar e salvar'});
   await save.click();
   expect(await page.evaluate(()=>Store.movements.length)).toBe(0);
   await page.locator('#nfce-check-repeat').check();

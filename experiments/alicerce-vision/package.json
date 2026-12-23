@@ -4,14 +4,15 @@
   "scripts": {
     "test": "node --test *.test.mjs",
     "prepare-assets": "node prepare-assets.mjs",
-    "build": "npm run prepare-assets && vite build",
+    "build": "npm run prepare-assets && vite build && node verify-build.mjs",
     "dev": "npm run prepare-assets && vite"
   },
   "type": "module",
   "dependencies": {
     "@paddleocr/paddleocr-js": "0.4.2",
     "jsqr": "1.4.0",
-    "onnxruntime-web": "1.24.3"
+    "onnxruntime-web": "1.24.3",
+    "scanic": "1.8.0"
   },
   "devDependencies": {
     "vite": "6.4.1"

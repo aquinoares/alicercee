@@ -40,6 +40,7 @@ const Repository = {
 };
 const context = { AlicerceIA: A, Store, Repository };
 vm.createContext(context);
+vm.runInContext(readFileSync(new URL('../assets/alicia-expense-chat-controller.js',import.meta.url),'utf8'),context);
 vm.runInContext(html.slice(start, end), context, { filename: 'index.html:Alicia-commitment-follow-up' });
 
 const answer = await A._handleCommitmentAlertFollowUp('me avisa 30 minutos antes');
