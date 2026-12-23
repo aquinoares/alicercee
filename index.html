@@ -9023,7 +9023,7 @@ AlicerceIA.processarFoto=async function(input,capturedQR){
       const cancelled=()=>String(Store.userId)!==ownerId||Store.screen!=='assistente';
       try{
         if(status)status.textContent='Alícia está lendo os produtos no aparelho…';
-        engine=await import('/vision-lab/assets/vision-engine.js?v=20261222-v6');
+        engine=await import('/vision-lab/assets/vision-engine.js?v=20261222-runtime-shared');
         const evidence=await engine.analyze(file,t=>{if(status&&!cancelled())status.textContent=t;},{cancelled,requireOffline:true,advanced:true});
         const note=window.AlicerceVisionBridge.fromResult(evidence,fiscal,Store.movements,ownerId);
         if(note&&!cancelled()){
@@ -10871,11 +10871,16 @@ function go(screen,data){
    SECTION 13: RENDER
    ============================================================= */
 /* ALICERCE_CINEMATIC_SPLASH_V1 */
-function alicerceSplashVideo(){
-  var hora = new Date().getHours();
-  if(hora >= 6 && hora < 12) return 'videos/manha.mp4';
+function alicerceSplashVideo(hora=new Date().getHours()){
+  if(hora >= 5 && hora < 12) return 'videos/manha.mp4';
   if(hora >= 12 && hora < 18) return 'videos/tarde.mp4';
   return 'videos/noite.mp4';
+}
+// The backdrop is decorative: only the current period is downloaded.
+// Respect reduced motion and data-saving preferences without hiding login.
+function alicerceLoginVideo(hora){
+  if(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||window.navigator?.connection?.saveData)return '';
+  return '<video id="bgLiving" class="living-bg" autoplay muted loop playsinline preload="metadata"><source src="'+alicerceSplashVideo(hora)+'" type="video/mp4"></video>';
 }
 
 function alicerceSplashEntrar(){
@@ -12085,7 +12090,7 @@ function alicerceRecoveryFeedback(message, erro){
 
 function renderPasswordRecovery(){
   window.__alicerceSplashSeen=true;
-  return '<main class="alicerce-login-flow al-auth-recovery" id="alicerceLoginFlow"><div class="fluxo-container"><div class="living-video-wrap" aria-hidden="true"><video class="living-bg" autoplay muted playsinline loop preload="auto"><source src="'+alicerceSplashVideo()+'" type="video/mp4"></video><div class="living-dim"></div><div class="living-gradient"></div></div>'+
+  return '<main class="alicerce-login-flow al-auth-recovery" id="alicerceLoginFlow"><div class="fluxo-container"><div class="living-video-wrap" aria-hidden="true">'+alicerceLoginVideo()+'<div class="living-dim"></div><div class="living-gradient"></div></div>'+
     '<section class="login" id="loginLiving"><button type="button" class="login-back" onclick="alicerceCancelarRecuperacao()" aria-label="Voltar para entrar">'+icon('back','ico-sm')+'</button><div class="al-auth-brand"><div class="al-auth-brand-orb">'+aliciaOrb()+'</div><span class="al-auth-wordmark">Alicerce</span></div><div class="login-center"><div class="login-card">'+
     '<h1 class="login-title">Defina sua nova senha</h1><p class="login-subtitle">Escolha uma senha de pelo menos 8 caracteres.</p>'+
     '<form class="login-form" id="alicerce-password-recovery-form" onsubmit="event.preventDefault();alicerceSalvarNovaSenha();return false;">'+
@@ -12148,21 +12153,14 @@ function renderLogin(){
     var ativo=i===0;
     grid+='<div class="cal-cell '+(ativo?'active':'inactive')+'"><span class="cal-weekday">'+diasCurto[d.getDay()]+'</span><span class="cal-date">'+d.getDate()+'</span></div>';
   }
-  var hora=hoje.getHours();
-  var tema=hora>=5&&hora<12?'manha':(hora>=12&&hora<18?'tarde':'noite');
   var splashClass='splash'+(window.__alicerceSplashSeen?' hidden':'');
   var loginClass='login'+(window.__alicerceSplashSeen?'':' hidden');
-  var opManha=tema==='manha'?'1':'0';
-  var opTarde=tema==='tarde'?'1':'0';
-  var opNoite=tema==='noite'?'1':'0';
 
   return `
   <main class="alicerce-login-flow" id="alicerceLoginFlow">
     <div class="fluxo-container">
       <div class="living-video-wrap" aria-hidden="true">
-        <video id="bgManha" class="living-bg" autoplay muted loop playsinline preload="auto" style="opacity:${opManha}"><source src="videos/manha.mp4" type="video/mp4"></video>
-        <video id="bgTarde" class="living-bg" autoplay muted loop playsinline preload="auto" style="opacity:${opTarde}"><source src="videos/tarde.mp4" type="video/mp4"></video>
-        <video id="bgNoite" class="living-bg" autoplay muted loop playsinline preload="auto" style="opacity:${opNoite}"><source src="videos/noite.mp4" type="video/mp4"></video>
+        ${alicerceLoginVideo(hoje.getHours())}
         <div class="living-dim"></div>
         <div class="living-gradient"></div>
       </div>
@@ -20967,107 +20965,7 @@ try{
 
 
 
-<script id="alicerce-gastos-limpos-v1">
-/* ALICERCE_GASTOS_LIMPOS_V1: remove o carrossel de categorias da tela Meus gastos. */
-(function () {
-  if (window.__alicerceGastosLimposV1) return;
-  window.__alicerceGastosLimposV1 = true;
 
-  var categoryRx = /explore\s+por\s+categoria|explore\s+by\s+category|explorar\s+por\s+categor[ií]a/i;
-  var swipeRx = /deslize\s+para\s+ver|deslize\s+para\s+explorar|swipe\s+to\s+(?:see|view|explore)|desliza\s+para\s+(?:ver|explorar)/i;
-  var listRx = /lista\s+de\s+compras|shopping\s+list|lancamentos\s+do\s+mes|lançamentos\s+do\s+mês|monthly\s+transactions|movimientos\s+del\s+mes/i;
-  var hintRx = /consulte\s+uma\s+compra\s+tocando\s+nela|tap\s+(?:a\s+)?purchase\s+to\s+view\s+(?:it|details)|consulta\s+una\s+compra\s+toc[aá]ndola/i;
-
-  function textOf(el) {
-    return String(el && (el.innerText || el.textContent) || '').replace(/\s+/g, ' ').trim();
-  }
-
-  function trimCategoryExplorer(root) {
-    var nodes = Array.prototype.slice.call(root.querySelectorAll('*'));
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      if (!root.contains(el)) continue;
-      var ownText = textOf(el);
-      if (!categoryRx.test(ownText) || ownText.length > 100) continue;
-
-      var target = el;
-      var parent = target.parentElement;
-      var depth = 0;
-      while (parent && parent !== root && depth < 8 && !swipeRx.test(textOf(target))) {
-        target = parent;
-        parent = target.parentElement;
-        depth++;
-      }
-      if (!swipeRx.test(textOf(target))) continue;
-
-      /* Sobe apenas ate o bloco imediatamente anterior ao titulo dos lancamentos. */
-      while (parent && depth < 12 && !listRx.test(textOf(parent))) {
-        target = parent;
-        parent = target.parentElement;
-        depth++;
-      }
-
-      var blockText = textOf(target);
-      if (target === root || !categoryRx.test(blockText) || !swipeRx.test(blockText) || listRx.test(blockText)) continue;
-      target.remove();
-      return true;
-    }
-    return false;
-  }
-
-  function tidyExpenseLabels(root) {
-    var lang = String(document.documentElement.lang || 'pt').toLowerCase().slice(0, 2);
-    var newTitle = lang === 'en' ? 'Monthly transactions' : (lang === 'es' ? 'Movimientos del mes' : 'Lançamentos do mês');
-    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
-    var textNodes = [];
-    var node;
-    while ((node = walker.nextNode())) textNodes.push(node);
-
-    for (var i = 0; i < textNodes.length; i++) {
-      var value = textNodes[i].nodeValue;
-      if (!value) continue;
-      if (/lista\s+de\s+compras|shopping\s+list/i.test(value.trim())) {
-        textNodes[i].nodeValue = value.replace(/lista\s+de\s+compras|shopping\s+list/i, newTitle);
-      }
-    }
-
-    /* A instrucao e redundante: os proprios itens ja podem ser tocados. */
-    var elements = Array.prototype.slice.call(root.querySelectorAll('*'));
-    for (var j = 0; j < elements.length; j++) {
-      var item = elements[j];
-      if (!root.contains(item)) continue;
-      var label = textOf(item);
-      if (hintRx.test(label) && label.length < 140 && item.children.length === 0) item.remove();
-    }
-  }
-
-  function clean() {
-    var root = document.getElementById('app');
-    if (!root) return;
-    trimCategoryExplorer(root);
-    tidyExpenseLabels(root);
-  }
-
-  function start() {
-    clean();
-    var root = document.getElementById('app') || document.body;
-    if (!root || !window.MutationObserver) return;
-    var queued = false;
-    var observer = new MutationObserver(function () {
-      if (queued) return;
-      queued = true;
-      Promise.resolve().then(function () {
-        queued = false;
-        clean();
-      });
-    });
-    observer.observe(root, { childList: true, subtree: true });
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
-})();
-</script>
 
 <script id="alicerce-pwa-install">
 (function(){

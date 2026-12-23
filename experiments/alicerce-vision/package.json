@@ -4,7 +4,7 @@
   "scripts": {
     "test": "node --test *.test.mjs",
     "prepare-assets": "node prepare-assets.mjs",
-    "build": "npm run prepare-assets && vite build",
+    "build": "npm run prepare-assets && vite build && node verify-build.mjs",
     "dev": "npm run prepare-assets && vite"
   },
   "type": "module",
