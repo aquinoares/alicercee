@@ -136,15 +136,22 @@
     let st=a._recordContext;
     if(st&&(st.owner!==owner||st.day!==day||now-st.at>10*60*1000||now<st.at))st=a._recordContext=null;
     if(busy(a)){a._recordContext=null;return null;}
-    const q=parse(raw,h);
-    if(!st&&(!q||q.ref&&q.field!=='payment'))return null;
+    const correction=root.AliciaExpenseCorrection;
+    const q=correction?.parse(raw,h,!!st?.key)||parse(raw,h);
+    if(q?.field==='correctionUnsupported')return 'Corrija um dado por vez para eu não confundir valores ou categorias. Nenhuma alteração foi feita.';
+    if(!st&&(!q||q.ref&&q.field!=='payment'&&q.field!=='correction'))return null;
     if(st&&!st.stage&&!q){a._recordContext=null;return null;}
     const rows=candidates(s,h),byKey=new Map(rows.map(r=>[r.key,r]));
     const set=x=>{a._recordContext={owner,day,at:now,...x};};
     const clear=()=>{a._recordContext=null;};
+    function editResult(r,result){
+      if(result.done){clear();return result.text;}
+      set({key:r.key,stage:'edit',edit:result.draft});return result.text;
+    }
     function selected(r,q){
       if(!r){clear();return 'Esse lançamento mudou ou não está mais disponível. Consulte novamente. Não alterei nada.';}
       set({key:r.key,selectedSignature:signature(r)});
+      if(q.field==='correction')return editResult(r,correction.begin(s,r,q.edit,h));
       if(q.field!=='payment')return answer(r,q.field,h);
       if(r.kind!=='bill'||r.status!=='pendente'||r.item.readOnly||r.item.paymentHistory?.length||r.raw.tipo==='cartao')return stateLine(r,h)+'\nNão registrei outro pagamento. Confira ou concilie no lançamento de origem.';
       if(q.statedAmount!=null&&h.core.cents(q.statedAmount)!==r.amount)return stateLine(r,h)+'\nO valor informado não corresponde ao saldo desta conta. Use a conciliação em Gastos para pagamentos parciais ou para corrigir valores.';
@@ -155,6 +162,11 @@
     }
     if(st?.stage){
       if(cancel(n)){clear();return 'Operação cancelada. Nenhum registro foi alterado.';}
+      if(st.stage==='edit'){
+        const r=byKey.get(st.key);
+        if(!r||!correction){clear();return 'O lançamento não está mais disponível. Nenhuma correção foi salva.';}
+        return editResult(r,correction.reply(s,st.edit,raw,h));
+      }
       if(st.stage==='choose'){
         const k=/^\d+$/.test(n)?st.keys[Number(n)-1]:null;
         if(k){const r=byKey.get(k);if(!r||signature(r)!==st.signatures[Number(n)-1]){clear();return 'Esse lançamento mudou. Consulte novamente. Nenhuma alteração foi feita.';}return selected(r,st.query);}
@@ -177,7 +189,7 @@
       }
     }
     if(!q){clear();return null;}
-    if(q.ref){if(!st?.key)return 'Qual lançamento você quer consultar? Diga o nome da conta, compra ou contrato.';const r=byKey.get(st.key);if(q.field==='payment'&&(!r||st.selectedSignature!==signature(r))){clear();return 'O lançamento mudou. Consulte novamente para confirmar o pagamento.';}return selected(r,q);}
+    if(q.ref){if(!st?.key)return 'Qual lançamento você quer consultar? Diga o nome da conta, compra ou contrato.';const r=byKey.get(st.key);if(['payment','correction'].includes(q.field)&&(!r||st.selectedSignature!==signature(r))){clear();return 'O lançamento mudou. Consulte novamente para confirmar o pagamento.';}return selected(r,q);}
     let matches=rows.filter(r=>{
       if(q.kind==='purchase'){if(r.kind!=='purchase'&&!(r.kind==='bill'&&r.source==='movement'&&r.raw?.tipo==='despesa'&&!r.linked))return false;}
       else if(q.kind!==r.kind)return false;

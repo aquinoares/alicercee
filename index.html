@@ -13301,6 +13301,13 @@ function alicercePersistirGastoV3(owner,message){
     if(String(Store.userId)===owner&&(result?.ok===false||result?.semNuvem))showToast('Alteração neste aparelho. Não foi possível confirmar a sincronização na nuvem.');
   }).catch(()=>{if(String(Store.userId)===owner)showToast('Alteração local. Confira a sincronização.');});
 }
+function alicerceAplicarCorrecaoGastoV3(owner,record,patch,learn){
+  if(String(Store.userId)!==owner||!record||record.userId&&String(record.userId)!==owner||!Store.movements.includes(record))return false;
+  Object.assign(record,patch);
+  if(learn&&patch.classificationConfirmed&&record.estabelecimento&&record.descricao)Store.learnCorrection(record.estabelecimento,record.categoria,record.subcategoria,record.descricao);
+  alicercePersistirGastoV3(owner,'Gasto corrigido.');
+  return true;
+}
 function alicerceSalvarGastoV3(form,event){
   event.preventDefault();
   const api=window.AlicerceGastosEditor;if(!api||!form||!Store.userId)return false;
@@ -13313,10 +13320,7 @@ function alicerceSalvarGastoV3(form,event){
   if(changedMoney&&!window.confirm('Salvar a correção? Os totais e o saldo serão recalculados com os dados informados.'))return false;
   const checked=api.edit(Store,request,alicerClassificationPairIsValid,Clock.today(),alicerceDocumentoOCRSuspeito);
   if(!checked.ok){error.textContent=checked.error;return false;}
-  Object.assign(checked.record,checked.patch);
-  const learn=form.elements.learn.checked&&checked.patch.classificationConfirmed&&checked.record.estabelecimento&&checked.record.descricao;
-  if(learn)Store.learnCorrection(checked.record.estabelecimento,checked.record.categoria,checked.record.subcategoria,checked.record.descricao);
-  alicercePersistirGastoV3(owner,'Gasto corrigido.');
+  if(!alicerceAplicarCorrecaoGastoV3(owner,checked.record,checked.patch,form.elements.learn.checked)){error.textContent='O lançamento mudou. Abra a correção novamente.';return false;}
   if(Store.screen==='gastos'){
     const d=checked.patch.status==='pago'?(checked.record.dataPagamento||checked.record.data):checked.record.dataVencimento||checked.record.data;
     Store.screenData={...(Store.screenData||{}),gastosView:'month',month:Number(d.slice(5,7)),year:Number(d.slice(0,4)),movementId:checked.record.id,obligationSource:'movement',gastosCategoria:''};
@@ -21196,7 +21200,8 @@ try{
 </script>
 <script src="/assets/alicia-contract-actions.js?v=20261222-contracts"></script>
 <script src="/assets/alicia-intent-router.js?v=20261222-contracts"></script>
-<script src="/assets/alicia-record-context.js?v=20261222-record-context"></script>
-<script src="/assets/alicia-debt-followup.js?v=20261222-record-context"></script>
+<script src="/assets/alicia-expense-correction.js?v=20261222-expense-correction"></script>
+<script src="/assets/alicia-record-context.js?v=20261222-expense-correction"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261222-expense-correction"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

@@ -1845,6 +1845,13 @@
             var contextual = context.handle(this, stripWakeWord(message), Store, {
               core:root.AlicerceFinanceV2,today:today,parseDate:parseDate,parseMoney:parseMoney,money:formatMoney,
               obligations:overviewRows,
+              editor:root.AlicerceGastosEditor,
+              categories:typeof ALICERCE_CATEGORIES!=='undefined'?ALICERCE_CATEGORIES:null,
+              validPair:typeof alicerClassificationPairIsValid==='function'?alicerClassificationPairIsValid:null,
+              suspicious:typeof alicerceDocumentoOCRSuspeito==='function'?alicerceDocumentoOCRSuspeito:null,
+              categoryLabel:c=>typeof Interpreter!=='undefined'?Interpreter.catDisplay(c):c,
+              subcategoryLabel:s=>typeof Interpreter!=='undefined'?Interpreter.subDisplay(s):s,
+              apply:(record,patch)=>typeof alicerceAplicarCorrecaoGastoV3==='function'&&alicerceAplicarCorrecaoGastoV3(String(Store.userId),record,patch,false),
               settle:function(item,paidDate){
                 var core=root.AlicerceFinanceV2;
                 var fresh=overviewRows().find(r=>r.key===item.key);
