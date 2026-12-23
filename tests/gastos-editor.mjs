@@ -1,3 +1,4 @@
+import { readAlicerceSource } from './source-fixtures.mjs';
 import assert from 'node:assert/strict';
 import '../assets/alicerce-finance-v2.js';
 import '../assets/alicerce-gastos-editor.js';
@@ -70,7 +71,7 @@ console.log('Expense editor: categories, review hints, correct totals, missing r
 assert.equal(E.review({...base,subcategoria:'mototaxi',dataPagamento:undefined},valid).label,'Data de pagamento a conferir');
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const html=readAlicerceSource();
 const begin=html.indexOf('const Repository={'),end=html.indexOf('  async cloudSet(uid,store,data){',begin);
 assert.ok(begin>=0&&end>begin);
 const ctx={localStorage:{setItem(){}},writes:[],gates:[]};vm.createContext(ctx);

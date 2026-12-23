@@ -1,3 +1,4 @@
+import { readAlicerceSource } from './source-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import '../assets/alicerce-classification-rules.js';
 import '../assets/alicerce-finance-v2.js';
 import '../assets/alicerce-documents-v2.js';
 
-const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const html=readAlicerceSource();
 const extract=(start,end)=>{
   const i=html.indexOf(start),j=html.indexOf(end,i+start.length);
   assert.ok(i>=0&&j>i, start);

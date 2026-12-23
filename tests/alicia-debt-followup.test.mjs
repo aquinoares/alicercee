@@ -1,3 +1,4 @@
+import { readAlicerceSource } from './source-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -5,7 +6,7 @@ import testCase from 'node:test';
 
 const source = readFileSync(new URL('../assets/alicia-debt-followup.js', import.meta.url), 'utf8');
 
-const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const indexHtml = readAlicerceSource();
 
 testCase('o script principal do Alicerce continua sintaticamente válido após a integração da Alicia', () => {
   const marker = "var confidenceLabel=String(interpretation.confidence||'').toLowerCase();";

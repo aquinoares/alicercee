@@ -1,3 +1,4 @@
+import { readAlicerceSource } from './source-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -66,7 +67,7 @@ test('bloqueia total e data de nota com itens, data de pagamento separada e stat
   assert.equal(editor.start(inconsistent,inconsistent.movements[0]),null);
 });
 
-const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const html=readAlicerceSource();
 function harness(row={...original},cards=[{id:'n',nome:'Banco A'},{id:'b',nome:'Banco B',fechamento:20,vencimento:10}]){
   const store={...storeFor(row),cards,_uid:()=> 'token',saves:0,
     addInstallment(i){this.installments.push(i);return i;},save(){this.saves++;}};
@@ -76,7 +77,7 @@ function harness(row={...original},cards=[{id:'n',nome:'Banco A'},{id:'b',nome:'
   const ctx={AlicerceIA:assistant,window:scope,Store:store,fmtMoney:String,formatDateBR:String,
     alicerClassificationPairIsValid:valid,alicerceDocumentoOCRSuspeito:()=>false,Clock:{today:()=>today},
     Repository:{set(owner,key,rows){writes.push({owner,key,rows:JSON.parse(JSON.stringify(rows))});return Promise.resolve({ok:true});}},showToast(){}};
-  vm.runInNewContext(html.slice(html.indexOf('AlicerceIA._tratarEdicao='),html.indexOf('function alicerceAgenda(')),ctx);
+  vm.runInNewContext(readFileSync(new URL('../assets/alicia-expense-chat-controller.js',import.meta.url),'utf8')+'\nalicerceInstallExpenseChatController(AlicerceIA);',ctx);
   vm.runInNewContext(html.slice(html.indexOf('function alicercePersistirGastoV3('),html.indexOf('function alicerceSalvarGastoV3(')),ctx);
   vm.runInNewContext(html.slice(html.indexOf('function vencimentoCompraCartao'),html.indexOf('function salvarGastoCreditoCartao')),ctx);
   return {store,assistant,responses,writes,row};
