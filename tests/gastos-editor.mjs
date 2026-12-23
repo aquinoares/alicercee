@@ -243,3 +243,78 @@ assert.equal(router.infer('Paguei a parcela do financiamento',ch)?.kind==='finan
 wrappedAssistant._documentDraftV2=null;intentCore.Store=cs;intentCore.alicerceRegistrarContrato=ch.registerContract;intentCore.alicerceRegistrarSeguro=ch.registerPolicy;
 assert.match(await wrappedAssistant.enviarMensagem('Financiei uma moto'),/banco ou instituição/);assert.match(await wrappedAssistant.enviarMensagem('cancelar'),/cancelado/);assert.equal(cs.saves,5);
 console.log('Shared fixed-contract writers: remaining obligations, confirmed original payment date, exact insurance cents, duplicate protection, unsupported and inquiry guards, conversation entry.');
+
+// Record context: exercise the actual installed chat wrapper with account-scoped live records.
+vm.runInContext(readFileSync(new URL('../assets/alicia-record-context.js',import.meta.url),'utf8'),intentCore);
+const ctxLedger={
+  userId:'qa',lang:'pt',saves:0,save(){this.saves++;},cards:[],insurance:[],consortium:[],
+  financing:[{id:'fin',userId:'qa',bem:'Moto',instituicao:'Banco',valorFinanciado:12000,totalParcelas:3,parcelasPagasInformadas:2,situacao:'ativo'}],
+  loans:[{id:'lj',userId:'qa',pessoa:'João',tipo:'emprestei',valorTotal:200,parcelas:2,status:'ativo'},{id:'foreign',userId:'outro',pessoa:'Segredo',tipo:'emprestei',valorTotal:999,parcelas:1}],
+  movements:[
+    {id:'mercado',userId:'qa',tipo:'despesa',descricao:'Mercado Paraná',estabelecimento:'Paraná',valor:99.93,data:'2026-12-20',status:'pago',categoria:'comida',subcategoria:'supermercado',forma:'debito'},
+    {id:'internet',userId:'qa',tipo:'despesa',descricao:'Internet Fibra',valor:80,data:'2026-12-30',dataVencimento:'2026-12-30',status:'pendente',naturezaFinanceira:'divida'},
+    {id:'foreign-m',userId:'outro',tipo:'despesa',descricao:'Compra Segredo',valor:1000,data:'2026-12-22',status:'pago'}
+  ],
+  commitments:[
+    {id:'energia1',userId:'qa',tipo:'conta',descricao:'Energia',valor:120,data:'2026-12-25',status:'pendente'},
+    {id:'energia2',userId:'qa',tipo:'conta',descricao:'Energia',valor:155,data:'2027-01-25',status:'pendente'},
+    {id:'agua',userId:'qa',tipo:'conta',descricao:'Água',valor:50,data:'2026-12-30',status:'pendente'}
+  ],
+  installments:[
+    {id:'l1',userId:'qa',loanId:'lj',tipo:'receber',descricao:'João',valor:100,data:'2026-12-20',parcelaAtual:1,parcelas:2,status:'pago',dataPagamento:'2026-12-20'},
+    {id:'l2',userId:'qa',loanId:'lj',tipo:'receber',descricao:'João',valor:100,data:'2027-01-20',parcelaAtual:2,parcelas:2,status:'pendente'},
+    {id:'f3',userId:'qa',financingId:'fin',tipo:'financiamento',descricao:'Financiamento: Moto',valor:700,data:'2027-01-30',parcelaAtual:3,parcelas:3,status:'pendente'},
+    {id:'card1',userId:'qa',tipo:'cartao',descricao:'Loja X',compraId:'purchase1',cardId:'c1',valor:40,dataCompra:'2026-12-20',data:'2027-01-30',parcelaAtual:1,parcelas:2,status:'pendente'},
+    {id:'card2',userId:'qa',tipo:'cartao',descricao:'Loja X',compraId:'purchase1',cardId:'c1',valor:40,dataCompra:'2026-12-20',data:'2027-02-28',parcelaAtual:2,parcelas:2,status:'pendente'}
+  ],
+  addMovement(m){const row={...m,id:'context-'+(++seq),userId:this.userId};this.movements.push(row);this.save();return row;}
+};
+intentCore.Store=ctxLedger;
+const chat=async msg=>String(await wrappedAssistant.enviarMensagem(msg));
+assert.match(await chat('Me mostre a conta da internet'),/Internet Fibra.*80[,.]00/s);
+assert.match(await chat('E quando vence?'),/30\/12\/2026/);
+assert.match(await chat('Paguei essa conta ontem'),/Confirma registrar o pagamento integral em 21\/12\/2026/);
+assert.equal(ctxLedger.saves,0);
+assert.match(await chat('Paguei a energia também'),/Responda confirmar/);
+assert.equal(ctxLedger.saves,0);
+assert.match(await chat('confirmar'),/Pagamento de Internet Fibra registrado/);
+assert.equal(ctxLedger.saves,1);assert.equal(ctxLedger.movements.length,3);assert.equal(ctxLedger.movements[1].dataPagamento,'2026-12-21');assert.equal(ctxLedger.movements[1].dataVencimento,'2026-12-30');
+assert.match(await chat('Paguei a internet ontem'),/Não registrei outro pagamento/);assert.equal(ctxLedger.saves,1);
+assert.match(await chat('Me mostre a compra do Mercado Paraná'),/99[,.]93/);
+assert.match(await chat('E a categoria?'),/comida \/ supermercado/);
+assert.match(await chat('Qual foi a forma de pagamento?'),/debito/);
+assert.match(await chat('Me mostre a compra da Loja X'),/80[,.]00.*não confirma quitação/s);
+assert.match(await chat('Quanto falta do empréstimo do João?'),/1 parcela\(s\) em aberto.*100[,.]00/s);
+assert.match(await chat('E quando vence?'),/20\/01\/2027/);
+assert.match(await chat('Quanto falta do financiamento da moto?'),/700[,.]00 de parcelas restantes/);
+assert.match(await chat('Me mostre a conta de energia'),/Encontrei 2 lançamentos/);
+assert.match(await chat('2'),/155[,.]00/);
+assert.match(await chat('Paguei essa conta'),/Em que dia/);
+assert.match(await chat('ontem'),/Confirma/);
+ctxLedger.commitments[1].valor=160;
+assert.match(await chat('confirmar'),/conta mudou/);assert.equal(ctxLedger.saves,1);
+assert.match(await chat('Me mostre a conta de energia de R$ 120'),/120[,.]00/);
+assert.match(await chat('Paguei essa conta ontem'),/Confirma/);
+assert.match(await chat('cancelar'),/Nenhum registro/);assert.equal(ctxLedger.saves,1);
+ctxLedger.movements.push({id:'water-payment',userId:'qa',tipo:'despesa',descricao:'Água',valor:50,data:'2026-12-21',status:'pago'});
+assert.match(await chat('Paguei a conta de água ontem'),/Confirma/);
+assert.match(await chat('confirmar'),/pode corresponder/);assert.equal(ctxLedger.saves,1);assert.equal(ctxLedger.commitments[2].status,'pendente');
+assert.match(await chat('Me mostre o empréstimo Segredo'),/Não encontrei/);
+assert.match(await chat('Me mostre a compra Segredo'),/Não encontrei/);
+assert.match(await chat('Me mostre a conta da internet'),/Internet Fibra/);
+ctxLedger.userId='outro';assert.doesNotMatch(await chat('E quando vence?'),/Internet Fibra|30\/12\/2026/);assert.equal(wrappedAssistant._recordContext,null);assert.equal(ctxLedger.saves,1);ctxLedger.userId='qa';
+assert.match(await chat('Me mostre a conta da internet'),/Internet Fibra/);
+wrappedAssistant._documentDraftV2={};assert.equal(await chat('Paguei essa conta ontem'),'original');wrappedAssistant._documentDraftV2=null;
+assert.equal(ctxLedger.saves,1);
+assert.match(await chat('Paguei essa conta ontem'),/Qual lançamento/);
+console.log('Context: account isolation, real wrapper, named records, ambiguity, card purchase grouping, confirmed payment, changed records, and duplicate reconciliation.');
+assert.match(await chat('Me mostre a conta de energia de 25/12/2026'),/120[,.]00/);
+assert.match(await chat('Essa conta está paga?'),/Em aberto/);
+assert.match(await chat('Quando vence essa conta?'),/25\/12\/2026/);
+wrappedAssistant._recordContext.at-=11*60*1000;
+assert.match(await chat('Paguei essa conta ontem'),/Qual lançamento/);
+assert.equal(ctxLedger.saves,1);
+assert.match(await chat('Me mostre o financiamento da moto'),/700[,.]00/);
+ctxLedger.installments.splice(ctxLedger.installments.findIndex(r=>r.id==='f3'),1);
+assert.match(await chat('Quanto falta?'),/histórico de parcelas completo/);
+assert.equal(ctxLedger.saves,1);
