@@ -10927,9 +10927,9 @@ function renderHeader(){
   return '<div class="header"><button class="header-btn" onclick="toggleMenu()" aria-label="Menu">'+icon('menu')+'</button><div class="logo-text">'+t('app')+'</div><div style="display:flex;align-items:center;gap:4px"><button class="header-btn" onclick="go(\'add\')" aria-label="Adicionar">'+icon('plus')+'</button><button class="header-btn" style="position:relative" onclick="go(\'alerts\')" aria-label="'+t('alerta')+'">'+icon('bell')+b+'</button></div></div>';
 }
 function renderBottomNav(){
-  const screens=['home','gastos','cartoes','emprestimos','calendario'];
+  const screens=['home','gastos','emprestimos','calendario'];
   return '<div class="bottom-nav">'+screens.map(s=>{
-    const ico=s==='home'?'home':s==='gastos'?'gastos':s==='cartoes'?'cartoes':s==='emprestimos'?'emprestimos':'calendario';
+    const ico=s==='home'?'home':s==='gastos'?'gastos':s==='emprestimos'?'emprestimos':'calendario';
     return '<button class="bottom-nav-item'+((Store.screen===s||(Store.screen==='assistente'&&s==='home'))?' active':'')+'" onclick="go(\''+s+'\')" aria-label="'+t(s)+'">'+icon(ico)+'<span>'+t(s)+'</span></button>';
   }).join('')+'</div>';
 }
@@ -11184,9 +11184,9 @@ function renderMenu(){
     const lang=Store.lang||'pt';
     const labels=lang==='en'?['Finances','Services','Account','Menu','Close menu']:lang==='es'?['Finanzas','Servicios','Cuenta','Menú','Cerrar menú']:['Finanças','Serviços','Minha conta','Menu','Fechar menu'];
     const groups=[
-      {title:labels[0],items:[{id:'home',label:t('home'),icon:'home'},{id:'visao',label:t('visaoFinanceira'),icon:'visao'},{id:'assistente',label:'Alicia',orb:true},{id:'gastos',label:t('gastos'),icon:'gastos'},{id:'cartoes',label:t('cartoes'),icon:'cartoes'},{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'emprestimos',label:t('emprestimos'),icon:'emprestimos'},{id:'calendario',label:t('calendario'),icon:'calendario'},{id:'add',label:t('add'),icon:'add'}]},
-      {title:labels[1],items:[{id:'planos',label:lang==='en'?'Plans':lang==='es'?'Planes':'Planos',icon:'trend'},{id:'indicacoes',label:'Indique e ganhe',icon:'whatsapp'},{id:'atualizacoes',label:lang==='en'?'Updates':lang==='es'?'Actualizaciones':'Atualizações',icon:'bell'},{id:'trafego',label:t('trafegoClientes'),icon:'megafone',trafego:true}]},
-      {title:labels[2],items:[{id:'config',label:t('config'),icon:'config'},{id:'conta',label:t('minhaConta'),icon:'conta'},{id:'politicas',label:t('alPolMenu'),icon:'shield'}]}
+      {title:labels[0],items:[{id:'home',label:t('home'),icon:'home'},{id:'visao',label:t('visaoFinanceira'),icon:'visao'},{id:'assistente',label:'Alicia',orb:true},{id:'gastos',label:t('gastos'),icon:'gastos'},{id:'emprestimos',label:t('emprestimos'),icon:'emprestimos'},{id:'calendario',label:t('calendario'),icon:'calendario'},{id:'add',label:t('add'),icon:'add'}]},
+      {title:labels[1],items:[{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'planos',label:lang==='en'?'Plans':lang==='es'?'Planes':'Planos',icon:'trend'},{id:'indicacoes',label:'Indique e ganhe',icon:'whatsapp'},{id:'trafego',label:t('trafegoClientes'),icon:'megafone',trafego:true}]},
+      {title:labels[2],items:[{id:'config',label:t('config'),icon:'config'},{id:'conta',label:t('minhaConta'),icon:'conta'},{id:'politicas',label:t('alPolMenu'),icon:'shield'},{id:'atualizacoes',label:lang==='en'?'Updates':lang==='es'?'Actualizaciones':'Atualizações',icon:'bell'}]}
     ];
     if(alicerceAdminPermitido())groups[2].items.push({id:'admin',label:'Painel Administrativo',icon:'config'});
     alicerceAdminSincronizarEmail();

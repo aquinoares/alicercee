@@ -1710,6 +1710,10 @@ test('Menu premium organiza acessos e abre Alicia pelo símbolo orbital', async 
   await prepararTelaSemNuvem(page, 'home');
   await page.evaluate(function () { renderMenu(); if(!document.getElementById('menu-panel').classList.contains('open'))toggleMenu(); });
   await expect(page.locator('#menu-panel .al-menu-group')).toHaveCount(3);
+  await expect(page.locator('#menu-panel .menu-item').filter({hasText:/^Cart(?:ões|oes)$/i})).toHaveCount(0);
+  await expect(page.locator('.bottom-nav-item').filter({hasText:/^Cart(?:ões|oes)$/i})).toHaveCount(0);
+  await expect(page.locator('#menu-panel .tf-menu-entry')).toBeVisible();
+  await expect(page.locator('#menu-panel .menu-item').filter({hasText:'Meus benefícios'})).toBeVisible();
   await expect(page.locator('#menu-panel .al-menu-close')).toBeVisible();
   const entry=page.locator('#menu-panel button.menu-item').filter({hasText:/^Alicia/});
   await expect(entry.locator('.alicia-orb')).toBeVisible();
