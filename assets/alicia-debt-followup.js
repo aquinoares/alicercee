@@ -1568,6 +1568,8 @@
     if (prior && prior.owner === Store.userId && prior.day === today() && /^e ate (?:o )?(?:dia )?\d/.test(n))
       raw = 'Tenho R$ ' + prior.amount.toFixed(2).replace('.',',') + ' ' + raw.replace(/^e\s+/i,'') + '. Vai dar?';
     if(!assistant._pendingExpenseDraft&&!assistant._pendingFinancialReview&&!assistant._pendingExpenseEdit){
+      if(typeof aliciaHorizonte==='function'&&/^(?:(?:o )?que preciso conferir|(?:ha|tem) (?:alguma )?inconsistencias?|conferir contas)$/.test(n))
+        return aliciaHorizonte(Store.getMotorFinanceiro(),30,{review:true});
       const horizon=n.match(/\b(7|30|90) dias\b/);
       const follow=assistant._horizonOwner===Store.userId&&assistant._horizonDay===today()&&/^e (?:em |nos proximos |para )?(7|30|90) dias$/.test(n);
       assistant._horizonOwner=null;

@@ -191,7 +191,17 @@
     }
     day(asOf);
     const ledger=snapshot(store,asOf);
-    if(detail)detail.incomplete=ledger.issues.some(i=>['invalid-amount','duplicate-id','missing-id'].includes(i.code))||ledger.rows.some(r=>r.status==='indefinido'||r.status==='pendente'&&!r.dueDate);
+    if(detail){
+      const checks=detail.checks=new Set();
+      const labels={
+        'invalid-amount':'valor inválido','duplicate-id':'registro repetido','missing-id':'registro sem identificação',
+        'ambiguous-payment-link':'pagamento com vários vínculos','linked-overpayment':'pagamento acima da dívida',
+        'linked-payment-status':'dívida quitada com status divergente','future-paid-date':'pagamento com data futura',
+        'unconfirmed-status':'situação de pagamento indefinida'
+      };
+      for(const issue of ledger.issues)if(labels[issue.code])checks.add(labels[issue.code]);
+      if(ledger.rows.some(r=>r.status==='pendente'&&!r.dueDate))checks.add('conta sem vencimento');
+    }
     for (const bill of ledger.rows) {
       if (bill.status === 'pendente' && bill.dueDate && bill.dueDate <= end)
         day(bill.dueDate < asOf ? asOf : bill.dueDate).bills.push(bill);
@@ -238,8 +248,9 @@
     const start=known?Math.round(motor.disponivel*100):0,info={};
     const f=forecast(store,day,end,start,info);
     if(!f)return null;
-    const incomplete=!!(info.incomplete||motor.position?.missingSchedules);
-    return {end,due:info.due,income:f.incomeCents,incomplete,known:!!known,
+    if(motor.position?.missingSchedules)info.checks.add('parcelas sem calendário');
+    const checks=Array.from(info.checks),incomplete=checks.length>0;
+    return {checks,end,due:info.due,income:f.incomeCents,incomplete,known:!!known,
       gap:known&&!incomplete?f.firstGap:null,withoutIncome:known&&!incomplete?Math.max(0,info.due-start):null};
   }
   function monthlyProjection(store,year,monthNumber,asOf){

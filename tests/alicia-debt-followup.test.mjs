@@ -1121,6 +1121,18 @@ testCase('Horizonte por data, saldo antigo, cenários, isolamento e memória de 
   ref.date=day;
   Store.movements.push(bill('d',''));
   assert.equal(read().incomplete,true);
+  const check=()=>api.handleMessage(a,'O que preciso conferir?');
+  assert.match(check(),/sem vencimento/);
+  Store.movements=[bill('a',day),{...bill('p',day,100),status:'pago',obligationMovementId:'a'}];
+  assert.equal(read().due,40000);
+  assert.match(check(),/Nenhuma inconsistência/);
+  Store.movements[1].valor=501;
+  assert.match(check(),/acima da dívida/);
+  assert.equal(read().withoutIncome,null);
+  Store.movements=[bill('a',day),bill('a',day),bill('a',day)];
+  assert.equal(check().split('registro repetido').length,2);
+  Store.movements.pop();Store.movements.pop();
+  assert.match(api.handleMessage(a,'Há inconsistências?'),/Nenhuma inconsistência/);
   assert.equal(api.parseDate('daqui a quinze dias'),'2026-11-19');
   Store.movements=['08','09','10'].map(k=>({...bill(k,'2026-'+k+'-03'),status:'pago'}));
   assert.match(api.handleMessage(a,'Quais contas esqueci?'),/internet/i);
