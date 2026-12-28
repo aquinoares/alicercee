@@ -1136,3 +1136,50 @@ testCase('Orçamento gzip da tela principal, motor e acompanhamento de dívidas'
   // Permite pequenas variações entre versões do compressor.
   assert.ok(size<=385000,'Revise o tamanho comprimido dos três arquivos: '+size);
 });
+
+testCase('Rascunho só volta por pedido, na mesma conta e no mesmo dia',()=>{
+  const map=new Map(),storage={setItem:(k,v)=>map.set(k,v),getItem:k=>map.get(k)||null,removeItem:k=>map.delete(k)};
+  const build=()=>{const c=createContext();c.sandbox.sessionStorage=storage;return c};
+  const first=build(),ask=(c,q)=>c.api.handleMessage(c.AlicerceIA,q);
+  ask(first,'Tenho uma conta antiga de energia de R$ 150,00 que venceu em 20/10');
+  assert.equal(map.size,1);
+  const c=build();c.Store.userId='outro';
+  assert.match(ask(c,'retomar conta'),/Não há/);
+  c.Store.userId='user-test';
+  assert.match(ask(c,'retomar conta'),/150,00/);
+  assert.equal(c.Store.saveCalls,0);
+  assert.match(ask(c,'em aberto'),/Cadastrei/);
+  assert.equal(map.size,0);
+  ask(first,'descartar rascunho');
+  ask(first,'Tenho uma conta antiga de energia de R$ 150,00 que venceu em 20/10');
+  const next=build();next.sandbox.Clock.today=()=>'2026-11-05';
+  assert.match(ask(next,'retomar conta'),/Não há/);
+  assert.equal(map.size,0);
+});
+
+testCase('Chat não duplica saída semelhante nem quita valor diferente',()=>{
+  const {sandbox,Store,AlicerceIA:a,api}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  Store.commitments.push({id:'net',tipo:'compromisso',naturezaFinanceira:'divida',descricao:'Internet',valor:100,data:'2026-11-03',status:'pendente',paymentStatus:'pendente'});
+  const ask=q=>{a._pendingPaymentCheck={key:'commitment:net'};return api.handleMessage(a,q)};
+  assert.match(ask('Paguei 50 hoje'),/difere/);
+  Store.movements.push({id:'p',tipo:'despesa',descricao:'Internet',data:'2026-11-04',valor:100,status:'pago'});
+  assert.match(ask('Sim, paguei hoje'),/saída parecida/);
+  assert.equal(Store.commitments[0].status,'pendente');
+  assert.equal(Store.movements.length,1);
+  assert.equal(Store.saveCalls,0);
+});
+
+testCase('Valor isolado não vira dia de vencimento e limpar descarta a memória',()=>{
+  const {sandbox,AlicerceIA:a,api}=createContext();
+  const map=new Map();
+  sandbox.sessionStorage={setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k),getItem:k=>map.get(k)};
+  const ask=q=>api.handleMessage(a,q);
+  ask('Tenho uma conta antiga de luz');
+  assert.match(ask('25'),/vencimento/);
+  assert.equal(a._pendingDebtDraft.amount,25);
+  assert.ok(!a._pendingDebtDraft.dueDate);
+  a.clearDebtDraft();
+  assert.equal(map.size,0);
+  assert.equal(a._pendingDebtDraft,null);
+});

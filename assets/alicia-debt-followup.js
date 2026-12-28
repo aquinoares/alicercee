@@ -27,7 +27,25 @@
     return 'Boa noite';
   }
 
+  function keepDraft(d){
+    if(!Store.userId)return;
+    try{
+      const key='alicia:debt:1:'+Store.userId;
+      if(d===null)return root.sessionStorage.removeItem(key);
+      if(d)return root.sessionStorage.setItem(key,JSON.stringify({day:today(),d}));
+      const v=JSON.parse(root.sessionStorage.getItem(key));
+      if(!v)return;
+      const r=v.d;
+      if(v.day===today()&&r&&typeof r.description==='string'&&r.description.length<=200&&!/[<>]/.test(r.description)
+        &&(r.amount===null||Number.isFinite(r.amount)&&r.amount>0&&r.amount<=1e7)
+        &&(!r.dueDate||validIso(r.dueDate))&&(!r.paidDate||validIso(r.paidDate))
+        &&['','pendente','pago','indefinido'].includes(r.paymentStatus)&&debtFollowupQuestion(r))return r;
+      root.sessionStorage.removeItem(key);
+    }catch{}
+  }
   function nextConversationPrompt(assistant) {
+    if(assistant._pendingDebtDraft)return debtFollowupQuestion(assistant._pendingDebtDraft);
+    if(keepDraft())return 'Há uma conta por concluir. Diga “retomar conta” ou “descartar rascunho”.';
     if (assistant._pendingFinancialReview) return 'Quando quiser, me conte para que foi o gasto que estamos revisando.';
     if (assistant._pendingExpenseEdit) return 'Quer continuar a correção daquele gasto?';
     var draft = assistant._pendingExpenseDraft;
@@ -883,6 +901,7 @@
   }
 
   function cancelDraft(assistant) {
+    if(assistant._pendingDebtDraft)keepDraft(null);
     assistant._pendingDebtDraft = null;
     assistant._pendingAppointmentDraft = null;
     return 'Tudo bem. Cancelei essa etapa. Nenhum dado foi alterado.';
@@ -911,7 +930,12 @@
       (created.hora ? ' às ' + created.hora : '') + '. Ele já está no seu calendário.';
   }
 
-  function handleDebt(assistant, message) {
+  function handleDebt(assistant,message){
+    const reply=fillDebt(assistant,message);
+    keepDraft(assistant._pendingDebtDraft||null);
+    return reply;
+  }
+  function fillDebt(assistant, message) {
     var draft = assistant._pendingDebtDraft;
     if (!draft) draft = startDebtDraft(message);
     else {
@@ -919,6 +943,10 @@
       if (!draft.description) {
         var candidate = raw.replace(/^\s*(?:e|é|a conta e|a conta é|chama-se)\s+/i, '').trim();
         if (candidate && !parseMoney(candidate) && !parseDate(candidate)) draft.description = candidate;
+      }
+      if(draft.description&&draft.amount===null&&/^\d{1,8}(?:[.,]\d{1,2})?$/.test(raw.trim())){
+        draft.amount=parseMoney('R$ '+raw.trim());
+        return debtFollowupQuestion(draft)||finishDebt(assistant,draft);
       }
       if (draft.amount === null) draft.amount = parseMoney(raw);
       var neededDue=!draft.dueDate;
@@ -948,6 +976,9 @@
     assistant._pendingDebtDraft = draft;
     var question = debtFollowupQuestion(draft);
     if (question) return question;
+    return finishDebt(assistant,draft);
+  }
+  function finishDebt(assistant,draft){
     if (!Store.userId) return 'Entre na sua conta para eu guardar essa conta antiga no seu histórico financeiro.';
     // Exact name + original due date identifies a possible duplicate. Never
     // register a second debt or second payment just because the same bill is mentioned.
@@ -995,6 +1026,13 @@
     var yes = /^(sim|sim paguei|paguei|pagamos|pagou|conseguimos|consegui|foi pago|foi paga|ja paguei|quitado|quitada|pago|paga)$/.test(n) ||
       /\b(paguei|pagamos|a casa pagou|conseguimos pagar|consegui pagar|foi pago|foi paga|ja quitamos|ja quitei)\b/.test(n);
     var intent = paymentIntent(message);
+    if((yes||intent==='pago')&&(message.includes('?')||/\b(?:talvez|acho|nao sei|pretendo)\b/.test(n)))return 'Você confirma o pagamento? Nenhuma alteração foi feita.';
+    const number=String(message).match(/\b(?:paguei|pagamos|quitei)\s+(?:R\$\s*)?(\d+(?:[.,]\d+)*)(?![\d.,/:-])/i);
+    const stated=parseMoney(message)??(number?parseMoney('R$ '+number[1]):null);
+    if(!no&&(yes||intent==='pago')&&(number||stated!==null)&&(!stated||Math.round(stated*100)!==Math.round(item.amount*100))){
+      assistant._pendingPaymentCheck=null;
+      return 'O valor informado difere do saldo em aberto de '+formatMoney(item.amount)+'. Confira em Gastos → Registrar pagamento. Nada foi alterado.';
+    }
     if (partial || intent === 'parcial') {
       if (window.AlicerceFinanceV2 && window.AlicerceFinanceV2.paymentTarget(Store,item.source,item.id,today())) {
         assistant._pendingPaymentCheck = null;
@@ -1035,6 +1073,12 @@
       if (item.paymentHistory && item.paymentHistory.length) {
         assistant._pendingPaymentCheck = null;
         return 'Esta conta já tem pagamento vinculado. Restam ' + formatMoney(item.amount) + '. Use Registrar ou conciliar pagamento na Visão Financeira para quitar somente o restante. Não registrei outra saída.';
+      }
+      const candidates=root.AlicerceFinanceV2?.paymentCandidates?.(Store,item.source,item.id,today())||[];
+      if(candidates.length){
+        assistant._pendingPaymentCheck=null;
+        const first=candidates[0];
+        return 'Já existe uma saída parecida de '+formatMoney(first.amountCents/100)+' em '+formatDate(first.date)+'. Confira em Gastos → Registrar pagamento antes de vincular. Não registrei outra saída.';
       }
       try {
         markPaid(item, paidDate);
@@ -1444,6 +1488,15 @@
     if (!raw) return null;
     var n = normalize(stripWakeWord(raw));
 
+    if(n==='descartar rascunho'&&(assistant._pendingDebtDraft||keepDraft())){
+      assistant._pendingDebtDraft=null;keepDraft(null);return 'Rascunho da conta descartado.';
+    }
+    if(n==='retomar conta'&&!assistant._pendingPaymentCheck&&!assistant._pendingAppointmentDraft){
+      const d=assistant._pendingDebtDraft||keepDraft();
+      if(!d)return 'Não há rascunho de conta nesta aba hoje.';
+      assistant._pendingDebtDraft=d;
+      return [d.description,d.amount&&formatMoney(d.amount),d.dueDate&&formatDate(d.dueDate),debtFollowupQuestion(d)].filter(Boolean).join(' · ');
+    }
     var prior = assistant._planningTurn;
     assistant._planningTurn = null;
     var review = reviewBill(assistant, n, raw);
@@ -1823,6 +1876,9 @@
   function install() {
     if (typeof Store === 'undefined' || typeof AlicerceIA === 'undefined') return false;
     Store.getDebtStatusOverview = getOverview;
+    AlicerceIA.clearDebtDraft=function(){
+      keepDraft(null);this._pendingDebtDraft=null;this._pendingPaymentCheck=null;this._paymentReview=null;
+    };
 
     var originalReset = AlicerceIA._resetUser;
     if (typeof originalReset === 'function' && !originalReset._aliciaFollowupWrapped) {
