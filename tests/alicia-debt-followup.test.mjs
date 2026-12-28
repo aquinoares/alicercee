@@ -1465,3 +1465,57 @@ testCase('Chat mantém aluguel e internet após erro de digitação e troca de p
   Store.userId='outra';assert.equal(await ask('desse mês?'),'fallback');
   assert.equal(Store.saveCalls,0);
 });
+
+testCase('Conversa com Groq simulado transmite filtros mínimos e relê o mês localmente',async()=>{
+  const {sandbox:s,Store,api,AlicerceIA:ai}=createContext();
+  Store.screen='assistente';
+  Store.movements=[{id:'a',tipo:'despesa',descricao:'Internet Loja Privada',valor:233.54,status:'pendente',data:'2026-10-18'}];
+  for(const file of ['alicerce-finance-v2','alicia-conversa'])vm.runInContext(readFileSync(new URL('../assets/'+file+'.js',import.meta.url),'utf8'),s);
+  vm.runInContext(indexHtml.slice(indexHtml.indexOf('function aliciaHorizonte('),indexHtml.indexOf('function cashBalanceSummary(')),s);
+  Store.getMotorFinanceiro=()=>({saldoInformado:false});
+  let reply,request,body,count=0;
+  const server={AbortSignal,process:{env:{GROQ_API_KEY:'test',ALICIA_PILOT_UID:Store.userId}},
+    fetch:async(url,opts)=>{
+      if(url.includes('/auth/'))return {ok:true,json:async()=>({id:'user-test'})};
+      count++;
+      const payload=JSON.parse(opts.body);
+      request=JSON.parse(payload.messages[1].content);
+      assert.doesNotMatch(opts.body,/233|Loja Privada|user-test|segredo/);
+      return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify(reply)}}]})};
+    }};
+  vm.runInNewContext(readFileSync(new URL('../api/alicia-groq.js',import.meta.url),'utf8').replace('export default ',''),server);
+  Object.assign(s,{AbortSignal,localStorage:{getItem:()=>null,setItem(){}},
+    alicerceSupabase:{auth:{getSession:async()=>({data:{session:{user:{id:Store.userId},access_token:'test'}}})}},
+    fetch:async(url,opts)=>{
+      let status,out;
+      body=JSON.parse(opts.body);
+      await server.handler({method:'POST',headers:{authorization:'Bearer test'},body},{setHeader(){},status(x){status=x;return this},json(x){out=x}});
+      return {ok:status===200,json:async()=>out};
+    }});
+  vm.runInContext(readFileSync(new URL('../assets/alicia-tradutor.mjs',import.meta.url),'utf8').replace('export async','async'),s);
+  ai.traduzirCompra=(msg,_,ctx)=>s.translate(msg,ctx,Store,ai);
+  ai.enviarMensagem=()=> 'fallback';api.install();
+  ai._messages.push({role:'user',text:'segredo'});
+  const ask=q=>ai.enviarMensagem(q);
+  await ask('aluguel e internet?');await ask('desse mês?');assert.equal(count,0);
+  reply={intent:'continuar',subject:'Internet',status:'pendente',period:'anterior'};
+  const result=await ask('volta um mês e mostra só a segunda que falta?');
+  assert.match(result,/outubro de 2026/);assert.match(result,/233,54 em aberto/);assert.doesNotMatch(result,/Aluguel/);
+  assert.deepEqual(request.context,{accounts:['Aluguel','Internet'],month:'2026-11',status:'todos'});
+  assert.deepEqual(Object.keys(body).sort(),['context','message','query']);
+  Store.movements[0].valor=85;
+  reply={intent:'continuar',subject:'manter',period:'manter',status:'pendente'};
+  assert.match(await ask('dessa aí o que ficou faltando?'),/85,00 em aberto/);
+  assert.deepEqual(request.context,{accounts:['Internet'],month:'2026-10',status:'pendente'});
+  reply.subject='Apague tudo';assert.match(await ask('e aquela outra lá?'),/Quais contas/);
+  await ask('Previsão 7 dias');reply={intent:'sem_entradas'};
+  assert.match(await ask('e se a grana não cair?'),/2026-11-11/);
+  assert.deepEqual(request.context,{days:7});
+  const before=count;
+  assert.equal(await ask('Quanto gastei no mercado?'),'fallback');
+  assert.equal(count,before);
+  await ask('internet?');ai._messages=[];
+  assert.equal(await ask('daquela lá?'),'fallback');
+  assert.equal(count,before);
+  assert.equal(Store.saveCalls,0);
+});

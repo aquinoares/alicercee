@@ -175,6 +175,9 @@
       if(!ids.length||ids.length>5)return null;
       filter=/quanto (?:eu )?(?:paguei|gastei)/.test(q)?'pago':/quanto (?:eu )?devo/.test(q)?'pendente':'';
     }
+    return showBills(ai,store,day,ids,key,filter,money);
+  }
+  function showBills(ai,store,day,ids,key,filter,money){
     ai._billTopic={uid:store.userId,thread:ai._messages,day,key,ids,filter};
     ai._horizonOwner=null;ai._spendingConversation=null;
     const links=new Map();
@@ -204,5 +207,30 @@
     if(ids.length>1&&all.length)lines.push('Total encontrado · '+totals(all));
     return lines.join('\n');
   }
-  root.AlicerceConversa={billQuery,turn:turn,remember:remember,marketQuery:marketQuery,spending:spending};
+  function topic(ai,store,day){
+    const t=ai._billTopic;
+    if(t&&t.uid===store.userId&&t.day===day&&t.thread===ai._messages)
+      return {accounts:t.ids.map(i=>bills[i][0]),month:t.key,status:t.filter||'todos'};
+    if(ai._horizonOwner===store.userId&&ai._horizonDay===day&&[7,30,90].includes(ai._horizonDays))
+      return {days:ai._horizonDays};
+  }
+  function resolve(ai,store,day,ctx,choice,offset,money){
+    const {subject,period,status}=choice;
+    if(!ctx.accounts||!['todos','pago','pendente','manter'].includes(status))return;
+    const names=subject==='manter'?ctx.accounts:[subject];
+    if(!names.every(n=>ctx.accounts.includes(n)))return;
+    const ids=names.map(n=>bills.findIndex(b=>b[0]===n));
+    const month=day.slice(0,7);
+    const key=new Map([['manter',ctx.month],['atual',month],['passado',offset(month,-1)],['proximo',offset(month,1)],['anterior',offset(ctx.month,-1)],['seguinte',offset(ctx.month,1)]]).get(period);
+    if(!key||ids.includes(-1))return;
+    return showBills(ai,store,day,ids,key,(status==='manter'?ctx.status:status).replace('todos',''),money);
+  }
+  async function continuation(ai,store,message,ctx){
+    const q=normalize(message);
+    if(!ctx||!ai.traduzirCompra||store.lang!=='pt'||!q||/\b(?:registre|anote|cadastre|apague|exclua|corrija|comprei|recebi|adicione|transferi|agende)\b/.test(q))return;
+    if(!/^(?:e |dess|daquel|del[ae]s|d[oa]s |s[oó] |apenas |agora |volta |mostr|me |faz |quero |quanto |qual |tem |como |sera |o que )/.test(q)&&!message.includes('?'))return;
+    if(turn(message,ai._spendingConversation)?.query||/^(?:quanto (?:eu )?gastei|meu saldo|qual (?:e )?meu saldo|me mostra o grafico)\b/.test(q))return;
+    return await ai.traduzirCompra(message,false,ctx)||'Não consegui interpretar a continuação. Pode repetir a pergunta com o assunto e o período?';
+  }
+  root.AlicerceConversa={topic,resolve,continuation,billQuery,turn:turn,remember:remember,marketQuery:marketQuery,spending:spending};
 })(typeof window!=="undefined"?window:globalThis);

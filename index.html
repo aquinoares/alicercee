@@ -2600,7 +2600,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 <script src="/assets/alicia-guia-carrossel.js"></script>
 <script src="/assets/alicia-contextual.js"></script>
 <script src="/assets/alicia-edicao-chat.js"></script>
-<script src="/assets/alicia-conversa.js?v=20261228i"></script>
+<script src="/assets/alicia-conversa.js?v=20261228j"></script>
 <style id="alicerce-beneficios-v1-styles">
 .al-benefits-home{display:grid;gap:9px;margin:12px 0}
 .al-benefit-home-card{display:flex;align-items:center;gap:11px;width:100%;padding:14px 13px;text-align:left;border:1px solid var(--line);border-radius:17px;background:var(--surface2);color:var(--text);box-shadow:var(--highlight);cursor:pointer}
@@ -7573,7 +7573,7 @@ AlicerceIA.traduzirCompra=async function(text,settlement=false,query=false){
   this._groqBusy=true;
   try{
     const uid=Store.userId,history=this._messages;
-    const mod=await import('/assets/alicia-tradutor.mjs?v=2');
+    const mod=await import('/assets/alicia-tradutor.mjs?v=3');
     if(uid!==Store.userId||history!==this._messages)return null;
     const r=await mod.translate(text,query,Store,this);
     if(!r||query||settlement)return r;
@@ -21317,6 +21317,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261228i"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261228j"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

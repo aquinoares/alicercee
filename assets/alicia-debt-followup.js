@@ -1986,7 +1986,12 @@
         }
         if (opening) message = opening.remaining;
         if (message) {
+          const chat=root.AlicerceConversa,ctx=owner&&free&&chat?.topic?.(this,Store,today());
           var handled = handleMessage(this, message);
+          if(handled==null&&ctx){
+            handled=await chat.continuation(this,Store,message,ctx);
+            if(owner!==Store.userId||history!==this._messages)return;
+          }
           if (handled !== null && handled !== undefined) return respond(this, message, handled);
         }
         return opening ? originalSend.call(this, message) : originalSend.apply(this, arguments);
@@ -2067,7 +2072,7 @@
   var api = {
     version: '1.0.0',
     install: install,
-    today: today,
+    today: today,monthOffset,formatMoney,
     parseDate: parseDate,
     parseMoney: parseMoney,
     parseTime: parseTime,
