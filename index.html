@@ -7552,38 +7552,40 @@ function alicerceConsultaAgenda(text){
   ).join('\n'):'Nenhum compromisso encontrado.');
 }
 
-AlicerceIA.consultarGroq=async function(text,input){
-  const uid=Store.userId;
-  if(!uid||this._groqBusy)return;
-  if(!text||text.length>1400)return showToast('Use /ia seguido de uma pergunta de até 1.400 caracteres.');
-  if(/@|https?:|(?:\d[ .()/-]*){9}|\b(?:senha|cpf|cnpj|token|cvv|agência)\b/i.test(text))return showToast('Remova links, documentos e dados pessoais antes de enviar.');
-  if(!window.confirm('Enviar apenas esta pergunta à Groq para consulta financeira? Evite dados pessoais. A resposta não altera seus registros.'))return;
-  this._groqBusy=true;
-  const history=this._messages;
-  if(input)input.value='';
-  const row={role:'user',text};
-  history.push(row);
-  let answer='Consulta externa indisponível. A Alicia local continua ativa. Envie a pergunta sem /ia para usar o modo local.';
-  try{
-    render();
-    const status=document.getElementById('alicerce-assistant-status');
-    if(status)status.textContent='Consultando a Groq…';
-    const {data}=await window.alicerceSupabase.auth.getSession();
-    if(data?.session?.user?.id!==uid||Store.userId!==uid)return;
-    const response=await fetch('/api/alicia-groq',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({message:text}),signal:AbortSignal.timeout(23000)});
-    if(response.ok){
-      const result=await response.json();
-      if(result.answer)answer=result.answer;
-    }else if(response.status===429)answer='Limite da Groq atingido. Continue com a Alicia local sem /ia.';
-  }catch{}finally{
-    this._groqBusy=false;
-    if(uid===Store.userId&&history===this._messages&&history.includes(row)){
-      history.push({role:'assistant',text:answer});
-      while(history.length>8)history.shift();
-      this._answer=answer;
-      if(Store.screen==='assistente')render();
-    }
+function aliciaNumerosCompras(date){
+  const month=String(date).slice(0,7);
+  if(!/^\d{4}-\d{2}$/.test(month))return 'Confira a data em Gastos.';
+  let paid=0,open=0;
+  for(const m of Store.movements||[]){
+    if(m?.tipo!=='despesa'||String(m.data).slice(0,7)!==month)continue;
+    const cents=Math.round(Number(m.valor)*100);
+    if(!Number.isSafeInteger(cents)||cents<=0)continue;
+    if(m.status==='pago')paid+=cents;
+    if(m.status==='pendente')open+=cents;
   }
+  return 'Despesas registradas em '+month.slice(5)+'/'+month.slice(0,4)+' · Pagas '+fmtMoney(paid/100)+' · Em aberto '+fmtMoney(open/100);
+}
+AlicerceIA.traduzirCompra=async function(text){
+  const uid=Store.userId;
+  if(!uid||text.length>1400||/@|https?:|(?:\d[ .()/-]*){9}|\b(?:senha|cpf|cnpj|token|cvv|agência)\b/i.test(text))return null;
+  if(!window.confirm('Usar a Groq para interpretar apenas esta frase? Evite dados pessoais. Você confere antes de salvar.'))return null;
+  this._groqBusy=true;
+  try{
+    const {data}=await window.alicerceSupabase.auth.getSession();
+    if(data?.session?.user?.id!==uid||Store.userId!==uid)return null;
+    const response=await fetch('/api/alicia-groq',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({message:text}),signal:AbortSignal.timeout(23000)});
+    if(!response.ok)return null;
+    const r=await response.json();
+    if(r.intent==='pending')return {error:'Essa compra parece estar em aberto. Informe o vencimento em Gastos → Adicionar e selecione Em aberto. Nada foi salvo.'};
+    const nums=text.match(/\d+(?:[.,]\d+)*/g)||[];
+    if(r.intent!=='paid'||!r.item||!text.includes(r.item)||nums.length!==1||nums[0]!==r.amount||!/^\d{1,7}(?:[.,]\d{1,2})?$/.test(r.amount))return null;
+    const amount=Number(r.amount.replace(',','.'));
+    const n=this._norm(text);
+    if(!amount||/\b(nao|futuro|amanha|pagar|pendente|credito|cartao|parcelas?|semana|mes|anteontem|devendo|fiado|recebi|emprestei)\b/.test(n))return null;
+    const date=this._extractExpenseDate(text);
+    if(!date||date>today())return null;
+    return {amount,item:r.item,local:r.merchant||'',paymentMethod:/\bpix\b/.test(n)?'pix':/\bdinheiro\b/.test(n)?'dinheiro':'',date};
+  }catch{return null}finally{this._groqBusy=false}
 };
 AlicerceIA.enviarMensagem=async function(question){
   this._resetUser();
@@ -7596,7 +7598,10 @@ AlicerceIA.enviarMensagem=async function(question){
   if(!message){if(inputSource==='ocr')this._photoTextPending=false;return;}
   if(inputSource!=='ocr'&&this._documentDraftV2){this._capturarCamposDocumentoV2();const draft=this._documentDraftV2;const answer=draft.ownerId===String(Store.userId)&&window.AlicerceVisionBridge?.answerDraft(draft,message);if(answer){if(input)input.value='';this._documentNoticeV2(answer);return;}this._scrollReviewV2();showToast('Conclua ou descarte o comprovante atual antes de continuar a conversa.');return;}
   if(!Array.isArray(this._messages))this._messages=[];
-  if(inputSource==='text'&&/^\/ia(?:\s|$)/i.test(message))return this.consultarGroq(message.slice(3).trim(),input);
+  if(this._groqBusy)return showToast('Aguarde a interpretação da compra.');
+  const pediuIA=inputSource==='text'&&/^\/ia(?:\s|$)/i.test(message);
+  if(pediuIA)message=message.slice(3).trim();
+  if(!message)return showToast('Descreva a compra.');
   var questionForEngine=inputSource==='ocr'?message:message.replace(/^(?:al[ií]cia[, ]+)?(?:me fala |me diz |me diga |me conta |queria saber )(?=quanto|onde|qual|quais|como)/i,'');
   // Textos OCR não são perguntas comuns e nunca podem criar despesas automaticamente.
   if(inputSource==='ocr'){
@@ -7633,6 +7638,9 @@ AlicerceIA.enviarMensagem=async function(question){
     }
   }
   this._messages.push({role:'user',text:message});
+  if(inputSource==='text'&&Store.lang==='pt'&&/^(?:como (?:posso )?(?:economizar|poupar)|(?:me )?(?:mostre|mostrar|ver) (?:os |meus )?(?:numeros|totais)(?: do mes)?$)/.test(this._norm(message))){
+    return this._responderNoChat(aliciaNumerosCompras(today()));
+  }
   const agendaReply=Store.lang==='pt'?alicerceConsultaAgenda(questionForEngine):'';
   if(agendaReply){this._responderNoChat(agendaReply);return;}
   var conversation=window.AlicerceConversa;
@@ -7828,6 +7836,13 @@ AlicerceIA.enviarMensagem=async function(question){
     }
   }else{
     expenseCommand=this._parseExpenseCommand(message);
+    if(!expenseCommand&&!awaitingReply&&inputSource==='text'&&Store.lang==='pt'&&!message.includes('?')&&
+      (pediuIA||(/\d/.test(message)&&/\b(saiu|custou|deixei|desembolsei|torrei|levei|peguei|pix|reais|conto|contos|foi|deu)\b/.test(this._norm(message))))){
+      const owner=Store.userId,history=this._messages;
+      expenseCommand=await this.traduzirCompra(message);
+      if(Store.userId!==owner||this._messages!==history||Store.screen!=='assistente')return;
+      if(!expenseCommand)return this._responderNoChat('Não consegui confirmar os detalhes. Nada foi salvo. O que você comprou, por quanto e em que dia? Já pagou?');
+    }
     if(expenseCommand&&expenseCommand.needsClarification){
       this._pendingExpenseDraft={amount:expenseCommand.amount,item:expenseCommand.item,local:expenseCommand.local||'',paymentMethod:expenseCommand.paymentMethod||'',purpose:expenseCommand.purpose||'',date:expenseCommand.date||today(),awaiting:expenseCommand.needsClarification};
     }
@@ -18025,7 +18040,7 @@ function confirmGastoInteligente(){
     Store.learnCorrection(interp.merchant,interp.categoria,interp.subcategoria,interp.item);
   }
 
-  showToast(t('gastoSalvo',{
+  showToast((Store.lang==='pt'?aliciaNumerosCompras(mv.data)+'\n':'')+t('gastoSalvo',{
     valor:fmtMoney(mv.valor),
     cat:Interpreter.catDisplay(mv.categoria),
     sub:interp.subcategoria
@@ -18649,7 +18664,7 @@ async function saveManualGasto(){
   const mv=Store.addMovement({tipo:'despesa',categoria:cat,subcategoria:sub,estabelecimento:estab,valor:val,data:date,...details,status:status,descricao:description,...(documentLocation?{documentLocation}:{}),classificationConfirmed:!!manualGastoClassificationTouched&&cat!=='outros',classificationSource:manualGastoClassificationTouched&&cat!=='outros'?'user-confirmed':'unconfirmed',classificationReviewKey:manualGastoClassificationTouched&&cat!=='outros'?window.AlicerceGastosEditor?.reviewKey(description,estab,cat,sub)||'':''});
   if(!mv)return;
   if(estab&&description&&manualGastoClassificationTouched)Store.learnCorrection(estab,cat,sub,description);
-  showToast(t('gastoSalvo',{valor:fmtMoney(mv.valor),cat:Interpreter.catDisplay(cat),sub:Interpreter.subDisplay(sub)}),()=>{Store.removeMovement(mv.id);render()});
+  showToast((Store.lang==='pt'?aliciaNumerosCompras(mv.data)+'\n':'')+t('gastoSalvo',{valor:fmtMoney(mv.valor),cat:Interpreter.catDisplay(cat),sub:Interpreter.subDisplay(sub)}),()=>{Store.removeMovement(mv.id);render()});
   if(inline){Store.screenData={gastosView:'month',month:Number(date.slice(5,7)),year:Number(date.slice(0,4)),movementId:mv.id,obligationSource:'movement'};render();}
   else go('home');
 }
