@@ -11185,8 +11185,8 @@ function renderMenu(){
     const labels=lang==='en'?['Finances','Services','Account','Menu','Close menu']:lang==='es'?['Finanzas','Servicios','Cuenta','Menú','Cerrar menú']:['Finanças','Serviços','Minha conta','Menu','Fechar menu'];
     const groups=[
       {title:labels[0],items:[{id:'home',label:t('home'),icon:'home'},{id:'visao',label:t('visaoFinanceira'),icon:'visao'},{id:'assistente',label:'Alicia',orb:true},{id:'gastos',label:t('gastos'),icon:'gastos'},{id:'emprestimos',label:t('emprestimos'),icon:'emprestimos'},{id:'calendario',label:t('calendario'),icon:'calendario'},{id:'add',label:t('add'),icon:'add'}]},
-      {title:labels[1],items:[{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'planos',label:lang==='en'?'Plans':lang==='es'?'Planes':'Planos',icon:'trend'},{id:'indicacoes',label:'Indique e ganhe',icon:'whatsapp'},{id:'trafego',label:t('trafegoClientes'),icon:'megafone',trafego:true}]},
-      {title:labels[2],items:[{id:'config',label:t('config'),icon:'config'},{id:'conta',label:t('minhaConta'),icon:'conta'},{id:'politicas',label:t('alPolMenu'),icon:'shield'},{id:'atualizacoes',label:lang==='en'?'Updates':lang==='es'?'Actualizaciones':'Atualizações',icon:'bell'}]}
+      {title:labels[1],items:[{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'planos',label:lang==='en'?'Plans':lang==='es'?'Planes':'Planos',icon:'trend'},{id:'trafego',label:t('trafegoClientes'),icon:'megafone',trafego:true}]},
+      {title:labels[2],items:[{id:'conta',label:t('minhaConta'),icon:'conta'},{id:'config',label:t('config'),icon:'config'},{id:'indicacoes',label:lang==='en'?'Invite and earn':lang==='es'?'Invita y gana':'Indique e ganhe',icon:'whatsapp'},{id:'politicas',label:t('alPolMenu'),icon:'shield'},{id:'atualizacoes',label:lang==='en'?'Updates':lang==='es'?'Actualizaciones':'Atualizações',icon:'bell'}]}
     ];
     if(alicerceAdminPermitido())groups[2].items.push({id:'admin',label:'Painel Administrativo',icon:'config'});
     alicerceAdminSincronizarEmail();
