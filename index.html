@@ -3669,6 +3669,12 @@ body:is([data-theme=claro],[data-theme=marinho]) .ag-v4 .ag-item-icon{color:colo
 @media(max-width:360px){.ag-v4{padding-left:11px;padding-right:11px}.ag-v4 .ag-finance-hero{padding:12px}.ag-v4 .ag-group-rows{padding:0 9px}.ag-v4 .ag-item>summary{grid-template-columns:29px minmax(0,1fr) minmax(0,auto);gap:7px}.ag-v4 .ag-item-icon{width:29px;height:29px;border-radius:9px}.ag-v4 .ag-item .gastos-item-amount{font-size:14px;max-width:96px}.ag-v4 .ag-category-filter{min-width:0}}
 @media(max-width:335px){.ag-v4 .ag-filter-tools{grid-template-columns:1fr}.ag-v4 .ag-filter-tools .ag-category-select{grid-column:1/-1}.ag-v4 .ag-review-filter{justify-content:center}.ag-v4 .ag-expense-edit .ocr-pair{grid-template-columns:1fr}}
 </style>
+<style>
+#app .acct-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px;margin:0 0 18px;background:var(--surface2);border:1px solid var(--line);border-radius:18px}
+#app .acct-switch button{appearance:none;min-width:0;min-height:44px;padding:0 2px;border:0;border-radius:14px;background:transparent;color:var(--text2);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+#app .acct-switch button[aria-current]{color:var(--text);background:var(--surface);box-shadow:0 2px 7px #0002,inset 0 0 0 1px var(--line)}
+#app .acct-switch button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+</style>
 </head>
 <body data-theme="azul">
 
@@ -17177,15 +17183,13 @@ async function referralCopiar(){
 
 /* Minha conta reúne os acessos de conta, configurações e indicações. */
 function alicerceRenderAreaConta(rota,renderConteudo){
-  const idioma=Store.lang||'pt';
-  const nomes=idioma==='en'?['Account','Settings','Invite and earn']:idioma==='es'?['Mi cuenta','Configuración','Invita y gana']:['Minha conta','Configurações','Indique e ganhe'];
-  const rotas=['conta','config','indicacoes'];
-  const icones=['conta','config','whatsapp'];
-  const navegacao='<nav aria-label="'+esc(nomes[0])+'" style="display:flex;gap:6px;flex-wrap:wrap;padding:12px 16px 0">'+rotas.map(function(destino,i){
-    const ativo=rota===destino;
-    return '<button type="button" class="btn '+(ativo?'btn-primary':'btn-secondary')+'" style="flex:1;min-width:90px;font-size:12px;padding:8px 6px" '+(ativo?'aria-current="page" ':'')+'onclick="go(\''+destino+'\')">'+icon(icones[i],'ico-sm')+' '+esc(nomes[i])+'</button>';
+  const lang=Store.lang||'pt';
+  const nomes=lang==='en'?['Account','Settings','Invite']:lang==='es'?['Cuenta','Ajustes','Invita']:['Conta','Ajustes','Indique'];
+  const completos=lang==='en'?['My account','Settings','Invite and earn']:lang==='es'?['Mi cuenta','Configuración','Invita y gana']:['Minha conta','Configurações','Indique e ganhe'];
+  const barra='<nav class="acct-switch" aria-label="'+completos[0]+'">'+['conta','config','indicacoes'].map(function(id,i){
+    return '<button type="button" aria-label="'+completos[i]+'" '+(rota===id?'aria-current="page" ':'')+'onclick="go(\''+id+'\')">'+nomes[i]+'</button>';
   }).join('')+'</nav>';
-  return navegacao+renderConteudo();
+  return renderConteudo().replace('<div class="content">','<div class="content">'+barra);
 }
 function renderIndicacoes(){
   let h='<div class="content">';
