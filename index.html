@@ -6185,6 +6185,7 @@ const AlicerceIA = {
       if(typeof this.pararReconhecimento==='function')this.pararReconhecimento(true);
       if(typeof this.pararAudio==='function')this.pararAudio();
       this._userId=uid;
+      this._horizonOwner=null;this._hypothesis=0;
       window.AlicerceCamera?.close();
       this._scanChoice=null;
       this._question='';
@@ -6785,6 +6786,7 @@ AlicerceIA.limparConversa=function(){
   }
   this._historyLoadedForUser=userId;
   this.clearDebtDraft?.();
+  this._horizonOwner=null;this._hypothesis=0;
   this._messages=[];
   this._pendingExpenseDraft=null;
   this._lastChatExpenseId=null;
@@ -7571,7 +7573,7 @@ AlicerceIA.traduzirCompra=async function(text,settlement=false,query=false){
   this._groqBusy=true;
   try{
     const uid=Store.userId,history=this._messages;
-    const mod=await import('/assets/alicia-tradutor.mjs');
+    const mod=await import('/assets/alicia-tradutor.mjs?v=2');
     if(uid!==Store.userId||history!==this._messages)return null;
     const r=await mod.translate(text,query,Store,this);
     if(!r||query||settlement)return r;
@@ -7687,12 +7689,10 @@ AlicerceIA.enviarMensagem=async function(question){
     this._answer=answer;this._question=message;render();return;
   }
   // Alicia só prepara a compra. O débito é feito exclusivamente após confirmação.
-  // Prioridade a acompanhamentos de compras em andamento, sem interferir no OCR.
   if(inputSource==='text'&&window.AlicerceCompraBeneficioChat&&!this._pendingFinancialReview&&!this._pendingExpenseDraft){
     var benefitConversation=this._atenderCompraBeneficio(message);
     if(benefitConversation)return;
   }
-  // Resposta curta e contextual dentro do chat, independente do carrossel de novidades.
   if(inputSource==='text'&&!this._pendingFinancialReview&&!this._pendingExpenseDraft&&!this._pendingBenefitPurchase&&window.AlicerceAliciaContextual&&window.AlicerceAliciaContextual.matches(questionForEngine)){
     var financialInsight=window.AlicerceAliciaContextual.report(Store,Clock.today());
     this._messages.push({role:'assistant',text:financialInsight.text});
@@ -7702,9 +7702,6 @@ AlicerceIA.enviarMensagem=async function(question){
     if(this._voiceEnabled())setTimeout(function(){AlicerceIA.ouvirMensagem(AlicerceIA._messages.length-1,null);},0);
     return;
   }
-  // Autonomous read-only visualization: before general-chat and debt-writing handlers,
-  // an explicit analytical request is answered using the authenticated user's Store.
-  // Never send raw records to a graph provider, or interpret a graph as a write request.
   if(inputSource==='text'&&!this._pendingFinancialReview&&window.AlicerceAnalitica){
     var graph=window.AlicerceAnalitica.chart(questionForEngine,Store,Clock.today());
     if(graph){
@@ -7754,9 +7751,6 @@ AlicerceIA.enviarMensagem=async function(question){
     if(this._voiceEnabled())setTimeout(function(){AlicerceIA.ouvirMensagem(AlicerceIA._messages.length-1,null);},0);
     return;
   }
-  // Enquanto houver revisão em andamento, respostas sobre a finalidade têm prioridade.
-  // Evita que frases como "foi para meu celular?" sejam tratadas como novas perguntas.
-  // Apenas uma consulta financeira claramente independente sai deste fluxo.
   var independentFinancialQuestion=pendingQuestion&&/^(?:quanto|onde|qual|quais|compare|analise|me mostra|me mostre|me diga)\s+(?:gastei|gastos|despesas|saldo|fatura|receitas|dinheiro|total|devo|tenho)\b/.test(messageNorm);
   if(this._pendingFinancialReview&&!independentFinancialQuestion){
     var reviewAnswer=this._applyFinancialReviewReply(message);
@@ -7868,7 +7862,10 @@ AlicerceIA.enviarMensagem=async function(question){
         var actionOwner=Store.userId;
         var interpreterText='Valor: '+expenseCommand.amount+' | Item: '+expenseCommand.item+' | Local: '+expenseCommand.local+(expenseCommand.purpose?' | Contexto: '+expenseCommand.purpose:'');
         var interpretation={amount:expenseCommand.amount,purpose:expenseCommand.purpose||'',item:expenseCommand.item,merchant:expenseCommand.local,categoria:'',subcategoria:''};
-        if(expenseCommand.familyCategory){
+        const learned=!expenseCommand.purpose&&!expenseCommand.familyCategory&&expenseCommand.local&&expenseCommand.item&&!window.AlicerceGastosEditor?.mixedPurpose?.(expenseCommand.item)&&Store.getLearned(expenseCommand.local,expenseCommand.item);
+        if(learned){
+          Object.assign(interpretation,learned,{confidence:'high'});
+        }else if(expenseCommand.familyCategory){
           interpretation.categoria='familia';
           interpretation.subcategoria=expenseCommand.familyCategory;
           interpretation.confidence='high';
@@ -7878,7 +7875,7 @@ AlicerceIA.enviarMensagem=async function(question){
           if(parsedInterpretation&&typeof parsedInterpretation==='object')interpretation=parsedInterpretation;
         }
         if(!interpretation||typeof interpretation!=='object')interpretation={};
-        if(ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED&&!expenseCommand.familyCategory){
+        if(!learned&&ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED&&!expenseCommand.familyCategory){
           var aliciaClassification=await aliciaClassificarDespesa({item:expenseCommand.item,merchant:expenseCommand.local,context:expenseCommand.purpose});
           if(aliciaClassification){
             interpretation.categoria=aliciaClassification.category;
@@ -12592,7 +12589,8 @@ function cashBalanceCopy(){
     es:{unknown:'Saldo no informado',known:'Saldo disponible estimado',inform:'Informar saldo real',edit:'Conciliar saldo',title:'Tu saldo real',help:'Indica el dinero que tienes ahora en cuentas y efectivo. No incluyas límites de crédito ni vales de alimentación.',note:'Es una referencia, no un ingreso. Los movimientos confirmados y las correcciones actualizan la estimación. No hay sincronización bancaria.',net:'Resultado de movimientos',field:'Saldo real (R$)',save:'Guardar saldo',invalid:'Introduce un importe válido, como 135,55 o -20,00.',saved:'Saldo de referencia guardado.',date:'Conciliado el'}
   })[Store.lang]||{unknown:'Saldo não informado',known:'Saldo disponível estimado',inform:'Informar saldo real',edit:'Conferir saldo',title:'Seu saldo real',help:'Informe o dinheiro que possui agora, sem incluir limite de cartão ou benefícios.',note:'Referência, não receita. Não há sincronização bancária.',net:'Resultado dos lançamentos',field:'Saldo real (R$)',save:'Salvar saldo',invalid:'Informe um valor válido.',saved:'Saldo salvo.',date:'Conferido em'};
 }
-function aliciaHorizonte(motor,days=30,{review=false,projection,noIncome=false}={}){
+function aliciaHorizonte(motor,days=30,{review=false,projection,noIncome=false,spend=0}={}){
+  if(spend&&Number.isFinite(motor.disponivel))motor={...motor,disponivel:(Math.round(motor.disponivel*100)-Math.round(spend*100))/100};
   const p=projection||window.AlicerceFinanceV2.outlook(Store,Clock.today(),motor,days);
   if(!p)return '';
   const money=n=>fmtMoney(n/100);
@@ -12601,6 +12599,7 @@ function aliciaHorizonte(motor,days=30,{review=false,projection,noIncome=false}=
   const ref=motor.referenciaSaldo;
   if(p.known)lines.unshift('Saldo estimado '+fmtMoney(motor.disponivel)+' · base de '+fmtDate(ref.date));
   else lines.push((ref?'Última referência em '+fmtDate(ref.date)+'. ':'')+'Confirme o saldo atual para calcular quanto falta.');
+  if(spend)lines.unshift('Simulação após gastar '+fmtMoney(spend)+' hoje. Nada foi salvo.');
   if(p.overdue)lines.push('Já vencido, incluído no total a pagar · '+money(p.overdue));
   if(p.nextIncome)lines.push('Próxima entrada prevista em '+fmtDate(p.nextIncome));
   if(p.lateIncome)lines.push('Recebimentos em atraso fora da previsão · '+money(p.lateIncome));
@@ -21318,6 +21317,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261228g"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261228h"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

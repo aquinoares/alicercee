@@ -1347,11 +1347,12 @@ testCase('Tradutor piloto só encaminha consultas locais permitidas e protege a 
   vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),s);
   vm.runInContext(indexHtml.slice(indexHtml.indexOf('function aliciaHorizonte('),indexHtml.indexOf('function cashBalanceSummary(')),s);
   Store.getMotorFinanceiro=()=>({saldoInformado:false});
-  let consent=false,attempts=0,stored='',result={route:0},switchUser=false;
-  Object.assign(s,{AbortSignal,confirm:()=>consent,AliciaDebtFollowup:api,
+  let pilot=false,attempts=0,stored='',result={route:0},switchUser=false;
+  Object.assign(s,{AbortSignal,confirm:()=>assert.fail("Não deve pedir confirmação para interpretar"),AliciaDebtFollowup:api,
     localStorage:{getItem:()=>stored,setItem:(_,v)=>stored=v},
     alicerceSupabase:{auth:{getSession:async()=>({data:{session:{user:{id:Store.userId},access_token:'test'}}})}},
     fetch:async(url,opts)=>{
+      if(opts.body==='{"pilot":true}')return {ok:pilot,json:async()=>({pilot})};
       attempts++;
       assert.deepEqual(JSON.parse(opts.body),{message:'será que vai dar?',query:true});
       if(switchUser)Store.userId='other';
@@ -1359,7 +1360,7 @@ testCase('Tradutor piloto só encaminha consultas locais permitidas e protege a 
     }});
   vm.runInContext(readFileSync(new URL('../assets/alicia-tradutor.mjs',import.meta.url),'utf8').replace('export async','async'),s);
   const ask=(text='será que vai dar?')=>s.translate(text,true,Store,ai);
-  assert.equal(await ask(),null);consent=true;
+  assert.equal(await ask(),null);pilot=true;
   assert.equal(await ask('meu cpf 123.456.789-00'),null);
   ai._pendingExpenseDraft={};assert.equal(await ask(),null);delete ai._pendingExpenseDraft;
   assert.equal(attempts,0);
@@ -1387,6 +1388,9 @@ testCase('API Groq separa leitura de confirmação e valida piloto e conteúdo l
   vm.runInNewContext(readFileSync(new URL('../api/alicia-groq.js',import.meta.url),'utf8').replace('export default ',''),s);
   const ask=(message,query=true)=>s.handler({method:'POST',headers:{authorization:'Bearer test'},body:{message,query}},
     {setHeader(){},status(n){code=n;return this},json(x){out=x}});
+  await s.handler({method:'POST',headers:{authorization:'Bearer test'},body:{pilot:true}},
+    {setHeader(){},status(n){code=n;return this},json(x){out=x}});
+  assert.equal(out.pilot,true);assert.equal(payload,undefined);
   await ask('vai dar por 7 dias?');assert.equal(out.route,1);assert.equal(payload.model,'openai/gpt-oss-20b');
   assert.equal(payload.messages.length,2);
   intent='settlement';await ask('acertei 50 da Internet ontem');assert.equal(out.route,-1);
@@ -1395,4 +1399,36 @@ testCase('API Groq separa leitura de confirmação e valida piloto e conteúdo l
   assert.equal(out.intent,'settlement');assert.equal(out.merchant,'');assert.equal(out.amount,'50');
   await ask('meu cpf');assert.equal(code,400);
   id='other';await ask('resumo');assert.equal(code,403);
+});
+
+testCase('Simulação mantém prazo e hipótese sem gravar valores ou cruzar contas',()=>{
+  const {sandbox:s,Store,api,AlicerceIA:a}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),s);
+  vm.runInContext(indexHtml.slice(indexHtml.indexOf('function aliciaHorizonte('),indexHtml.indexOf('function cashBalanceSummary(')),s);
+  const motor={disponivel:100,saldoInformado:true,referenciaSaldo:{date:s.Clock.today(),motorVersion:2}};
+  Store.getMotorFinanceiro=()=>motor;
+  const ask=q=>api.handleMessage(a,q);
+  ask('Previsão 7 dias');
+  const reply=ask('E se eu gastar R$ 125,50?');
+  assert.match(reply,/Simulação/);assert.match(reply,/2026-11-11/);assert.match(reply,/faltará R\$ 25,50/);
+  assert.match(ask('E em 90 dias?'),/125,50/);
+  assert.match(ask('E se não receber nada?'),/25,50/);
+  assert.doesNotMatch(ask('Resumo financeiro'),/Simulação/);
+  ask('E se eu gastar 30?');Store.userId='outra';
+  assert.doesNotMatch(String(ask('E em 7 dias?')),/Simulação/);
+  const clear=indexHtml.slice(indexHtml.indexOf('AlicerceIA.limparConversa=function(){'),indexHtml.indexOf('  this._pendingExpenseDraft=null;',indexHtml.indexOf('AlicerceIA.limparConversa=function(){')));
+  vm.runInContext(clear+'};',s);a.pararAudio=()=>{};a.limparConversa();assert.equal(a._hypothesis,0);assert.equal(a._horizonOwner,null);
+  assert.equal(motor.disponivel,100);assert.equal(Store.saveCalls,0);
+});
+
+testCase('A correção individual tem prioridade sobre o classificador genérico só no mesmo contexto',async()=>{
+  const block=indexHtml.slice(indexHtml.indexOf('        const learned=!expenseCommand'),indexHtml.indexOf('        if(!(interpretation.categoria',indexHtml.indexOf('        const learned=!expenseCommand')));
+  const classify=vm.runInNewContext('(async(expenseCommand)=>{let interpretation={};'+block+';return interpretation})',{
+    window:{},Store:{getLearned:(m,i)=>m==='Loja'&&i==='Tinta'?{categoria:'casa',source:'confirmed-rule'}:null},
+    ALICIA_INTERPRETER_ENABLED:false,ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED:true,aliciaClassificarDespesa:async()=>({category:'outros'})
+  });
+  const base={local:'Loja',item:'Tinta'};
+  assert.equal((await classify(base)).categoria,'casa');
+  assert.equal((await classify({...base,purpose:'trabalho'})).categoria,'outros');
+  assert.equal((await classify({...base,local:'Outra'})).categoria,'outros');
 });

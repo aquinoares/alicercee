@@ -15,11 +15,13 @@ export async function translate(text,query,store,ai){
   // Browser-side safety budget. No message content stored.
   const calls=JSON.parse(localStorage.getItem(key)||'[]').filter(t=>t>now-86400000);
   if(calls.length>=30){if(query)return 'Limite local de interpretações atingido. Tente “Resumo financeiro”.';return null;}
-  if(!window.confirm('Enviar somente esta frase à Groq para identificar o pedido? Evite dados pessoais.\n\n'+text))return null;
   const {data}=await window.alicerceSupabase.auth.getSession();
   if(!current()||data?.session?.user?.id!==uid)return null;
+  const headers={'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token};
+  const pilot=await fetch('/api/alicia-groq',{method:'POST',headers,body:JSON.stringify({pilot:true}),signal:AbortSignal.timeout(6500)});
+  if(!pilot.ok||!(await pilot.json()).pilot||!current())return null;
   localStorage.setItem(key,JSON.stringify([...calls,now]));
-  const response=await fetch('/api/alicia-groq',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({message:text,query}),signal:AbortSignal.timeout(23000)});
+  const response=await fetch('/api/alicia-groq',{method:'POST',headers,body:JSON.stringify({message:text,query}),signal:AbortSignal.timeout(23000)});
   if(!response.ok)return query?'Interpretação indisponível. Tente “Resumo financeiro” ou “Quanto devo?”.':null;
   const r=await response.json();
   if(!current())return null;
@@ -29,7 +31,7 @@ export async function translate(text,query,store,ai){
   const answer=window.AliciaDebtFollowup.handleMessage(context,question);
   if(typeof answer!=='string'||!answer)return null;
   if(context._horizonOwner===uid){
-    ai._horizonOwner=uid;ai._horizonDay=context._horizonDay;ai._horizonDays=context._horizonDays;
+    ai._hypothesis=0;ai._horizonOwner=uid;ai._horizonDay=context._horizonDay;ai._horizonDays=context._horizonDays;
   }
   return question+'\n'+answer;
 }

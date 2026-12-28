@@ -7,13 +7,14 @@ export default async function handler(req,res){
   const token=req.headers.authorization;
   if(!ALICIA_PILOT_UID||!/^Bearer [^\s]+$/.test(token||''))return fail(401);
   const text=req.body?.message;
-  if(typeof text!=='string'||!text.trim()||text.length>1400)return fail(400);
+  if(req.body?.pilot!==true&&(typeof text!=='string'||!text.trim()||text.length>1400))return fail(400);
   try{
     const auth=await fetch('https://hwmpwvbvgiqotdzkmgwh.supabase.co/auth/v1/user',{
       headers:{apikey:'sb_publishable_T0pRU5KLKhMgVQodovOOjQ_FB4fCMgl',Authorization:token},signal:AbortSignal.timeout(4500)
     });
     if(!auth.ok||(await auth.json()).id!==ALICIA_PILOT_UID)return fail(403);
     if(!GROQ_API_KEY)return fail(503);
+    if(req.body.pilot===true)return res.status(200).json({pilot:true});
     const query=req.body.query===true;
     if(/@|https?:|www\.|(?:\d[ .()\/-]*){9}|\b(?:senha|cpf|cnpj|token|cvv|ag[eê]ncia|rg|cep|chave pix|password|c[oó]digo de acesso)\b/i.test(text))return fail(400);
     const routes=['resumo','previsao7','previsao30','previsao90','total_devido','atrasadas','pagas','esquecidas','recorrentes','mudanca_contas','inconsistencias','habitos','mudanca_gastos','aumentos','reducoes'];
