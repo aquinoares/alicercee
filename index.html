@@ -7566,7 +7566,7 @@ function aliciaNumerosCompras(date){
   }
   return 'Despesas registradas em '+month.slice(5)+'/'+month.slice(0,4)+' · Pagas '+fmtMoney(paid/100)+' · Em aberto '+fmtMoney(open/100);
 }
-AlicerceIA.traduzirCompra=async function(text){
+AlicerceIA.traduzirCompra=async function(text,settlement=false){
   const uid=Store.userId;
   if(!uid||text.length>1400||/@|https?:|(?:\d[ .()/-]*){9}|\b(?:senha|cpf|cnpj|token|cvv|agência)\b/i.test(text))return null;
   if(!window.confirm('Usar a Groq para interpretar apenas esta frase? Evite dados pessoais. Você confere antes de salvar.'))return null;
@@ -7577,6 +7577,8 @@ AlicerceIA.traduzirCompra=async function(text){
     const response=await fetch('/api/alicia-groq',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({message:text}),signal:AbortSignal.timeout(23000)});
     if(!response.ok)return null;
     const r=await response.json();
+    if(settlement)return r;
+    if(r.intent==='settlement')return {error:'Para localizar a conta, diga “paguei 50 da dívida de internet hoje”, usando seus dados.'};
     if(r.intent==='pending')return {error:'Essa compra parece estar em aberto. Informe o vencimento em Gastos → Adicionar e selecione Em aberto. Nada foi salvo.'};
     const nums=text.match(/\d+(?:[.,]\d+)*/g)||[];
     if(r.intent!=='paid'||!r.item||!text.includes(r.item)||nums.length!==1||nums[0]!==r.amount||!/^\d{1,7}(?:[.,]\d{1,2})?$/.test(r.amount))return null;
@@ -21301,6 +21303,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261228c"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261228d"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

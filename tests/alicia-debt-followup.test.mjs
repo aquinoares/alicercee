@@ -1222,3 +1222,54 @@ testCase('Pagamento vinculado com outra descrição e fevereiro curto',()=>{
   assert.doesNotMatch(ask(),/internet/);
   assert.equal(Store.saveCalls,0);
 });
+
+import {payment} from '../assets/alicia-pagamento.mjs';
+function settlementCase(){
+  const {sandbox,Store:store,AlicerceIA:ai,api}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  const core=sandbox.AlicerceFinanceV2;
+  store.commitments.push({id:'a',descricao:'Internet',tipo:'compromisso',data:'2026-11-01',valor:500,status:'pendente'});
+  const ask=raw=>payment({ai,store,core,normalize:t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim(),today:sandbox.Clock.today,parseDate:api.parseDate,money:sandbox.fmtMoney,date:String,active:()=>true},raw);
+  return {store,ai,ask,core};
+}
+testCase('Pagamento parcial com seleção, data e confirmação explícita',async()=>{
+  const {store,ask,core}=settlementCase();
+  store.commitments.push({...store.commitments[0],id:'b',descricao:'Luz'});
+  assert.match(await ask('Paguei 200 daquela dívida'),/Qual conta/);
+  assert.match(await ask('1'),/Quando/);
+  assert.match(await ask('ontem'),/300,00/);
+  await ask('sim');assert.equal(store.saveCalls,0);
+  assert.match(await ask('confirmar pagamento'),/Restam/);
+  assert.equal(store.movements[0].data,'2026-11-03');
+  assert.equal(core.paymentTarget(store,'commitment','a','2026-11-04').row.amountCents,30000);
+  await ask('Paguei 200 da internet ontem');await ask('confirmar pagamento');
+  assert.equal(store.movements.length,1);
+});
+testCase('Tradução não pode alterar o valor, trocar usuário ou quitar sem autorização',async()=>{
+  const {store,ai,ask}=settlementCase();
+  ai.traduzirCompra=async()=>({intent:'settlement',amount:'500',item:'Internet'});
+  assert.match(await ask('/ia acertei 100 da Internet hoje'),/Não confirmei/);
+  assert.match(await ask('/ia acertei 500 da Internet hoje'),/confirmar pagamento/);
+  store.userId='outro';await ask('confirmar pagamento');
+  assert.equal(store.saveCalls,0);
+});
+testCase('Revalida dívida, duplicidade, cancelamento e valor excessivo',async()=>{
+  const {store,ask}=settlementCase();
+  assert.match(await ask('paguei 600 da internet hoje'),/supera/);
+  await ask('paguei 100 da internet hoje');await ask('cancelar');
+  await ask('paguei 100 da internet hoje');store.commitments[0].valor=250;
+  assert.match(await ask('confirmar pagamento'),/Confira/);
+  store.movements.push({id:'m',tipo:'despesa',descricao:'Internet',valor:100,data:'2026-11-04',status:'pago'});
+  assert.match(await ask('paguei 100 da internet hoje'),/já registrado/);
+  assert.equal(store.saveCalls,0);
+});
+testCase('Pagamento integral após tradução, com centavos e data conferida',async()=>{
+  const {store,ai,ask,core}=settlementCase();
+  store.commitments[0].valor=50.25;
+  ai.traduzirCompra=async()=>({intent:'settlement',amount:'50.25',item:'Internet'});
+  assert.match(await ask('/ia acertei 50.25 da Internet ontem'),/2026-11-03/);
+  assert.equal(store.saveCalls,0);
+  assert.match(await ask('confirmar pagamento'),/quitada/);
+  assert.equal(core.paymentTarget(store,'commitment','a','2026-11-04'),null);
+  assert.equal(store.movements.length,1);
+});

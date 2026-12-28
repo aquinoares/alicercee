@@ -1917,7 +1917,7 @@
     if (typeof Store === 'undefined' || typeof AlicerceIA === 'undefined') return false;
     Store.getDebtStatusOverview = getOverview;
     AlicerceIA.clearDebtDraft=function(){
-      keepDraft(null);this._pendingDebtDraft=null;this._pendingPaymentCheck=null;this._paymentReview=null;
+      keepDraft(null);this._settleDraft=null;this._pendingDebtDraft=null;this._pendingPaymentCheck=null;this._paymentReview=null;
     };
 
     var originalReset = AlicerceIA._resetUser;
@@ -1926,6 +1926,7 @@
         var previous = String(this._userId || '');
         var result = originalReset.apply(this, arguments);
         if (previous !== String(this._userId || '')) {
+          this._settleDraft=null;
           this._planningTurn = null;
           this._billReview = null;
           this._pendingPaymentCheck = null;
@@ -1947,6 +1948,23 @@
         var input = typeof document !== 'undefined' ? document.getElementById('alicerce-assistant-input') : null;
         var message = String(question !== undefined ? question : (input ? input.value : '') || '').trim();
         if (question === undefined && this._photoTextPending) return originalSend.apply(this, arguments);
+        if(this._settleBusy||this._groqBusy)return;
+        const n=normalize(message),owner=Store.userId,history=this._messages;
+        const free=!this._pendingPaymentCheck&&!this._paymentReview&&!this._pendingDebtDraft&&!this._pendingAppointmentDraft&&!this._pendingExpenseDraft&&!this._pendingExpenseEdit&&!this._documentDraftV2&&!this._billReview&&!this._pendingFinancialReview&&!this._pendingBenefitPurchase;
+        if(owner&&free&&(this._settleDraft||(/\b(paguei|quitei|abati|acertei|amortizei|dei|mandei|pix)\b/.test(n)&&/\d/.test(n)&&DEBT_KEYWORDS.test(n.replace(/\b(?:(?:no|em|via|com) (?:cartao (?:de )?)?|cartao de )debito\b/g,''))&&!/\b(vence|venceu|vencia|vencimento|antiga|cadastre|registre|anote)\b/.test(n)&&!message.includes('?')))){
+          const active=()=>Store.userId===owner&&Store.screen==='assistente'&&this._messages===history;
+          this._settleBusy=true;
+          try{
+            const mod=await import('/assets/alicia-pagamento.mjs');
+            if(!active())return;
+            const reply=await mod.payment({ai:this,store:Store,core:root.AlicerceFinanceV2,normalize,parseDate,today,money:formatMoney,date:formatDate,active},message);
+            if(active())return respond(this,message,reply);
+          }catch(e){
+            this._settleDraft=null;
+            if(active())return respond(this,message,'Não consegui conferir o pagamento. Verifique em Gastos antes de tentar novamente.');
+          }finally{this._settleBusy=false}
+          return;
+        }
         var opening = conversationalOpening(message);
         if (opening && opening.reply) {
           var invitation = nextConversationPrompt(this);
