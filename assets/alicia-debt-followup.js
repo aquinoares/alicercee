@@ -1464,6 +1464,52 @@
     if(!/\b(?:gastos esquecidos|recuperar gastos|conferir gastos esquecidos|gastei tudo|nao lembro (?:de )?(?:todos|todas|onde|quanto|as compras|os gastos))\b/.test(n))return null;
     return 'Em Gastos, escolha o mês e toque em um lançamento para conferir se está pago ou em aberto. Só registre compras que você reconhece.';
   }
+  // Consulta sob demanda. Nenhum padrão cria uma obrigação.
+  function monthlySignals(mode){
+    if(!Store.userId)return "Entre na sua conta para conferir os pagamentos.";
+    const now=today(),month=now.slice(0,7),day=Number(now.slice(8));
+    const months=[month,...[1,2,3].map(n=>monthOffset(month,-n))];
+    const groups=new Map(),blocked=new Set(),results=[];
+    const lastDay=Number(shiftDate(monthOffset(month,1)+'-01',-1).slice(8));
+    const labels=rows=>new Map((rows||[]).filter(r=>r&&r.id&&(!r.userId||String(r.userId)===String(Store.userId))).map(r=>[String(r.id),r.descricao]));
+    const obligations=labels(Store.commitments),expenses=labels(Store.movements);
+    const ledger=root.AlicerceFinanceV2.snapshot(Store,now);
+    for(const r of ledger.rows){
+      const linked=r.commitmentId?obligations.get(String(r.commitmentId)):r.obligationMovementId?expenses.get(String(r.obligationMovementId)):'';
+      const name=normalize(linked||r.descricao);
+      if(name.length<3||/^(?:compromisso|despesa|gasto|compra|pix|outros|pagamento|parcela|transferencia|conta|mercado)$/.test(name))continue;
+      const i=months.indexOf(r.periodDate.slice(0,7));
+      if(!r.periodDate||r.linkedPartial||r.installmentId||r.loanId||r.obligationSource==='installment'||r.status==='indefinido'){
+        if(i>=0||!r.periodDate)blocked.add(name);
+        continue;
+      }
+      if(i<0)continue;
+      if(!groups.has(name))groups.set(name,[]);
+      const slots=groups.get(name);
+      if(slots[i]||i>0&&r.status!=='pago')blocked.add(name);
+      slots[i]=r;
+    }
+    for(const [name,slots] of groups){
+      if(blocked.has(name)||!slots[1]||!slots[2]||!slots[3])continue;
+      const prev=slots.slice(1),current=slots[0];
+      const days=prev.map(r=>Number(r.periodDate.slice(8))).sort((a,b)=>a-b);
+      if(days[2]-days[0]>7)continue;
+      const values=prev.map(r=>r.amountCents).sort((a,b)=>a-b);
+      const typical=values[1],amount=n=>formatMoney(n/100);
+      const window=days[0]===days[2]?'dia '+days[0]:'dias '+days[0]+' a '+days[2];
+      if(mode==='missing'&&(current||day<Math.min(days[2],lastDay)))continue;
+      if(mode==='all'||mode==='missing'){
+        results.push(name+' · '+window+' · mediana '+amount(typical)+(current?(current.status==='pago'?' · pago':' · em aberto'):' · sem registro neste mês'));
+      }else if(current&&current.status==='pago'){
+        const delta=current.amountCents-typical;
+        if(delta&&(mode==='change'||(mode==='up'?delta>0:delta<0)))
+          results.push(name+' · '+amount(current.amountCents)+' ('+(delta>0?'+':'−')+amount(Math.abs(delta))+')');
+      }
+    }
+    if(!results.length)return mode==='missing'?'Não encontrei pagamentos recorrentes ausentes até hoje. Isso não garante que todas as contas foram registradas.':'Não encontrei resultados para essa comparação. Preciso de um pagamento com o mesmo nome por mês, em dias próximos, nos três meses anteriores.';
+    const title=mode==='missing'?'Possíveis contas a conferir. O dia habitual de pagamento chegou ou passou. Não é confirmação de atraso.':mode==='all'?'Pagamentos frequentes nos três meses anteriores. Dias de pagamento, não vencimentos.':'Pagamentos deste mês e diferença para a mediana dos três meses anteriores.';
+    return title+'\n'+results.slice(0,8).join('\n')+(results.length>8?'\nMais '+(results.length-8)+' resultados.':'')+'\nNada foi alterado.';
+  }
   function behaviorAnswer(n){
     if(!/\b(?:padroes? de (?:consumo|gastos?)|habitos? (?:financeiros?|de consumo|de gastos?)|memoria (?:financeira|comportamental)|gastos? repetitivos?|gastos? recorrentes?)\b/.test(n))return null;
     if(/\b(?:anote|cadastre|registre|adicione|paguei|quitei|comprei)\b/.test(n))return null;
@@ -1529,16 +1575,10 @@
         assistant._horizonOwner=Store.userId;assistant._horizonDay=today();
         return aliciaHorizonte(Store.getMotorFinanceiro(),Number(horizon[1]));
       }
-      if(/^(?:quais )?contas (?:que )?(?:esqueci|faltando|faltam|sumiram|esquecidas)\b/.test(n)&&root.AlicerceFinanceV2){
-        const month=today().slice(0,7),groups=new Map();
-        for(const row of root.AlicerceFinanceV2.snapshot(Store,today()).rows){
-          const name=normalize(row.descricao),key=row.periodDate.slice(0,7);
-          if(name.length<4||name==='compromisso'||!key)continue;
-          if(!groups.has(name))groups.set(name,new Set());
-          if(key===month||row.status==='pago')groups.get(name).add(key);
-        }
-        const names=[...groups].filter(([,months])=>!months.has(month)&&[1,2,3].every(i=>months.has(monthOffset(month,-i)))).map(([name])=>name);
-        return names.length?'Pagamentos nos três meses anteriores, sem registro neste mês: '+names.slice(0,5).join(', ')+'. Confira se ainda se repetem em Gastos. Nada foi lançado.':'Não encontrei pagamentos com o mesmo nome nos três meses anteriores e ausentes neste mês.';
+      if(root.AlicerceFinanceV2){
+        if(/^(?:quais )?(?:as |minhas )?contas (?:que )?(?:esqueci|faltando|faltam|sumiram|esquecidas|posso ter esquecido)\b/.test(n))return monthlySignals('missing');
+        if(/^(?:quais )?(?:as |minhas )?contas (?:mudaram de valor|aumentaram|subiram|ficaram mais caras|baixaram|diminuiram)\b/.test(n))return monthlySignals(n.includes('mudaram')?'change':/baixaram|diminuiram/.test(n)?'down':'up');
+        if(/^(?:quais )?(?:as |minhas )?contas (?:se repetem|recorrentes|costumo pagar|pago todo mes)$/.test(n))return monthlySignals('all');
       }
       var forgotten=spendingReviewAnswer(n);if(forgotten!==null)return forgotten;
       var habits=behaviorAnswer(n);if(habits!==null)return habits;

@@ -1183,3 +1183,42 @@ testCase('Valor isolado não vira dia de vencimento e limpar descarta a memória
   assert.equal(map.size,0);
   assert.equal(a._pendingDebtDraft,null);
 });
+
+testCase('Padrões mensais usam três meses, ignoram outras contas e respeitam o dia habitual',()=>{
+  const {sandbox,Store,AlicerceIA:a,api}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  const ask=q=>api.handleMessage(a,q);
+  let day='2027-01-04';
+  sandbox.Clock.today=()=>day;
+  const add=(id,data,valor,extra={})=>Store.movements.push({id,data,valor,descricao:'Energia',status:'pago',tipo:'despesa',...extra});
+  add('1','2026-10-05',100);
+  add('2','2026-11-06',500);
+  add('3','2026-12-05',110);
+  add('4','2027-01-02',90,{userId:'other'});
+  assert.doesNotMatch(ask('Quais contas esqueci?'),/energia/);
+  assert.match(ask('Quais contas se repetem?'),/energia.*110,00/);
+  day='2027-01-07';
+  assert.match(ask('Quais contas esqueci?'),/energia/);
+  add('5',day,150,{status:'pendente'});
+  assert.doesNotMatch(ask('Quais contas esqueci?'),/energia/);
+  assert.doesNotMatch(ask('Quais contas aumentaram?'),/energia/);
+  Store.movements.at(-1).status='pago';
+  assert.match(ask('Quais contas aumentaram?'),/energia.*150,00.*40,00/);
+  Store.movements.at(-1).valor=80;
+  assert.match(ask('Quais contas diminuíram?'),/energia.*80,00.*30,00/);
+  add('6',day,60);
+  assert.doesNotMatch(ask('Quais contas mudaram de valor?'),/energia/);
+  assert.equal(Store.saveCalls,0);
+});
+testCase('Pagamento vinculado com outra descrição e fevereiro curto',()=>{
+  const {sandbox,Store,AlicerceIA:a,api}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  sandbox.Clock.today=()=>'2027-02-28';
+  const ask=()=>api.handleMessage(a,'Quais contas esqueci?');
+  Store.movements=['2026-11-30','2026-12-31','2027-01-31'].map(data=>({id:data,data,valor:150,tipo:'despesa',status:'pago',descricao:'Internet'}));
+  assert.match(ask(),/internet/);
+  Store.commitments.push({id:'c',descricao:'Internet',data:'2027-02-28',valor:150,status:'pendente'});
+  Store.movements.push({id:'p',data:'2027-02-28',tipo:'despesa',valor:150,descricao:'Pix',commitmentId:'c',status:'pago'});
+  assert.doesNotMatch(ask(),/internet/);
+  assert.equal(Store.saveCalls,0);
+});
