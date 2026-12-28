@@ -1285,3 +1285,30 @@ testCase('Pagamento integral após tradução, com centavos e data conferida',as
   assert.equal(core.paymentTarget(store,'commitment','a','2026-11-04'),null);
   assert.equal(store.movements.length,1);
 });
+
+testCase('Mudanças por grupo exigem três dias em cada período e acompanham correções',()=>{
+  const {api,Store,sandbox,AlicerceIA}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  const ask=q=>api.handleMessage(AlicerceIA,q);
+  const rows=Store.movements=['10-10','10-11','10-12','11-01','11-02','11-03'].map((d,i)=>({
+    id:'g'+i,tipo:'despesa',status:'pago',categoria:'alimentacao',subcategoria:'lanche',descricao:'Lanche',data:'2026-'+d,valor:i<3?10:20
+  }));
+  const changes=()=>sandbox.AlicerceFinanceV2.behavior(Store,'2026-11-04').changes;
+  rows.push({...rows[4],id:'outro',userId:'outra',valor:999},{...rows[3],id:'debt',commitmentId:'c'});
+  assert.equal(changes()[0].delta,3000);
+  sandbox.Interpreter={subDisplay:key=>key};
+  sandbox.icon=()=>"";
+  vm.runInContext(indexHtml.slice(indexHtml.indexOf('function alicerceBehaviorLabel('),indexHtml.indexOf('\n}',indexHtml.indexOf('function alicerceBehaviorCard('))+2),sandbox);
+  assert.match(sandbox.alicerceBehaviorCard(),/30,00 → R\$ 60,00/);
+  assert.match(sandbox.alicerceBehaviorCard(),/Contas recorrentes/);
+  assert.match(ask('O que mudou nos meus gastos?'),/30,00 para R\$ 60,00/);
+  assert.match(ask('Onde gastei menos?'),/Sem mudança/);
+  rows[0].valor=70;
+  assert.match(ask('Onde gastei menos?'),/90,00 para R\$ 60,00/);
+  rows[1].data=rows[0].data;
+  assert.equal(changes().length,0);
+  rows[1].data='2026-10-11';rows[4].status='pendente';
+  assert.equal(changes().length,0);
+  assert.match(ask('Quais são minhas contas fixas?'),/três meses/);
+  assert.equal(Store.saveCalls,0);
+});

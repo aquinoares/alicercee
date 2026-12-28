@@ -444,19 +444,28 @@
     const flexible=r=>{const p=profile(r);return p&&p.source==='user_confirmed'&&p.nature==='discretionary'&&p.flexibility==='high'&&p.commitment==='non_contractual';};
     const unknown=r=>{const p=profile(r);return !p||p.source!=='user_confirmed'||!['essential','discretionary'].includes(p.nature);};
     const optional=sum(recent.filter(flexible)),unclassified=sum(recent.filter(unknown));
-    recent.forEach(r=>{
+    rows.forEach(r=>{
       const category=validCategory(r.categoria),sub=validCategory(r.subcategoria);
       if(!category||category==='outros'||!sub||sub==='outros')return;
-      const key=category+':'+sub,g=groups.get(key)||{category,subcategory:sub,rows:[],days:new Set()};
-      g.rows.push(r);g.days.add(r.cashDate);groups.set(key,g);
+      const key=category+':'+sub,g=groups.get(key)||{category,subcategory:sub,rows:[],days:new Set(),prior:[],dates:new Set()};
+      if(r.cashDate<start){g.prior.push(r);g.dates.add(r.cashDate);}
+      else{g.rows.push(r);g.days.add(r.cashDate);}
+      groups.set(key,g);
     });
+    const changes=[];
+    for(const g of groups.values()){
+      if(g.days.size<3||g.dates.size<3)continue;
+      const before=sum(g.prior),after=sum(g.rows);
+      if(before!==after)changes.push({subcategory:g.subcategory,category:g.category,before,after,delta:after-before});
+    }
+    changes.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));
     const patterns=Array.from(groups.values()).filter(g=>g.days.size>=3).map(g=>({category:g.category,subcategory:g.subcategory,count:g.rows.length,days:g.days.size,totalCents:sum(g.rows),flexibleCents:sum(g.rows.filter(flexible))})).sort((a,b)=>b.totalCents-a.totalCents||b.days-a.days||a.subcategory.localeCompare(b.subcategory));
     const recordedDays=new Set(recent.map(r=>r.cashDate)).size,priorDays=new Set(previous.map(r=>r.cashDate)).size;
     // No trend from an empty/sparse period. No claim that records are exhaustive.
     const comparable=recordedDays>=3&&priorDays>=3&&prior>0;
     return {start,end:today,previousStart,previousEnd,totalCents:total,previousCents:prior,recordedDays,priorDays,count:recent.length,previousCount:previous.length,
       comparable,changePercent:comparable?Math.round((total-prior)/prior*100):null,
-      flexibleCents:optional,unclassifiedCents:unclassified,patterns,opportunity:recovery(store,today,optional)};
+      flexibleCents:optional,unclassifiedCents:unclassified,patterns,changes,opportunity:recovery(store,today,optional)};
   }
   // A declaration is a reconciliation aid, not a ledger transaction.
   function spendingReview(store,asOf,input){

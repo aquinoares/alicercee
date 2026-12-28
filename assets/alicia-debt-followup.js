@@ -398,8 +398,8 @@
     (Array.isArray(Store.commitments) ? Store.commitments : []).forEach(function (item) {
       if (!item || item.tipo === 'lembrete' || item.personId || item.familyCategoryId) return;
       var label = obligationDescription(item);
-      // The manual calendar form saves monetary commitments without naturezaFinanceira.
-      // A positive amount is a financial commitment; a reminder or personal appointment without value is not.
+    // Manual reminders require a positive amount.
+
       var financial = item.naturezaFinanceira === 'divida' || item.tipo === 'conta' ||
         (item.tipo === 'compromisso' && Number(item.valor) > 0 && item.status !== 'concluido') ||
         (Number(item.valor) > 0 && DEBT_KEYWORDS.test(normalize(label)));
@@ -414,8 +414,8 @@
     return result;
   }
 
-  // One source of truth for amounts still outstanding. The legacy list remains
-  // the source for existing write flows and confirmed settlement history.
+    // V2 for balances, legacy for writes and history.
+
   function overviewRows() {
     if(!Store.userId)return [];
     var tracked = getObligations(), core = root.AlicerceFinanceV2;
@@ -427,8 +427,8 @@
     var rows = open.map(function(r){
       var original = byKey.get(r.ledgerKey), due = validIso(r.dueDate)?r.dueDate:'';
       var detail=!original&&r.id&&core.debtPaymentState?core.debtPaymentState(Store,r.obligationSource,r.id,today()):null;
-      // Card parcels and incomplete/legacy records are visible but cannot be
-      // settled by the legacy conversational write path.
+    // Legacy settlement excludes cards and incomplete rows.
+
       return Object.assign({},original||{},{
         key:r.ledgerKey, source:r.obligationSource, id:String(r.id||''),
         description:billLabel(r.descricao), amount:r.amountCents/100,
@@ -444,8 +444,8 @@
       });
     });
     tracked.filter(function(r){return r.status==='pago'&&!keys.has(r.key);}).forEach(function(r){rows.push(r);});
-    // A paid card installment remains a confirmed debt history entry even when
-    // the ledger replaces the original obligation with its linked settlement.
+    // Keep paid installments replaced by linked cash entries.
+
     var historyKeys = new Set(rows.map(function(r){return r.key;}));
     (Store.installments||[]).forEach(function(r){
       if(!r||r.tipo!=='cartao'||!r.id||r.userId&&String(r.userId)!==String(Store.userId))return;
@@ -711,8 +711,8 @@
         });
       } catch (ignore) {}
       if (!movement || !movement.id) {
-        // The user said this was paid, but the financial entry failed. Do not
-        // turn an unverified settlement into a confirmed outstanding debt.
+    // Failed settlement leaves status unknown.
+
         item.status='indefinido';item.paymentStatus='indefinido';Store.save();
         return {paymentNotRegistered: true, descricao: item.descricao};
       }
@@ -757,8 +757,8 @@
     return validIso(iso)?iso:'';
   }
 
-  // One read-only schedule for chat and in-app alerts. V2 reconciles partial
-  // payments, removes settled obligations and applies account isolation.
+    // Shared reconciled schedule for chat and alerts.
+
   function getDueSchedule() {
     if(!Store.userId)return [];
     var now=today(),core=root.AlicerceFinanceV2;
@@ -1511,7 +1511,8 @@
     return title+'\n'+results.slice(0,8).join('\n')+(results.length>8?'\nMais '+(results.length-8)+' resultados.':'')+'\nNada foi alterado.';
   }
   function behaviorAnswer(n){
-    if(!/\b(?:padroes? de (?:consumo|gastos?)|habitos? (?:financeiros?|de consumo|de gastos?)|memoria (?:financeira|comportamental)|gastos? repetitivos?|gastos? recorrentes?)\b/.test(n))return null;
+    const compare=/^(?:o que mudou nos meus gastos|onde gastei (?:mais|menos)|meus gastos (?:aumentaram|diminuiram|mudaram)|como mudaram meus gastos)$/.test(n);
+    if(!compare&&!/\b(?:padroes? de (?:consumo|gastos?)|habitos? (?:financeiros?|de consumo|de gastos?)|memoria (?:financeira|comportamental)|gastos? repetitivos?|gastos? recorrentes?)\b/.test(n))return null;
     if(/\b(?:anote|cadastre|registre|adicione|paguei|quitei|comprei)\b/.test(n))return null;
     var core=root.AlicerceFinanceV2,b=core&&core.behavior(Store,today());
     if(!b)return null;
@@ -1519,14 +1520,15 @@
     var lines=['Nos últimos 14 dias, você registrou '+formatMoney(b.totalCents/100)+' em '+b.count+' gasto(s), sem contar pagamentos de dívidas vinculados.'];
     if(b.comparable)lines.push('Nos 14 dias anteriores: '+formatMoney(b.previousCents/100)+'. Variação dos registros: '+(b.changePercent>0?'+':'')+b.changePercent+'%.');
     else lines.push('Não há dias registrados suficientes nos dois períodos para concluir uma tendência.');
-    b.patterns.slice(0,3).forEach(function(p){
-      var label=p.subcategory;
-      try{if(typeof Interpreter!=='undefined'&&Interpreter.subDisplay)label=Interpreter.subDisplay(label);}catch(ignore){}
-      lines.push(label+': '+p.count+' gastos em '+p.days+' dias distintos, total de '+formatMoney(p.totalCents/100)+'.');
-    });
-    if(b.flexibleCents>0)lines.push('Você confirmou '+formatMoney(b.flexibleCents/100)+' como gastos discricionários, flexíveis e não contratuais.'+(b.opportunity.fullCount?' Se esse valor estivesse livre hoje, a simulação por vencimento cobriria '+b.opportunity.fullCount+' conta(s).':''));
-    if(b.unclassifiedCents>0)lines.push(formatMoney(b.unclassifiedCents/100)+' ainda precisam de contexto; não vou presumir desperdício.');
-    lines.push('Esses padrões refletem apenas o que foi cadastrado. Nenhum lançamento foi alterado.');
+    const label=p=>typeof Interpreter!=='undefined'&&Interpreter.subDisplay?Interpreter.subDisplay(p.subcategory)||p.subcategory:p.subcategory;
+    if(!compare)for(const p of b.patterns.slice(0,3))lines.push(label(p)+' · '+p.count+' gastos em '+p.days+' dias · '+formatMoney(p.totalCents/100));
+    if(b.flexibleCents)lines.push(formatMoney(b.flexibleCents/100)+' em gastos confirmados como flexíveis.');
+    const changes=(b.changes||[]).filter(c=>/mais$/.test(n)?c.delta>0:/menos$/.test(n)?c.delta<0:true);
+    for(const c of changes.slice(0,3)){
+      lines.push(label(c)+' · de '+formatMoney(c.before/100)+' para '+formatMoney(c.after/100)+' ('+(c.delta>0?'+':'−')+formatMoney(Math.abs(c.delta)/100)+')');
+    }
+    if(compare&&!changes.length)lines.push('Sem mudança correspondente. Comparo apenas grupos com registros em 3 ou mais dias por período.');
+    if(b.unclassifiedCents)lines.push(formatMoney(b.unclassifiedCents/100)+' sem finalidade confirmada. Com esses dados, não vou presumir desperdício.');
     return lines.join('\n');
   }
   function handleMessage(assistant, message) {
@@ -1580,7 +1582,7 @@
       if(root.AlicerceFinanceV2){
         if(/^(?:quais )?(?:as |minhas )?contas (?:que )?(?:esqueci|faltando|faltam|sumiram|esquecidas|posso ter esquecido)\b/.test(n))return monthlySignals('missing');
         if(/^(?:quais )?(?:as |minhas )?contas (?:mudaram de valor|aumentaram|subiram|ficaram mais caras|baixaram|diminuiram)\b/.test(n))return monthlySignals(n.includes('mudaram')?'change':/baixaram|diminuiram/.test(n)?'down':'up');
-        if(/^(?:quais )?(?:as |minhas )?contas (?:se repetem|recorrentes|costumo pagar|pago todo mes)$/.test(n))return monthlySignals('all');
+        if(/^(?:quais (?:sao )?)?(?:as |minhas |as minhas )?contas (?:se repetem|recorrentes|costumo pagar|pago todo mes|fixas|que pago todo mes)$/.test(n))return monthlySignals('all');
       }
       var forgotten=spendingReviewAnswer(n);if(forgotten!==null)return forgotten;
       var habits=behaviorAnswer(n);if(habits!==null)return habits;

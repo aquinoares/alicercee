@@ -2573,7 +2573,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/vendor/rrule.min.js"></script>
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
-  <script src="/assets/alicerce-finance-v2.js?v=20261228e"></script>
+  <script src="/assets/alicerce-finance-v2.js?v=20261228f"></script>
   <script src="/assets/alicerce-gastos-editor.js?v=20261222-vision"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
@@ -12664,14 +12664,17 @@ function alicerceBehaviorCard(){
   if(!b||Store.lang==='en'||Store.lang==='es')return '';
   const money=n=>fmtMoney(n/100),max=Math.max(b.totalCents,b.previousCents,1);
   let out='<section id="al-behavior" class="al-instinct" data-risk="false"><div class="ai-kicker">Gastos pagos</div><div class="ai-muted">Exclui pagamentos vinculados a dívidas</div>';
-  if(!b.count)return out+'<p class="ai-muted">Sem gastos confirmados nos últimos 14 dias.</p></section>';
+  const recurring='<button type="button" class="ai-link" onclick="go(\'assistente\');AlicerceIA.enviarMensagem(\'Quais são minhas contas fixas?\')">Contas recorrentes '+icon('arrowRight','ico-xs')+'</button>';
+  if(!b.count)return out+'<p class="ai-muted">Sem gastos confirmados nos últimos 14 dias.</p>'+recurring+'</section>';
   out+='<div class="ai-grid"><div><small>Últimos 14 dias</small><strong>'+money(b.totalCents)+'</strong><div class="ai-track"><i style="width:'+100*b.totalCents/max+'%;background:#81a8f6"></i></div></div><div><small>14 dias anteriores</small><strong>'+money(b.previousCents)+'</strong><div class="ai-track"><i style="width:'+100*b.previousCents/max+'%;background:#a39bb8"></i></div></div></div>';
   if(b.comparable)out+='<div class="ai-muted">'+(b.changePercent>0?'+'+b.changePercent+'%':b.changePercent+'%')+' em relação aos 14 dias anteriores.</div>';
   else out+='<div class="ai-muted">Sem histórico para comparar.</div>';
   if(b.patterns.length){const p=b.patterns[0];out+='<div class="ai-grid"><div><small>Padrão mais relevante</small><strong>'+esc(alicerceBehaviorLabel(p))+'</strong><small>'+p.count+' gastos em '+p.days+' dias distintos</small></div><div><small>Valor acumulado</small><strong>'+money(p.totalCents)+'</strong></div></div>';}
+  for(const c of (b.changes||[]).slice(0,3))out+='<div class="ai-muted">'+esc(alicerceBehaviorLabel(c))+' · '+money(c.before)+' → '+money(c.after)+'</div>';
   if(b.flexibleCents>0){out+='<div class="ai-muted ai-green">'+money(b.flexibleCents)+' em gastos que você confirmou como flexíveis e não contratuais.'+(b.opportunity.fullCount?' Simulação: poderiam quitar '+b.opportunity.fullCount+' conta(s) atuais se o valor estivesse livre.':'')+'</div>';}
   if(b.unclassifiedCents>0)out+='<div class="ai-muted" style="margin-top:8px">'+money(b.unclassifiedCents)+' sem finalidade confirmada.</div>';
   out+='<button type="button" class="ai-link" onclick="go(\'assistente\');AlicerceIA.enviarMensagem(\'Quais são meus padrões de consumo?\')">Entender meus hábitos '+icon('arrowRight','ico-xs')+'</button>';
+  out+=recurring;
   return out+'</section>';
 }
 function visaoResumo(view){
@@ -21306,6 +21309,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261228e"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261228f"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>
