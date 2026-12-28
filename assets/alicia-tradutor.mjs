@@ -1,0 +1,35 @@
+// Only fixed read-only questions can reach local handlers. Never execute model text.
+const questions=[
+  'Resumo financeiro','Previsão 7 dias','Previsão 30 dias','Previsão 90 dias',
+  'Quanto devo?','Quais contas estão atrasadas?','Quais contas já paguei?',
+  'Quais contas esqueci?','Quais são minhas contas fixas?','Quais contas mudaram de valor?',
+  'O que preciso conferir?','Quais são meus padrões de consumo?','O que mudou nos meus gastos?',
+  'Onde gastei mais?','Onde gastei menos?'
+];
+export async function translate(text,query,store,ai){
+  const uid=store.userId,history=ai._messages;
+  const current=()=>uid===store.userId&&store.screen==='assistente'&&history===ai._messages;
+  if(!uid||!current()||!text.trim()||text.length>1400||/@|https?:|www\.|(?:\d[ .()\/-]*){9}|\b(?:senha|cpf|cnpj|token|cvv|ag[eê]ncia|rg|cep|chave pix|password|c[oó]digo de acesso)\b/i.test(text))return null;
+  if(query&&(text.length<5||['_paymentReview','_pendingPaymentCheck','_pendingExpenseEdit','_pendingExpenseDraft','_billReview','_documentDraftV2','_pendingDebtDraft','_pendingAppointmentDraft','_pendingFinancialReview','_pendingBenefitPurchase','_settleDraft'].some(k=>ai[k])))return null;
+  const key='alicia:groq:'+uid,now=Date.now();
+  // Browser-side safety budget. No message content stored.
+  const calls=JSON.parse(localStorage.getItem(key)||'[]').filter(t=>t>now-86400000);
+  if(calls.length>=30){if(query)return 'Limite local de interpretações atingido. Tente “Resumo financeiro”.';return null;}
+  if(!window.confirm('Enviar somente esta frase à Groq para identificar o pedido? Evite dados pessoais.\n\n'+text))return null;
+  const {data}=await window.alicerceSupabase.auth.getSession();
+  if(!current()||data?.session?.user?.id!==uid)return null;
+  localStorage.setItem(key,JSON.stringify([...calls,now]));
+  const response=await fetch('/api/alicia-groq',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({message:text,query}),signal:AbortSignal.timeout(23000)});
+  if(!response.ok)return query?'Interpretação indisponível. Tente “Resumo financeiro” ou “Quanto devo?”.':null;
+  const r=await response.json();
+  if(!current())return null;
+  if(!query)return r;
+  if(!Number.isInteger(r.route)||!questions[r.route])return 'Não consegui identificar uma consulta segura. Pergunte sobre uma conta, seus hábitos ou a previsão dos próximos 30 dias.';
+  const question=questions[r.route],context={};
+  const answer=window.AliciaDebtFollowup.handleMessage(context,question);
+  if(typeof answer!=='string'||!answer)return null;
+  if(context._horizonOwner===uid){
+    ai._horizonOwner=uid;ai._horizonDay=context._horizonDay;ai._horizonDays=context._horizonDays;
+  }
+  return question+'\n'+answer;
+}

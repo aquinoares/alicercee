@@ -7566,18 +7566,15 @@ function aliciaNumerosCompras(date){
   }
   return 'Despesas registradas em '+month.slice(5)+'/'+month.slice(0,4)+' · Pagas '+fmtMoney(paid/100)+' · Em aberto '+fmtMoney(open/100);
 }
-AlicerceIA.traduzirCompra=async function(text,settlement=false){
-  const uid=Store.userId;
-  if(!uid||text.length>1400||/@|https?:|(?:\d[ .()/-]*){9}|\b(?:senha|cpf|cnpj|token|cvv|agência)\b/i.test(text))return null;
-  if(!window.confirm('Usar a Groq para interpretar apenas esta frase? Evite dados pessoais. Você confere antes de salvar.'))return null;
+AlicerceIA.traduzirCompra=async function(text,settlement=false,query=false){
+  if(this._groqBusy)return null;
   this._groqBusy=true;
   try{
-    const {data}=await window.alicerceSupabase.auth.getSession();
-    if(data?.session?.user?.id!==uid||Store.userId!==uid)return null;
-    const response=await fetch('/api/alicia-groq',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({message:text}),signal:AbortSignal.timeout(23000)});
-    if(!response.ok)return null;
-    const r=await response.json();
-    if(settlement)return r;
+    const uid=Store.userId,history=this._messages;
+    const mod=await import('/assets/alicia-tradutor.mjs');
+    if(uid!==Store.userId||history!==this._messages)return null;
+    const r=await mod.translate(text,query,Store,this);
+    if(!r||query||settlement)return r;
     if(r.intent==='settlement')return {error:'Para localizar a conta, diga “paguei 50 da dívida de internet hoje”, usando seus dados.'};
     if(r.intent==='pending')return {error:'Essa compra parece estar em aberto. Informe o vencimento em Gastos → Adicionar e selecione Em aberto. Nada foi salvo.'};
     const nums=text.match(/\d+(?:[.,]\d+)*/g)||[];
@@ -7601,10 +7598,11 @@ AlicerceIA.enviarMensagem=async function(question){
   if(!message){if(inputSource==='ocr')this._photoTextPending=false;return;}
   if(inputSource!=='ocr'&&this._documentDraftV2){this._capturarCamposDocumentoV2();const draft=this._documentDraftV2;const answer=draft.ownerId===String(Store.userId)&&window.AlicerceVisionBridge?.answerDraft(draft,message);if(answer){if(input)input.value='';this._documentNoticeV2(answer);return;}this._scrollReviewV2();showToast('Conclua ou descarte o comprovante atual antes de continuar a conversa.');return;}
   if(!Array.isArray(this._messages))this._messages=[];
-  if(this._groqBusy)return showToast('Aguarde a interpretação da compra.');
+  if(this._groqBusy)return showToast('Aguarde a interpretação.');
+  const sender=Store.userId,thread=this._messages;
   const pediuIA=inputSource==='text'&&/^\/ia(?:\s|$)/i.test(message);
   if(pediuIA)message=message.slice(3).trim();
-  if(!message)return showToast('Descreva a compra.');
+  if(!message)return showToast('Digite uma mensagem.');
   var questionForEngine=inputSource==='ocr'?message:message.replace(/^(?:al[ií]cia[, ]+)?(?:me fala |me diz |me diga |me conta |queria saber )(?=quanto|onde|qual|quais|como)/i,'');
   // Textos OCR não são perguntas comuns e nunca podem criar despesas automaticamente.
   if(inputSource==='ocr'){
@@ -7734,6 +7732,7 @@ AlicerceIA.enviarMensagem=async function(question){
       if(this._voiceEnabled())setTimeout(function(){AlicerceIA.ouvirMensagem(AlicerceIA._messages.length-1,null);},0);
       return;
     }
+  if(sender!==Store.userId||thread!==this._messages)return;
   var expenseCommand=null;
   var messageNorm=this._norm(message);
   if(!this._pendingFinancialReview&&/\b(conta|fatura|lancamento|registro|valor|leitura|ocr)\b/.test(messageNorm)&&/\b(?:errad\w*|incorret\w*|nao confere|nao bate|valor errado|leitura errada)\b/.test(messageNorm)){
@@ -7839,8 +7838,8 @@ AlicerceIA.enviarMensagem=async function(question){
     }
   }else{
     expenseCommand=this._parseExpenseCommand(message);
-    if(!expenseCommand&&!awaitingReply&&inputSource==='text'&&Store.lang==='pt'&&!message.includes('?')&&
-      (pediuIA||(/\d/.test(message)&&/\b(saiu|custou|deixei|desembolsei|torrei|levei|peguei|pix|reais|conto|contos|foi|deu)\b/.test(this._norm(message))))){
+    if(!expenseCommand&&!awaitingReply&&inputSource==='text'&&Store.lang==='pt'&&!message.includes('?')&&!/^(quanto|como|quando|qual|quais|onde|sera)\b/.test(messageNorm)&&
+      ((pediuIA&&/\d/.test(message)&&!/\b(7|30|90) dias\b/.test(messageNorm))||(/\d/.test(message)&&/\b(saiu|custou|deixei|desembolsei|torrei|levei|peguei|pix|reais|conto|contos|foi|deu)\b/.test(this._norm(message))))){
       const owner=Store.userId,history=this._messages;
       expenseCommand=await this.traduzirCompra(message);
       if(Store.userId!==owner||this._messages!==history||Store.screen!=='assistente')return;
@@ -8008,6 +8007,11 @@ AlicerceIA.enviarMensagem=async function(question){
       localAnswer=this._label('help');
     }
     answer=localAnswer;
+    if(!awaitingReply&&Store.lang==='pt'&&inputSource==='text'&&(localAnswer===this._label('help')||(pediuIA||message.includes('?')&&!/^(quanto|quais|total)\b/.test(messageNorm))&&localAnswer===this._label('noData'))){
+      const owner=Store.userId,history=this._messages;
+      answer=await this.traduzirCompra(message,false,true)||localAnswer;
+      if(Store.userId!==owner||history!==this._messages||Store.screen!=='assistente')return;
+    }
   }
   if(inputSource!=='ocr'){
     var localStatus=document.getElementById('alicerce-assistant-status');

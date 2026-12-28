@@ -1340,3 +1340,59 @@ testCase('Resumo financeiro separa vencidos, recebimentos e saldo antigo, sem cr
   assert.match(ask('Consigo pagar tudo?'),/entrada sem data/);
   assert.equal(Store.saveCalls,0);
 });
+
+testCase('Tradutor piloto só encaminha consultas locais permitidas e protege a conta',async()=>{
+  const {sandbox:s,Store,api,AlicerceIA:ai}=createContext();
+  Store.screen='assistente';
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),s);
+  vm.runInContext(indexHtml.slice(indexHtml.indexOf('function aliciaHorizonte('),indexHtml.indexOf('function cashBalanceSummary(')),s);
+  Store.getMotorFinanceiro=()=>({saldoInformado:false});
+  let consent=false,attempts=0,stored='',result={route:0},switchUser=false;
+  Object.assign(s,{AbortSignal,confirm:()=>consent,AliciaDebtFollowup:api,
+    localStorage:{getItem:()=>stored,setItem:(_,v)=>stored=v},
+    alicerceSupabase:{auth:{getSession:async()=>({data:{session:{user:{id:Store.userId},access_token:'test'}}})}},
+    fetch:async(url,opts)=>{
+      attempts++;
+      assert.deepEqual(JSON.parse(opts.body),{message:'será que vai dar?',query:true});
+      if(switchUser)Store.userId='other';
+      return {ok:true,json:async()=>result};
+    }});
+  vm.runInContext(readFileSync(new URL('../assets/alicia-tradutor.mjs',import.meta.url),'utf8').replace('export async','async'),s);
+  const ask=(text='será que vai dar?')=>s.translate(text,true,Store,ai);
+  assert.equal(await ask(),null);consent=true;
+  assert.equal(await ask('meu cpf 123.456.789-00'),null);
+  ai._pendingExpenseDraft={};assert.equal(await ask(),null);delete ai._pendingExpenseDraft;
+  assert.equal(attempts,0);
+  for(let i=0;i<15;i++){
+    result={route:i};
+    const answer=await ask();
+    assert.ok(answer&&answer.includes('\n'),'consulta '+i);
+  }
+  assert.equal(ai._horizonDays,90);
+  result={route:'apagar contas'};assert.match(await ask(),/consulta segura/);
+  result={route:1};switchUser=true;assert.equal(await ask(),null);
+  stored=JSON.stringify(Array(30).fill(Date.now()));
+  assert.match(await ask(),/Limite local/);
+  assert.equal(attempts,17);assert.equal(Store.saveCalls,0);
+});
+
+testCase('API Groq separa leitura de confirmação e valida piloto e conteúdo literal',async()=>{
+  let payload,code,out,intent='previsao7',id='pilot';
+  const s={process:{env:{GROQ_API_KEY:'test',ALICIA_PILOT_UID:'pilot'}},AbortSignal,
+    fetch:async(url,opts)=>{
+      if(url.includes('/auth/'))return {ok:true,json:async()=>({id})};
+      payload=JSON.parse(opts.body);
+      return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({intent,item:'Internet',amount:'50',merchant:'inventado'})}}]})};
+    }};
+  vm.runInNewContext(readFileSync(new URL('../api/alicia-groq.js',import.meta.url),'utf8').replace('export default ',''),s);
+  const ask=(message,query=true)=>s.handler({method:'POST',headers:{authorization:'Bearer test'},body:{message,query}},
+    {setHeader(){},status(n){code=n;return this},json(x){out=x}});
+  await ask('vai dar por 7 dias?');assert.equal(out.route,1);assert.equal(payload.model,'openai/gpt-oss-20b');
+  assert.equal(payload.messages.length,2);
+  intent='settlement';await ask('acertei 50 da Internet ontem');assert.equal(out.route,-1);
+  await ask('acertei 50 da Internet ontem',false);
+  assert.equal(payload.model,'openai/gpt-oss-120b');
+  assert.equal(out.intent,'settlement');assert.equal(out.merchant,'');assert.equal(out.amount,'50');
+  await ask('meu cpf');assert.equal(code,400);
+  id='other';await ask('resumo');assert.equal(code,403);
+});
