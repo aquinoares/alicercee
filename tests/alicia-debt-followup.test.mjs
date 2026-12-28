@@ -1312,3 +1312,31 @@ testCase('Mudanças por grupo exigem três dias em cada período e acompanham co
   assert.match(ask('Quais são minhas contas fixas?'),/três meses/);
   assert.equal(Store.saveCalls,0);
 });
+
+testCase('Resumo financeiro separa vencidos, recebimentos e saldo antigo, sem criar registros',()=>{
+  const {sandbox,Store,api,AlicerceIA:a}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  vm.runInContext(indexHtml.slice(indexHtml.indexOf('function aliciaHorizonte('),indexHtml.indexOf('function cashBalanceSummary(')),sandbox);
+  const ref={date:'2026-11-04',motorVersion:2};
+  Store.getMotorFinanceiro=()=>({saldoInformado:true,disponivel:100,referenciaSaldo:ref});
+  const row=(id,tipo,data,valor)=>({id,tipo,data,valor,status:'pendente'});
+  Store.movements=[row('a','despesa','2026-11-03',150),row('b','receita','2026-11-03',450),row('c','receita','2026-11-12',300)];
+  const ask=q=>api.handleMessage(a,q);
+  const answer=ask('Como estou financeiramente?');
+  assert.match(answer,/Saldo estimado R\$ 100,00/);
+  assert.match(answer,/Já vencido.*150,00/);
+  assert.match(answer,/fora da previsão.*450,00/);
+  assert.match(answer,/primeira falta de R\$ 50,00 em 2026-11-04/);
+  assert.match(answer,/entrada prevista em 2026-11-12/);
+  assert.doesNotMatch(ask('E em 7 dias?'),/2026-11-12/);
+  Store.movements[0].valor=175;
+  const follow=ask('E se eu não receber nada?');
+  assert.match(follow,/2026-11-11/);
+  assert.match(follow,/faltará R\$ 75,00/);
+  assert.doesNotMatch(follow,/Com as entradas/);
+  ref.date='2026-10-01';
+  assert.doesNotMatch(ask('Resumo financeiro'),/Saldo estimado|primeira falta|cobre/);
+  ref.date='2026-11-04';Store.movements[2].data='';
+  assert.match(ask('Consigo pagar tudo?'),/entrada sem data/);
+  assert.equal(Store.saveCalls,0);
+});

@@ -15,7 +15,6 @@
     const c=Math.round(shifted);
     return Number.isSafeInteger(c)?c:null;
   }
-  // Dinero v2: BRL minor-unit arithmetic, with integer overflow checked before every operation.
   const D=root.dinerojs;
   function checked(n){if(!Number.isSafeInteger(n))throw new RangeError('Total monetário fora do limite seguro');return n;}
   function moneyObject(n){return D.dinero({amount:checked(n),currency:D.BRL});}
@@ -139,7 +138,6 @@
     }
     return out;
   }
-  // Caixa: apenas movimentações efetivas. Quitação de parcela sem movimento não é extrato bancário.
   function cash(store,asOf,exactDate){
     const today=date(asOf),selected=exactDate?date(exactDate):'',seen=new Set(),rows=[];
     if(!today||exactDate&&!selected)return {rows,inCents:0,outCents:0,netCents:0};
@@ -192,6 +190,7 @@
     day(asOf);
     const ledger=snapshot(store,asOf);
     if(detail){
+      detail.overdue=detail.lateIncome=0;
       const checks=detail.checks=new Set();
       const labels={
         'invalid-amount':'valor inválido','duplicate-id':'registro repetido','missing-id':'registro sem identificação',
@@ -203,6 +202,7 @@
       if(ledger.rows.some(r=>r.status==='pendente'&&!r.dueDate))checks.add('conta sem vencimento');
     }
     for (const bill of ledger.rows) {
+      if(detail&&bill.overdue)detail.overdue=addCents(detail.overdue,bill.amountCents);
       if (bill.status === 'pendente' && bill.dueDate && bill.dueDate <= end)
         day(bill.dueDate < asOf ? asOf : bill.dueDate).bills.push(bill);
     }
@@ -216,9 +216,14 @@
         if (r.id && seen.has(r.id)) continue;
         seen.add(r.id);
         const when = date(r.data), amount = cents(r.valor);
-        if (!amount || when < asOf || when > end || settledIds.has(r.cashMovementId)) continue;
+        if (when > end || settledIds.has(r.cashMovementId)) continue;
         if (collection === 'installments' && (r.recebido || settledInstallments.has(r.id))) continue;
         if (collection === 'movements' && r.installmentId) continue;
+        if(!amount||!when){detail?.checks.add('entrada sem data ou valor válido');continue;}
+        if(when<asOf){
+          if(detail)detail.lateIncome=addCents(detail.lateIncome,amount);
+          continue;
+        }
         const event = day(when);
         event.incomeCents = addCents(event.incomeCents,amount);
       }
@@ -227,6 +232,7 @@
     expected('installments','receber');
     let balance = openingCents, incomeCents = 0, firstGap = null;
     for (const event of [...events.values()].sort((a,b) => a.date.localeCompare(b.date))) {
+      if(detail&&event.incomeCents&&!detail.nextIncome)detail.nextIncome=event.date;
       balance = addCents(balance,event.incomeCents);
       incomeCents = addCents(incomeCents,event.incomeCents);
       const bills = event.bills;
@@ -250,7 +256,7 @@
     if(!f)return null;
     if(motor.position?.missingSchedules)info.checks.add('parcelas sem calendário');
     const checks=Array.from(info.checks),incomplete=checks.length>0;
-    return {checks,end,due:info.due,income:f.incomeCents,incomplete,known:!!known,
+    return {overdue:info.overdue,lateIncome:info.lateIncome,nextIncome:info.nextIncome,checks,end,due:info.due,income:f.incomeCents,incomplete,known:!!known,
       gap:known&&!incomplete?f.firstGap:null,withoutIncome:known&&!incomplete?Math.max(0,info.due-start):null};
   }
   function monthlyProjection(store,year,monthNumber,asOf){
@@ -297,7 +303,6 @@
       return {id:String(r.id),description:r.descricao||r.estabelecimento||'Despesa',date:r.cashDate,amountCents:r.amountCents,score:(exact?40:0)+(sameName?45:exact&&diff<=7&&nearName(name,description)?25:0)+(diff<=7?15:diff<=31?5:0)};
     }).filter(r=>r.score>=45).sort((a,b)=>b.score-a.score||b.date.localeCompare(a.date)).slice(0,8);
   }
-  // Pure plan: never writes data or matches a payment automatically.
   function planPayment(store,request,asOf){
     const req=request||{},today=date(asOf),target=paymentTarget(store,req.source,req.id,today);
     if(!target||!today)return {ok:false,error:'obligation-unavailable'};
@@ -318,7 +323,6 @@
     return {ok:true,kind:'create',amountCents:amount,remainingCents:subtractCents(row.amountCents,amount),movement:{tipo:'despesa',descricao:'Pagamento: '+row.descricao,categoria:row.categoria,subcategoria:row.subcategoria,valor:amount/100,data:when,dataPagamento:when,status:'pago',userId:store.userId,[field]:raw.id,reconciliationV2:true,reconciliationToken:req.token}};
   }
   // Debt-specific history: never treat the due date as evidence of payment.
-  // Cash and obligations remain separate; only explicit, unique links count.
   function debtPaymentState(store,source,id,asOf){
     if(!store||!store.userId||!Object.hasOwn(collections,source)||!id||!date(asOf))return null;
     const matches=list(store,collections[source]).filter(r=>owner(store,r)&&String(r.id)===String(id));
@@ -347,7 +351,6 @@
     }
     return {status:state,originalCents:original,paidCents,remainingCents:subtractCents(original,paidCents),paidDate,method,payments,overpaid:linkedCents>original};
   }
-  // Dashboard reads the same ledger and actual cash as the rest of V2.
   function dashboard(store,asOf){
     const today=date(asOf);
     if(!store||!store.userId||!today)return null;
@@ -368,7 +371,6 @@
       incomingCents:sum(monthlyCash.filter(r=>r.cashDirection==='in')),outgoingCents:sum(monthlyCash.filter(r=>r.cashDirection==='out')),
       next:next?{description:next.descricao,date:next.dueDate,amountCents:next.amountCents}:null,months};
   }
-  // Read-only recovery simulation. Never treats a proposed allocation as a payment.
   function recovery(store,asOf,budgetCents){
     const today=date(asOf);
     if(!store||!store.userId||!today||!Number.isSafeInteger(budgetCents)||budgetCents<0)return null;
@@ -384,7 +386,6 @@
     }
     return {budgetCents,allocatedCents:allocated,remainingCents:remaining,fullCount:allocations.filter(x=>x.full).length,allocations};
   }
-  // Pure purchase scenario: no write, no assumed balance, no automatic judgment.
   function purchaseImpact(store,asOf,request){
     const today=date(asOf),req=request||{},value=cents(req.amount);
     if(!store||!store.userId||!today||!value)return null;
@@ -430,7 +431,6 @@
       spentCents:sum(spent),debtPaymentsCents:sum(payment),essentialCents:sum(essential),discretionaryCents:avoidable,unclassifiedCents:sum(unknown),
       extraIncomeCents:sum(extra),consequence:recovery(store,today,avoidable),hasRecords:snap.rows.length>0||monthly.length>0};
   }
-  // Behavioral memory is derived from actual paid records, never a new financial event.
   function behavior(store,asOf){
     const today=date(asOf);
     if(!store||!store.userId||!today)return null;
@@ -461,13 +461,11 @@
     changes.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));
     const patterns=Array.from(groups.values()).filter(g=>g.days.size>=3).map(g=>({category:g.category,subcategory:g.subcategory,count:g.rows.length,days:g.days.size,totalCents:sum(g.rows),flexibleCents:sum(g.rows.filter(flexible))})).sort((a,b)=>b.totalCents-a.totalCents||b.days-a.days||a.subcategory.localeCompare(b.subcategory));
     const recordedDays=new Set(recent.map(r=>r.cashDate)).size,priorDays=new Set(previous.map(r=>r.cashDate)).size;
-    // No trend from an empty/sparse period. No claim that records are exhaustive.
     const comparable=recordedDays>=3&&priorDays>=3&&prior>0;
     return {start,end:today,previousStart,previousEnd,totalCents:total,previousCents:prior,recordedDays,priorDays,count:recent.length,previousCount:previous.length,
       comparable,changePercent:comparable?Math.round((total-prior)/prior*100):null,
       flexibleCents:optional,unclassifiedCents:unclassified,patterns,changes,opportunity:recovery(store,today,optional)};
   }
-  // A declaration is a reconciliation aid, not a ledger transaction.
   function spendingReview(store,asOf,input){
     const today=date(asOf),r=input||(store&&store.settings&&store.settings.spendingReviewV1);
     if(!store||!store.userId||!today||!r||String(r.userId)!==String(store.userId))return null;

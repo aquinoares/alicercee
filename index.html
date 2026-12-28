@@ -2573,7 +2573,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/vendor/rrule.min.js"></script>
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
-  <script src="/assets/alicerce-finance-v2.js?v=20261228f"></script>
+  <script src="/assets/alicerce-finance-v2.js?v=20261228g"></script>
   <script src="/assets/alicerce-gastos-editor.js?v=20261222-vision"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
@@ -12588,17 +12588,22 @@ function cashBalanceCopy(){
     es:{unknown:'Saldo no informado',known:'Saldo disponible estimado',inform:'Informar saldo real',edit:'Conciliar saldo',title:'Tu saldo real',help:'Indica el dinero que tienes ahora en cuentas y efectivo. No incluyas límites de crédito ni vales de alimentación.',note:'Es una referencia, no un ingreso. Los movimientos confirmados y las correcciones actualizan la estimación. No hay sincronización bancaria.',net:'Resultado de movimientos',field:'Saldo real (R$)',save:'Guardar saldo',invalid:'Introduce un importe válido, como 135,55 o -20,00.',saved:'Saldo de referencia guardado.',date:'Conciliado el'}
   })[Store.lang]||{unknown:'Saldo não informado',known:'Saldo disponível estimado',inform:'Informar saldo real',edit:'Conferir saldo',title:'Seu saldo real',help:'Informe o dinheiro que possui agora, sem incluir limite de cartão ou benefícios.',note:'Referência, não receita. Não há sincronização bancária.',net:'Resultado dos lançamentos',field:'Saldo real (R$)',save:'Salvar saldo',invalid:'Informe um valor válido.',saved:'Saldo salvo.',date:'Conferido em'};
 }
-function aliciaHorizonte(motor,days=30,{review=false,projection}={}){
+function aliciaHorizonte(motor,days=30,{review=false,projection,noIncome=false}={}){
   const p=projection||window.AlicerceFinanceV2.outlook(Store,Clock.today(),motor,days);
   if(!p)return '';
   const money=n=>fmtMoney(n/100);
   const lines=['Até '+fmtDate(p.end)+' · Inclui atrasadas','A pagar '+money(p.due)+' · A receber '+money(p.income)];
   if(review&&!p.incomplete)lines.unshift('Nenhuma inconsistência detectada nas contas verificadas.');
-  if(!p.known)lines.push('Confirme o saldo atual para calcular quanto falta.');
+  const ref=motor.referenciaSaldo;
+  if(p.known)lines.unshift('Saldo estimado '+fmtMoney(motor.disponivel)+' · base de '+fmtDate(ref.date));
+  else lines.push((ref?'Última referência em '+fmtDate(ref.date)+'. ':'')+'Confirme o saldo atual para calcular quanto falta.');
+  if(p.overdue)lines.push('Já vencido, incluído no total a pagar · '+money(p.overdue));
+  if(p.nextIncome)lines.push('Próxima entrada prevista em '+fmtDate(p.nextIncome));
+  if(p.lateIncome)lines.push('Recebimentos em atraso fora da previsão · '+money(p.lateIncome));
   if(p.incomplete)lines.push('Projeção incompleta. Confira '+p.checks.join(', ')+'.');
   if(p.withoutIncome!==null){
     lines.push(p.withoutIncome?'Sem novas entradas, faltará '+money(p.withoutIncome)+'.':'O saldo estimado cobre essas contas sem novas entradas.');
-    lines.push(p.gap?'Com as entradas previstas, primeira falta de '+money(p.gap.missingCents)+' em '+fmtDate(p.gap.date)+'.':'Com as entradas nas datas previstas, não há falta no fim de cada dia.');
+    if(!noIncome)lines.push(p.gap?'Com as entradas previstas, primeira falta de '+money(p.gap.missingCents)+' em '+fmtDate(p.gap.date)+'.':'Com as entradas nas datas previstas, não há falta no fim de cada dia.');
   }
   return lines.join('\n');
 }
@@ -21309,6 +21314,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261228f"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261228g"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

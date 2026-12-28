@@ -1572,12 +1572,17 @@
     if(!assistant._pendingExpenseDraft&&!assistant._pendingFinancialReview&&!assistant._pendingExpenseEdit){
       if(typeof aliciaHorizonte==='function'&&/^(?:(?:o )?que preciso conferir|(?:ha|tem) (?:alguma )?inconsistencias?|conferir contas)$/.test(n))
         return aliciaHorizonte(Store.getMotorFinanceiro(),30,{review:true});
+      const overview=/^(?:qual (?:e )?(?:a )?minha situacao financeira|como (?:esta|ta) (?:a )?minha situacao(?: financeira)?|como estou(?: financeiramente)?|resumo financeiro|vai faltar dinheiro|consigo pagar (?:tudo|minhas contas))(?: (?:em|nos proximos) (?:7|30|90) dias)?$/.test(n);
       const horizon=n.match(/\b(7|30|90) dias\b/);
-      const follow=assistant._horizonOwner===Store.userId&&assistant._horizonDay===today()&&/^e (?:em |nos proximos |para )?(7|30|90) dias$/.test(n);
+      const active=assistant._horizonOwner===Store.userId&&assistant._horizonDay===today();
+      const repeat=active&&/^e (?:se (?:eu )?nao receber(?: nada)?|sem (?:novas )?entradas)$/.test(n);
+      const follow=active&&/^e (?:em |nos proximos |para )?(7|30|90) dias$/.test(n);
       assistant._horizonOwner=null;
-      if(typeof aliciaHorizonte==='function'&&horizon&&(follow||/^(?:quanto (?:vai faltar|falta|preciso|vou precisar)|vai faltar dinheiro|consigo pagar|previsao|proximos \d+ dias)/.test(n))){
+      if(typeof aliciaHorizonte==='function'&&(repeat||overview||horizon&&(follow||/^(?:quanto (?:vai faltar|falta|preciso|vou precisar)|vai faltar dinheiro|consigo pagar|previsao|proximos \d+ dias)/.test(n)))){
         assistant._horizonOwner=Store.userId;assistant._horizonDay=today();
-        return aliciaHorizonte(Store.getMotorFinanceiro(),Number(horizon[1]));
+        const days=repeat?assistant._horizonDays:horizon?Number(horizon[1]):30;
+        assistant._horizonDays=days;
+        return aliciaHorizonte(Store.getMotorFinanceiro(),days,{noIncome:repeat&&/sem|nao receber/.test(n)});
       }
       if(root.AlicerceFinanceV2){
         if(/^(?:quais )?(?:as |minhas )?contas (?:que )?(?:esqueci|faltando|faltam|sumiram|esquecidas|posso ter esquecido)\b/.test(n))return monthlySignals('missing');
