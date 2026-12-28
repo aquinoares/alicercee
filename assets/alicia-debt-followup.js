@@ -105,6 +105,11 @@
       return validIso(date) ? date : '';
     }
 
+    const relative=n.match(/\bdaqui a (\d{1,3}|uma?|dois|duas|tres|sete|dez|quinze|trinta) (dias?|semanas?)\b/);
+    if(relative&&!/\buteis\b/.test(n)){
+      const count=Number(relative[1])||({um:1,uma:1,dois:2,duas:2,tres:3,sete:7,dez:10,quinze:15,trinta:30})[relative[1]];
+      if(count)return shiftDate(base,count*(relative[2].startsWith('semana')?7:1));
+    }
     if (/\banteontem\b/.test(n)) return shiftDate(base, -2);
     if (/\bontem\b/.test(n)) return shiftDate(base, -1);
     if (/\bhoje\b/.test(n)) return base;
@@ -1464,6 +1469,24 @@
     if (prior && prior.owner === Store.userId && prior.day === today() && /^e ate (?:o )?(?:dia )?\d/.test(n))
       raw = 'Tenho R$ ' + prior.amount.toFixed(2).replace('.',',') + ' ' + raw.replace(/^e\s+/i,'') + '. Vai dar?';
     if(!assistant._pendingExpenseDraft&&!assistant._pendingFinancialReview&&!assistant._pendingExpenseEdit){
+      const horizon=n.match(/\b(7|30|90) dias\b/);
+      const follow=assistant._horizonOwner===Store.userId&&assistant._horizonDay===today()&&/^e (?:em |nos proximos |para )?(7|30|90) dias$/.test(n);
+      assistant._horizonOwner=null;
+      if(typeof aliciaHorizonte==='function'&&horizon&&(follow||/^(?:quanto (?:vai faltar|falta|preciso|vou precisar)|vai faltar dinheiro|consigo pagar|previsao|proximos \d+ dias)/.test(n))){
+        assistant._horizonOwner=Store.userId;assistant._horizonDay=today();
+        return aliciaHorizonte(Store.getMotorFinanceiro(),Number(horizon[1]));
+      }
+      if(/^(?:quais )?contas (?:que )?(?:esqueci|faltando|faltam|sumiram|esquecidas)\b/.test(n)&&root.AlicerceFinanceV2){
+        const month=today().slice(0,7),groups=new Map();
+        for(const row of root.AlicerceFinanceV2.snapshot(Store,today()).rows){
+          const name=normalize(row.descricao),key=row.periodDate.slice(0,7);
+          if(name.length<4||name==='compromisso'||!key)continue;
+          if(!groups.has(name))groups.set(name,new Set());
+          if(key===month||row.status==='pago')groups.get(name).add(key);
+        }
+        const names=[...groups].filter(([,months])=>!months.has(month)&&[1,2,3].every(i=>months.has(monthOffset(month,-i)))).map(([name])=>name);
+        return names.length?'Pagamentos nos três meses anteriores, sem registro neste mês: '+names.slice(0,5).join(', ')+'. Confira se ainda se repetem em Gastos. Nada foi lançado.':'Não encontrei pagamentos com o mesmo nome nos três meses anteriores e ausentes neste mês.';
+      }
       var forgotten=spendingReviewAnswer(n);if(forgotten!==null)return forgotten;
       var habits=behaviorAnswer(n);if(habits!==null)return habits;
     }

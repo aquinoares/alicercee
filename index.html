@@ -2573,7 +2573,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/vendor/rrule.min.js"></script>
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
-  <script src="/assets/alicerce-finance-v2.js"></script>
+  <script src="/assets/alicerce-finance-v2.js?v=20261228"></script>
   <script src="/assets/alicerce-gastos-editor.js?v=20261222-vision"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
@@ -3679,7 +3679,7 @@ body:is([data-theme=claro],[data-theme=marinho]) .ag-v4 .ag-item-icon{color:colo
 <body data-theme="azul">
 
 <div id="loading" class="loading-screen" role="status"><div class="al-auth-loading-orb"><svg class="alicia-orb" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="#0c192a"/><circle cx="50" cy="50" r="33" fill="#11243a" opacity=".58"/><g class="alicia-orb-spin"><circle cx="50" cy="50" r="35" fill="none" stroke="#456a8c" stroke-width="1.2"/><path d="M15 50 A35 35 0 0 0 63 82.5" fill="none" stroke="#85caff" stroke-width="1.5"/><path d="M84.7 45 A35 35 0 0 1 63 82.5" fill="none" stroke="#ffc08a" stroke-width="1.5"/><circle cx="52" cy="15.1" r="2.5" fill="#e2f4ff"/><circle cx="82" cy="35.8" r="1.9" fill="#e2f4ff"/><circle cx="78" cy="71" r="3.2" fill="#ffc08a"/><circle cx="25.2" cy="74.7" r="3" fill="#e2f4ff"/></g></svg></div><div class="al-auth-wordmark">Alicerce</div><p class="al-auth-loading-text">Carregando sua experiência</p></div>
-<div id="app" class="app hidden"><main class="al-login-screen"><video class="al-login-video" autoplay="" muted="" playsinline="" loop="" preload="auto" aria-hidden="true"><source src="videos/noite.mp4" type="video/mp4"></video><div class="al-login-overlay"></div><header class="al-login-brand"><span class="al-auth-fallback-orb"><svg class="alicia-orb" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="#0c192a"/><circle cx="50" cy="50" r="33" fill="#11243a" opacity=".58"/><g class="alicia-orb-spin"><circle cx="50" cy="50" r="35" fill="none" stroke="#456a8c" stroke-width="1.2"/><path d="M15 50 A35 35 0 0 0 63 82.5" fill="none" stroke="#85caff" stroke-width="1.5"/><path d="M84.7 45 A35 35 0 0 1 63 82.5" fill="none" stroke="#ffc08a" stroke-width="1.5"/><circle cx="52" cy="15.1" r="2.5" fill="#e2f4ff"/><circle cx="82" cy="35.8" r="1.9" fill="#e2f4ff"/><circle cx="78" cy="71" r="3.2" fill="#ffc08a"/><circle cx="25.2" cy="74.7" r="3" fill="#e2f4ff"/></g></svg></span><span>Alicer<span class="al-brand-accent">ce</span></span></header><section class="al-login-layout"><div class="al-login-story"><span class="al-login-eyebrow"><i></i> SUA VIDA FINANCEIRA, COM MAIS INTENÇÃO</span><h1>O futuro que você quer começa <em>nas escolhas de hoje.</em></h1><p>Organize seu dinheiro, acompanhe seus objetivos e construa uma relação mais tranquila com cada escolha financeira.</p><div class="al-login-points"><span><b>01</b> Entenda seu dinheiro</span><span><b>02</b> Planeje seus próximos passos</span><span><b>03</b> Avance no seu ritmo</span></div></div><div class="al-login-card"><div class="al-login-card-top"><span class="al-login-kicker">BEM-VINDO AO ALICIA</span><span class="al-login-orb" aria-hidden="true">↗</span></div><h2>Entrar na sua conta</h2><p class="al-login-description">Digite seu e-mail e senha para continuar.</p><form class="al-login-form" onsubmit="event.preventDefault();doLogin()"><label for="login-email">Seu e-mail</label><div class="al-login-input"><span aria-hidden="true">✉</span><input id="login-email" type="email" autocomplete="email" placeholder="seu@email.com" required=""></div><div class="al-login-password-label"><label for="login-pass">Senha</label></div><div class="al-login-input"><span aria-hidden="true">⌑</span><input id="login-pass" type="password" autocomplete="current-password" placeholder="Sua senha" required=""><button type="button" class="al-login-eye" onclick="alternarVisibilidade('login-pass',this)" aria-label="Mostrar senha">◉</button></div><button type="submit" class="al-login-submit"><span>Entrar</span><span aria-hidden="true">→</span></button></form><div class="al-login-divider"><span>AINDA NÃO TEM CONTA?</span></div><button type="button" class="al-login-signup" onclick="doSignup()">Criar conta<span aria-hidden="true">↗</span></button><p class="al-login-privacy"><span aria-hidden="true">◈</span> Seus dados financeiros merecem cuidado.</p></div></section><footer class="al-login-footer"><span>ALICERCE © 2026</span><span>PEQUENAS ESCOLHAS. GRANDES CONSTRUÇÕES.</span></footer></main></div>
+<div id="app" class="app hidden"></div>
 <div id="menu-overlay" class="menu-overlay"></div>
 <div id="menu-panel" class="menu-panel"></div>
 <div id="toast" class="toast"></div>
@@ -5279,8 +5279,8 @@ getMotorFinanceiro(){
   if(window.AlicerceFinanceV2)disponivel=this.getCashNetCents()/100;
   const resultadoMovimentacoes=disponivel;
   const referenciaSaldo=this.getCashBalanceReference();
-  const saldoInformado=!!referenciaSaldo;
-  if(saldoInformado)disponivel=(referenciaSaldo.amountCents+this.getCashNetCents(referenciaSaldo.motorVersion===2?2:1)-referenciaSaldo.baselineCents)/100;
+  const saldoInformado=!!referenciaSaldo&&window.AlicerceFinanceV2.recent(referenciaSaldo,Clock.today());
+  if(referenciaSaldo)disponivel=(referenciaSaldo.amountCents+this.getCashNetCents(referenciaSaldo.motorVersion===2?2:1)-referenciaSaldo.baselineCents)/100;
 
   /*
    * 2. RECEITAS PENDENTES
@@ -8006,7 +8006,7 @@ AlicerceIA.enviarMensagem=async function(question){
     }
     answer=localAnswer;
   }
-  if(inputSource!=='ocr'&&!ALICIA_REMOTE_MODEL_ENABLED){
+  if(inputSource!=='ocr'){
     var localStatus=document.getElementById('alicerce-assistant-status');
     if(localStatus)localStatus.textContent='';
   }
@@ -8031,48 +8031,6 @@ AlicerceIA.enviarMensagem=async function(question){
     }
   }else if(inputSource==='ocr'){
     answer='A foto foi lida, mas não consegui separar seus dados com segurança. Nenhum lançamento foi criado. Confira a imagem e tente novamente com melhor nitidez.';
-  }else if(ALICIA_REMOTE_MODEL_ENABLED&&userId&&client&&client.functions&&typeof client.functions.invoke==='function'){
-    var consentKey='alicia_ai_consent_v1_'+userId;
-    var consent='';
-    try{consent=window.localStorage.getItem(consentKey)||''}catch(error){}
-    if(consent!=='yes'){
-      var notice=Store.lang==='en'
-        ? 'Alicia can use an external AI provider (OpenRouter) for ordinary conversations. In those cases, your message, recent history and, when relevant, a summary calculated by Alicerce may be sent to the provider, and conversation text is saved to your private account. Photo and document reading is temporarily disabled. No recognized text is sent or stored. This chat does not send audio recordings. Do you agree?'
-        : Store.lang==='es'
-          ? 'Alicia puede usar un proveedor externo de IA (OpenRouter) para conversaciones comunes. En esos casos, tu mensaje, el historial reciente y, cuando sea relevante, un resumen calculado por Alicerce pueden enviarse al proveedor y el texto se guarda en tu cuenta privada. La lectura de fotos y documentos está temporalmente desactivada. No se envía ni almacena el texto reconocido. Este chat no envía grabaciones de audio. ¿Aceptas?'
-          : 'Alicia pode usar um provedor externo de IA (OpenRouter) para responder conversas comuns. Nesses casos, sua mensagem, o histórico recente e, quando relevante, um resumo calculado pelo Alicerce podem ser enviados ao provedor e o texto da conversa fica salvo na sua conta privada. A leitura de fotos é feita localmente para documentos reconhecidos. Nenhum texto reconhecido é enviado ao provedor remoto ou salvo no histórico. Este chat não envia gravações de áudio. Você autoriza?';
-      try{
-        consent=window.confirm(notice)?'yes':'no';
-        if(consent==='yes')window.localStorage.setItem(consentKey,'yes');
-      }catch(error){consent='no';}
-    }
-    if(consent==='yes'){
-      var financeIntent=/(gasto|gastei|compra|comprei|paguei|saldo|cart[aã]o|fatura|despesa|receita|dinheiro|parcela|financeir|mes passado|m[eê]s passado|m[eê]s anterior|compar)/i.test(questionForEngine);
-       var planIntent=/(plano|planos|desafio|meta|guardar|guardado|economizar|economia)/i.test(questionForEngine);
-       var financeContext=financeIntent&&inputSource!=='ocr'?localAnswer:'';
-       if(planIntent&&inputSource!=='ocr'){
-         var listPlans=Array.isArray(Store.plans)?Store.plans:[];
-         var totalPlanTarget=0,totalPlanSaved=0,activePlanCount=0;
-         listPlans.forEach(function(plan){var summary=planosResumo(plan);totalPlanTarget+=summary.total;totalPlanSaved+=summary.acumulado;if(!summary.concluido)activePlanCount++});
-         var planFacts='PLANOS DO ALICERCE: '+activePlanCount+' desafio(s) em andamento; '+listPlans.length+' plano(s) no total; '+fmtMoney(totalPlanSaved)+' marcado(s) de '+fmtMoney(totalPlanTarget)+'. As marcações são declaradas e não alteram saldo, receitas, despesas ou transferências.';
-         financeContext=[financeContext,planFacts].filter(Boolean).join('\n\n');
-       }
-      var financeContext=financeIntent&&inputSource!=='ocr'?localAnswer:'';
-      try{
-        var aiResult=await client.functions.invoke('alicia-chat',{
-          body:{message:message,finance_context:financeContext,consent:true,input_source:'text'}
-        });
-        if(String(Store.userId||'')!==userId)return;
-        if(aiResult&&aiResult.error)throw aiResult.error;
-        var aiData=aiResult&&aiResult.data?aiResult.data:{};
-        if(!aiData.ok||!aiData.answer)throw new Error('Alicia não recebeu uma resposta válida do cérebro conversacional.');
-        answer=String(aiData.answer);
-      }catch(error){
-        console.warn('Alicia: cérebro conversacional indisponível; usando resposta local.',error);
-        var status=document.getElementById('alicerce-assistant-status');
-        if(status)status.textContent=Store.lang==='en'?'AI temporarily unavailable. Alicia answered using the local financial engine.':Store.lang==='es'?'IA temporalmente no disponible. Alicia respondió usando el motor financiero local.':'A IA está temporariamente indisponível. Alicia respondeu usando o mecanismo local do Alicerce.';
-      }
-    }
   }
   if(inputSource==='ocr')this._photoTextPending=false;
 
@@ -10066,6 +10024,7 @@ AlicerceIA.responder=function(question){
     var balanceMotor=Store.getMotorFinanceiro(),copy=cashBalanceCopy();
     var received=fmtMoney(Store.getEntradasRealizadas()),net=fmtMoney(balanceMotor.resultadoMovimentacoes);
     if(!balanceMotor.saldoInformado){
+      if(balanceMotor.referenciaSaldo&&Store.lang==='pt')return 'Seu saldo precisa de confirmação. A última referência é de '+fmtDate(balanceMotor.referenciaSaldo.date)+'. Atualize em Início → Saldo estimado.';
       if(Store.lang==='en')return 'Actual balance not provided. Recorded inflows: '+received+'. Net movements: '+net+'. This is not your bank balance. Enter your actual balance on Home; I will not invent income.';
       if(Store.lang==='es')return 'Saldo real no informado. Receitas confirmadas até hoje: '+received+'. Resultado de movimientos: '+net+'. No es tu saldo bancario. Informa tu saldo real en Inicio.';
       return 'Seu saldo real ainda não foi informado. Receitas confirmadas até hoje: '+received+'. Resultado dos lançamentos: '+net+'. Esse resultado não representa necessariamente seu saldo bancário. Toque em Informar saldo real na tela principal. Não vou criar um saldo inicial nem uma receita sem sua confirmação.';
@@ -10381,7 +10340,7 @@ function alicerLearningKey(merchant,item){
 
 const POSTO_RE=/postos?(?!(?:\s+(?:de\s+)?)?(?:saude|salud|policia|policial|fiscal|medico|vacinacao)\b)/;
 const VEHICLE_RE=/\b(gnv|gas\s*natural\s*veicular|gasolina|gasolinera|nafta|bencina|combustivel|combustible|etanol|diesel|abastec\w*|abasteci|filled\s*up|gas\s*station|petrol|fuel|postos?(?!(?:\s+(?:de\s+)?)?(?:saude|salud|policia|policial|fiscal|medico|vacinacao)\b))\b/i;
-var ALICIA_REMOTE_MODEL_ENABLED=false;
+
 var ALICIA_INTERPRETER_ENABLED=false;
 var ALICIA_KNOWLEDGE_CLASSIFIER_ENABLED=true;
 // Shared local classification for chat, manual expenses, OCR and commitments.
@@ -12626,7 +12585,22 @@ function cashBalanceCopy(){
     es:{unknown:'Saldo no informado',known:'Saldo disponible estimado',inform:'Informar saldo real',edit:'Conciliar saldo',title:'Tu saldo real',help:'Indica el dinero que tienes ahora en cuentas y efectivo. No incluyas límites de crédito ni vales de alimentación.',note:'Es una referencia, no un ingreso. Los movimientos confirmados y las correcciones actualizan la estimación. No hay sincronización bancaria.',net:'Resultado de movimientos',field:'Saldo real (R$)',save:'Guardar saldo',invalid:'Introduce un importe válido, como 135,55 o -20,00.',saved:'Saldo de referencia guardado.',date:'Conciliado el'}
   })[Store.lang]||{unknown:'Saldo não informado',known:'Saldo disponível estimado',inform:'Informar saldo real',edit:'Conferir saldo',title:'Seu saldo real',help:'Informe o dinheiro que possui agora, sem incluir limite de cartão ou benefícios.',note:'Referência, não receita. Não há sincronização bancária.',net:'Resultado dos lançamentos',field:'Saldo real (R$)',save:'Salvar saldo',invalid:'Informe um valor válido.',saved:'Saldo salvo.',date:'Conferido em'};
 }
+function aliciaHorizonte(motor,days=30){
+  const p=window.AlicerceFinanceV2.outlook(Store,Clock.today(),motor,days);
+  if(!p)return '';
+  const money=n=>fmtMoney(n/100);
+  const lines=['Até '+fmtDate(p.end)+' · Inclui atrasadas','A pagar '+money(p.due)+' · A receber '+money(p.income)];
+  if(!p.known)lines.push('Confirme o saldo atual para calcular quanto falta.');
+  if(p.incomplete)lines.push('Projeção incompleta. Confira valores, datas, parcelas e pagamentos.');
+  if(p.withoutIncome!==null){
+    lines.push(p.withoutIncome?'Sem novas entradas, faltará '+money(p.withoutIncome)+'.':'O saldo estimado cobre essas contas sem novas entradas.');
+    lines.push(p.gap?'Com as entradas previstas, primeira falta de '+money(p.gap.missingCents)+' em '+fmtDate(p.gap.date)+'.':'Com as entradas nas datas previstas, não há falta no fim de cada dia.');
+  }
+  return lines.join('\n');
+}
 function cashBalanceSummary(motor){
+  const stale=Store.lang==='pt'&&motor.referenciaSaldo&&!motor.saldoInformado;
+  if(stale)return '<div class="al-cash-note">Última referência em '+esc(fmtDate(motor.referenciaSaldo.date))+'</div><button class="al-cash-action" onclick="go(\'cashBalance\',{back:Store.screen})">Confirmar saldo atual</button>';
   const c=cashBalanceCopy();
   const legacy=window.AlicerceFinanceV2&&motor.saldoInformado&&motor.referenciaSaldo&&motor.referenciaSaldo.motorVersion!==2;
   return (legacy?'<div class="al-cash-note">Confirme seu saldo real para atualizar a referência ao novo motor.</div>':'')+'<div class="al-cash-note">'+esc(motor.saldoInformado?c.date+' '+fmtDate(motor.referenciaSaldo.date):c.net+': '+fmtMoney(motor.resultadoMovimentacoes))+'</div><button type="button" class="al-cash-action" onclick="go(\'cashBalance\',{back:Store.screen===\'visao\'?\'visao\':\'home\'})">'+icon('wallet','ico-sm')+' '+esc(motor.saldoInformado?c.edit:c.inform)+'</button>';
@@ -12639,7 +12613,7 @@ function saveCashBalance(){
   const c=cashBalanceCopy(),el=document.getElementById('al-cash-balance'),back=Store.screenData&&Store.screenData.back==='visao'?'visao':'home';
   if(el&&Store.lang==='pt'&&/^-?\d{1,9}(?:[.,]\d{1,2})?$/.test(el.value.trim())){
     const m=Store.getMotorFinanceiro(),diff=Math.round(Number(el.value.replace(',','.'))*100)-Math.round(m.disponivel*100);
-    if(m.saldoInformado&&diff&&!confirm('Diferença de '+fmtMoney(diff/100)+' em relação ao saldo estimado. Atualizar a referência sem criar receita ou despesa?'))return;
+    if(m.referenciaSaldo&&diff&&!confirm('Diferença de '+fmtMoney(diff/100)+' em relação ao saldo estimado. Atualizar a referência sem criar receita ou despesa?'))return;
   }
   if(!el||!Store.setCashBalanceReference(el.value)){showToast(c.invalid);return;}
   go(back);showToast(c.saved);
@@ -12850,7 +12824,7 @@ function renderHome(){
   if(instinct){
     html+=instinct;
     html+='<div class="al-home-actions" aria-label="Acesso rápido"><button type="button" onclick="go(\'add\')">'+icon('plus')+'<span>Adicionar</span></button><button type="button" onclick="go(\'rendaExtra\')">'+icon('wallet')+'<span>Renda extra</span></button><button type="button" onclick="go(\'visao\')">'+icon('trend')+'<span>Visão financeira</span></button></div>';
-    html+='<details class="al-instinct-details"><summary><span>Saldo estimado</span><strong>'+(_miniMotor.saldoInformado?fmtMoney(_miniSaldo):'Informar saldo')+'</strong></summary>';
+    html+='<details class="al-instinct-details"><summary><span>Saldo estimado</span><strong>'+(_miniMotor.saldoInformado?fmtMoney(_miniSaldo):_miniMotor.referenciaSaldo?'A confirmar':'Informar saldo')+'</strong></summary><div class="al-cash-note" style="white-space:pre-line">'+esc(aliciaHorizonte(_miniMotor))+'</div>';
   }
   html+='<div class="balance-grid">'+
     '<div class="balance-item bi-saldo"><div class="bi-label">'+esc(cashBalanceCopy().known)+'</div><div class="bi-value '+(_miniMotor.saldoInformado?(_miniSaldo<0?'text-red':'text-green'):'al-cash-unknown')+'">'+(_miniMotor.saldoInformado?fmtMoney(_miniSaldo):esc(cashBalanceCopy().unknown))+'</div>'+cashBalanceSummary(_miniMotor)+'<button type="button" class="al-home-hero-link" onclick="go(\'visao\')">'+esc(t('visaoFinanceira'))+icon('arrowRight','ico-xs')+'</button></div>'+
@@ -16836,7 +16810,7 @@ function renderVisao(){
     const flow=window.AlicerceCashflow?visaoPremiumSection('visao-fluxo-detalhes','Análise do fluxo de caixa','Receitas, despesas e previsões','trend',window.AlicerceCashflow.renderCards(Store,Clock.today()),false):'';
     const recovery='<section class="vf-card"><div class="vf-head"><div><h2>Simular quitação</h2><p>Sem alterar suas contas</p></div></div><label for="vf-recovery-amount" class="form-label">Quanto você tem disponível?</label><input id="vf-recovery-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="R$ 300,00" oninput="document.getElementById(\'vf-recovery-result\').innerHTML=alicerceRecoveryHTML(this.value)"><div id="vf-recovery-result" class="al-recovery-preview" aria-live="polite">'+alicerceRecoveryHTML('')+'</div><button type="button" class="vf-action" onclick="go(\'rendaExtra\')">Registrar renda extra '+icon('arrowRight','ico-xs')+'</button></section>';
     html+=visaoDeckHTML([
-      {title:'Realidade',body:alicerceInstinctCard('vision')+visaoPremiumSection('visao-saldo','Saldo estimado',v.saldoInformado?fmtMoney(v.disponivel):'Informar saldo real','wallet',hero,false)},
+      {title:'Realidade',body:alicerceInstinctCard('vision')+'<div class="al-cash-note" style="white-space:pre-line">'+esc(aliciaHorizonte(Store.getMotorFinanceiro()))+'</div>'+visaoPremiumSection('visao-saldo','Saldo estimado',v.saldoInformado?fmtMoney(v.disponivel):'Informar saldo real','wallet',hero,false)},
       {title:'Dívidas',body:debt.debt+oblig.month+'<!-- alicia-debt-deck-slot -->'},
       {title:'Quitação',body:recovery+'<!-- alicia-planning-deck-slot -->'},
       {title:'Comportamento',body:alicerceBehaviorCard()+visaoCategoryCard()+analytics},
@@ -21326,6 +21300,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261228"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

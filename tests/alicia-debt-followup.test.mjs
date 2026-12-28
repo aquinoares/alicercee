@@ -1098,3 +1098,41 @@ testCase('novo extrato combina categoria, pesquisa, situação e revisão, sem g
   sandbox.selectGastoPaidCategory(categoryBtn);assert.equal(count.textContent,'2 lançamentos');assert.equal(query.value,'');assert.equal(review,false);assert.equal(state,'pago');assert.equal(scrolled,1);
   assert.equal(JSON.stringify(data),before);
 });
+
+testCase('Horizonte por data, saldo antigo, cenários, isolamento e memória de conversa',()=>{
+  const {sandbox,Store,api,AlicerceIA:a}=createContext();
+  vm.runInContext(readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url),'utf8'),sandbox);
+  vm.runInContext(indexHtml.slice(indexHtml.indexOf('function aliciaHorizonte('),indexHtml.indexOf('function cashBalanceSummary(')),sandbox);
+  const F=sandbox.AlicerceFinanceV2,day=sandbox.Clock.today();
+  const ref={date:day,motorVersion:2},m={saldoInformado:true,referenciaSaldo:ref,disponivel:300};
+  Store.getMotorFinanceiro=()=>m;
+  const bill=(id,data,valor=500)=>({id,descricao:'Internet',tipo:'despesa',status:'pendente',data,valor});
+  Store.movements=[bill('a','2026-11-15'),{...bill('b','2026-11-20',1000),tipo:'receita'},{...bill('c',day),userId:'other'}];
+  const read=()=>F.outlook(Store,day,m);
+  assert.equal(read().gap.missingCents,20000);
+  assert.equal(read().withoutIncome,20000);
+  assert.match(api.handleMessage(a,'Quanto falta nos próximos 30 dias?'),/200,00/);
+  assert.match(api.handleMessage(a,'E em 7 dias?'),/2026-11-11/);
+  Store.movements[1].data='2026-11-13';
+  assert.equal(read().gap,null);
+  ref.date='2026-10-28';
+  assert.equal(read().withoutIncome,null);
+  assert.equal(F.recent({date:'2026-11-05',motorVersion:2},day),false);
+  ref.date=day;
+  Store.movements.push(bill('d',''));
+  assert.equal(read().incomplete,true);
+  assert.equal(api.parseDate('daqui a quinze dias'),'2026-11-19');
+  Store.movements=['08','09','10'].map(k=>({...bill(k,'2026-'+k+'-03'),status:'pago'}));
+  assert.match(api.handleMessage(a,'Quais contas esqueci?'),/internet/i);
+  Store.movements.push(bill('11',day));
+  assert.doesNotMatch(api.handleMessage(a,'Quais contas esqueci?'),/internet/i);
+  assert.equal(Store.saveCalls,0);
+});
+
+import { gzipSync } from 'node:zlib';
+testCase('Orçamento gzip da tela principal, motor e acompanhamento de dívidas',()=>{
+  const core=readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url));
+  const size=[indexHtml,core,source].reduce((total,file)=>total+gzipSync(file,{level:6}).length,0);
+  // Permite pequenas variações entre versões do compressor.
+  assert.ok(size<=385000,'Revise o tamanho comprimido dos três arquivos: '+size);
+});

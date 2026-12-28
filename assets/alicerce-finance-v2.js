@@ -182,7 +182,7 @@
     return {date:selected,entradas:book.inCents/100,saidas:book.outCents/100,resultado:book.netCents/100,events};
   }
   // Project end-of-day balances. Overdue bills are due now; overdue income needs a new date.
-  function forecast(store, asOf, end, openingCents) {
+  function forecast(store, asOf, end, openingCents, detail) {
     if (!store.userId || !date(asOf) || !date(end) || end < asOf || !Number.isSafeInteger(openingCents)) return null;
     const events = new Map();
     function day(key) {
@@ -190,7 +190,9 @@
       return events.get(key);
     }
     day(asOf);
-    for (const bill of snapshot(store,asOf).rows) {
+    const ledger=snapshot(store,asOf);
+    if(detail)detail.incomplete=ledger.issues.some(i=>['invalid-amount','duplicate-id','missing-id'].includes(i.code))||ledger.rows.some(r=>r.status==='indefinido'||r.status==='pendente'&&!r.dueDate);
+    for (const bill of ledger.rows) {
       if (bill.status === 'pendente' && bill.dueDate && bill.dueDate <= end)
         day(bill.dueDate < asOf ? asOf : bill.dueDate).bills.push(bill);
     }
@@ -221,7 +223,24 @@
       for (const bill of bills) balance = subtractCents(balance,bill.amountCents);
       if (balance < 0 && !firstGap) firstGap = {date:event.date, missingCents:-balance, bills:bills.map(b => b.descricao)};
     }
+    if(detail)detail.due=openingCents+incomeCents-balance;
     return {end, incomeCents, closingCents:balance, firstGap};
+  }
+  function recent(ref,day){
+    if(ref?.motorVersion!==2||!date(ref.date)||!date(day))return false;
+    const age=Date.parse(day)-Date.parse(ref.date);
+    return age>=0&&age<7*86400000;
+  }
+  function outlook(store,day,motor,days=30){
+    if(!date(day)||!store.userId)return null;
+    const end=new Date(Date.parse(day)+days*86400000).toISOString().slice(0,10);
+    const known=motor.saldoInformado&&recent(motor.referenciaSaldo,day)&&Number.isFinite(motor.disponivel);
+    const start=known?Math.round(motor.disponivel*100):0,info={};
+    const f=forecast(store,day,end,start,info);
+    if(!f)return null;
+    const incomplete=!!(info.incomplete||motor.position?.missingSchedules);
+    return {end,due:info.due,income:f.incomeCents,incomplete,known:!!known,
+      gap:known&&!incomplete?f.firstGap:null,withoutIncome:known&&!incomplete?Math.max(0,info.due-start):null};
   }
   function monthlyProjection(store,year,monthNumber,asOf){
     const key=String(year)+'-'+String(monthNumber).padStart(2,'0'),p=month(store,key,asOf);
@@ -242,6 +261,14 @@
     return {row,raw,field:linkFields[source]};
   }
   function norm(v){return String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();}
+  // One typo may rank a suggestion, never settle a bill.
+  function nearName(a,b){
+    if(Math.min(a.length,b.length)<6||Math.abs(a.length-b.length)>1)return false;
+    if(a.length>b.length)return nearName(b,a);
+    let i=0;
+    while(i<a.length&&a[i]===b[i])i++;
+    return a.slice(i+(a.length===b.length?1:0))===b.slice(i+1);
+  }
   function paymentCandidates(store,source,id,asOf){
     const target=paymentTarget(store,source,id,asOf);
     if(!target)return [];
@@ -256,7 +283,7 @@
       const name=norm(r.descricao||r.estabelecimento),sameName=!!name&&!!description&&(name===description||Math.min(name.length,description.length)>=5&&(name.includes(description)||description.includes(name)));
       const diff=Math.abs(Date.parse(r.cashDate)-Date.parse(target.row.dueDate))/dayMs;
       const exact=r.amountCents===target.row.amountCents;
-      return {id:String(r.id),description:r.descricao||r.estabelecimento||'Despesa',date:r.cashDate,amountCents:r.amountCents,score:(exact?40:0)+(sameName?45:0)+(diff<=7?15:diff<=31?5:0)};
+      return {id:String(r.id),description:r.descricao||r.estabelecimento||'Despesa',date:r.cashDate,amountCents:r.amountCents,score:(exact?40:0)+(sameName?45:exact&&diff<=7&&nearName(name,description)?25:0)+(diff<=7?15:diff<=31?5:0)};
     }).filter(r=>r.score>=45).sort((a,b)=>b.score-a.score||b.date.localeCompare(a.date)).slice(0,8);
   }
   // Pure plan: never writes data or matches a payment automatically.
@@ -451,5 +478,5 @@
     return {groups,monthlyCommitments,openCents:open,afterCents:after,gapCents:after===null?null:Math.max(0,-after),
       unlinkedPaidCents:sum(legacy),incomeCents:sum(cash(store,asOf).rows.filter(r=>r.tipo==='receita'))};
   }
-  root.AlicerceFinanceV2=Object.freeze({version:2,linkedTransfer,position,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,behavior,spendingReview,planUnlink});
+  root.AlicerceFinanceV2=Object.freeze({version:2,linkedTransfer,position,moneyLibrary:D?'dinero.js@2.0.2':'integer-fallback',addCents,subtractCents,allocateCents,cents,date,status,snapshot,summarize,month,projection,cash,calendar,forecast,recent,outlook,monthlyProjection,paymentTarget,paymentCandidates,planPayment,debtPaymentState,dashboard,awareness,recovery,purchaseImpact,behavior,spendingReview,planUnlink});
 })(typeof window!=='undefined'?window:globalThis);
