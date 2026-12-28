@@ -11186,12 +11186,12 @@ function renderMenu(){
     const groups=[
       {title:labels[0],items:[{id:'home',label:t('home'),icon:'home'},{id:'visao',label:t('visaoFinanceira'),icon:'visao'},{id:'assistente',label:'Alicia',orb:true},{id:'gastos',label:t('gastos'),icon:'gastos'},{id:'emprestimos',label:t('emprestimos'),icon:'emprestimos'},{id:'calendario',label:t('calendario'),icon:'calendario'},{id:'add',label:t('add'),icon:'add'}]},
       {title:labels[1],items:[{id:'beneficios',label:'Meus benefícios',icon:'cartoes'},{id:'planos',label:lang==='en'?'Plans':lang==='es'?'Planes':'Planos',icon:'trend'},{id:'trafego',label:t('trafegoClientes'),icon:'megafone',trafego:true}]},
-      {title:labels[2],items:[{id:'conta',label:t('minhaConta'),icon:'conta'},{id:'config',label:t('config'),icon:'config'},{id:'indicacoes',label:lang==='en'?'Invite and earn':lang==='es'?'Invita y gana':'Indique e ganhe',icon:'whatsapp'},{id:'politicas',label:t('alPolMenu'),icon:'shield'},{id:'atualizacoes',label:lang==='en'?'Updates':lang==='es'?'Actualizaciones':'Atualizações',icon:'bell'}]}
+      {title:labels[2],items:[{id:'conta',label:t('minhaConta'),icon:'conta'},{id:'politicas',label:t('alPolMenu'),icon:'shield'},{id:'atualizacoes',label:lang==='en'?'Updates':lang==='es'?'Actualizaciones':'Atualizações',icon:'bell'}]}
     ];
     if(alicerceAdminPermitido())groups[2].items.push({id:'admin',label:'Painel Administrativo',icon:'config'});
     alicerceAdminSincronizarEmail();
     mp.innerHTML='<div class="al-menu-head"><div><small>ALICERCE</small><strong>'+esc(labels[3])+'</strong></div><button type="button" class="al-menu-close" aria-label="'+esc(labels[4])+'" onclick="toggleMenu()">×</button></div>'+groups.map(group=>'<div class="al-menu-group">'+esc(group.title)+'</div>'+group.items.map(i=>{
-      const active=Store.screen===i.id;
+      const active=Store.screen===i.id||(i.id==='conta'&&['config','indicacoes'].includes(Store.screen));
       const action='onclick="go(\''+i.id+'\');if(document.getElementById(\'menu-panel\').classList.contains(\'open\'))toggleMenu()"';
       if(i.trafego)return '<button type="button" class="menu-item tf-menu-entry'+(active?' active':'')+'" '+action+(active?' aria-current="page"':'')+'><div class="tf-me-main">'+icon(i.icon)+'<div class="tf-me-txt"><div class="tf-me-title">'+esc(i.label)+'</div><div class="tf-me-desc">'+esc(t('tfMenuDesc'))+'</div><span class="tf-me-badge">'+icon('diamond')+esc(t('tfBeneficioVip'))+'</span></div><span class="al-menu-chevron" aria-hidden="true">›</span></div></button>';
       return '<button type="button" class="menu-item'+(active?' active':'')+'" '+action+(active?' aria-current="page"':'')+'>'+(i.orb?'<span class="al-menu-orb">'+aliciaOrb()+'</span>':icon(i.icon))+'<span class="al-menu-label">'+esc(i.label)+'</span><span class="al-menu-chevron" aria-hidden="true">›</span></button>';
@@ -11763,10 +11763,10 @@ function renderScreen(){
       case 'visao':return renderVisao();
       case 'financialProfileReview':return renderFinancialProfileReview();
       case 'financialProfileEdit':return renderFinancialProfileEdit();
-      case 'config':return renderConfig();
+      case 'config':return alicerceRenderAreaConta('config',renderConfig);
       case 'atualizacoes':return renderAtualizacoes();
-      case 'indicacoes':return renderIndicacoes();
-      case 'conta':return renderConta();
+      case 'indicacoes':return alicerceRenderAreaConta('indicacoes',renderIndicacoes);
+      case 'conta':return alicerceRenderAreaConta('conta',renderConta);
       case 'politicas':return renderPoliticas();
       case 'politicasAceite':return renderPoliticasAceite();
       case 'trafegoRegras':return renderTrafegoRegras();
@@ -17175,6 +17175,18 @@ async function referralCopiar(){
   }
 }
 
+/* Minha conta reúne os acessos de conta, configurações e indicações. */
+function alicerceRenderAreaConta(rota,renderConteudo){
+  const idioma=Store.lang||'pt';
+  const nomes=idioma==='en'?['Account','Settings','Invite and earn']:idioma==='es'?['Mi cuenta','Configuración','Invita y gana']:['Minha conta','Configurações','Indique e ganhe'];
+  const rotas=['conta','config','indicacoes'];
+  const icones=['conta','config','whatsapp'];
+  const navegacao='<nav aria-label="'+esc(nomes[0])+'" style="display:flex;gap:6px;flex-wrap:wrap;padding:12px 16px 0">'+rotas.map(function(destino,i){
+    const ativo=rota===destino;
+    return '<button type="button" class="btn '+(ativo?'btn-primary':'btn-secondary')+'" style="flex:1;min-width:90px;font-size:12px;padding:8px 6px" '+(ativo?'aria-current="page" ':'')+'onclick="go(\''+destino+'\')">'+icon(icones[i],'ico-sm')+' '+esc(nomes[i])+'</button>';
+  }).join('')+'</nav>';
+  return navegacao+renderConteudo();
+}
 function renderIndicacoes(){
   let h='<div class="content">';
   h+='<h2 class="mt-4">Indique e ganhe</h2>';
