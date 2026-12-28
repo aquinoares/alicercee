@@ -19,7 +19,7 @@
     {id:"solides",label:"Sólides",pattern:/^(?:(?:meu|o) )?solides$/},
     {id:"benefit",label:"Vale-alimentação",pattern:/^(?:vale alimentacao|beneficios?)$/}
   ];
-  var PERIOD=/\b(?:(?:no |do )?mes (?:passado|anterior)|(?:no |do )?mes atual|(?:este|esse|neste|nesse) mes|(?:na |da )?semana passada|(?:esta|nesta|nessa|essa) semana|(?:nos )?ultimos (?:7|sete) dias|(?:nos )?ultimos (?:3|tres) meses|(?:no )?trimestre|anteontem|ontem|hoje)\b/;
+  var PERIOD=/\b(?:(?:no |do )?mes (?:passado|anterior)|(?:no |do )?mes atual|(?:este|esse|neste|nesse|deste|desse) mes|(?:na |da )?semana passada|(?:esta|nesta|nessa|essa) semana|(?:nos )?ultimos (?:7|sete) dias|(?:nos )?ultimos (?:3|tres) meses|(?:no )?trimestre|anteontem|ontem|hoje)\b/;
 
   function normalize(value){
     return String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
@@ -137,5 +137,72 @@
       return total+(Number.isFinite(amount)&&amount>0?amount:0);
     },0)*100)/100;
   }
-  root.AlicerceConversa={turn:turn,remember:remember,marketQuery:marketQuery,spending:spending};
+  // A follow-up carries filters only. Re-read the reconciled ledger on each turn.
+  const bills=[
+    ['Aluguel',/\b(?:aluguel|alugueis|aluguel residencial|locacao residencial)\b/],
+    ['Internet',/\b(?:internet|intenert|intenret|intenrt|intener|itenert|inernet|interet|internett|intenet|interent|interne|internte|internt|wifi|wi fi|banda larga)\b/],
+    ['Energia',/\b(?:energia(?: eletrica)?|luz|eletricidade)\b/],
+    ['Água',/\b(?:agua|saneamento)\b/],
+    ['Condomínio',/\bcondominio\b/],
+    ['Telefone',/\b(?:telefone|celular|telefonia)\b/],
+    ['Gás',/\bgas\b/],
+    ['Escola',/\b(?:escola|mensalidade escolar)\b/],
+    ['Plano de saúde',/\b(?:plano de saude|convenio medico)\b/]
+  ];
+  function billQuery(ai,store,q,day,offset,money){
+    const last=ai._billTopic;
+    ai._billTopic=null;
+    if(!store.userId||store.lang!=='pt'||!root.AlicerceFinanceV2)return null;
+    const prior=last&&last.uid===store.userId&&last.day===day&&last.thread===ai._messages?last:null;
+    const month=day.slice(0,7);
+    const period=q.match(/\b(?:(?:no |do |desse |deste )?mes (?:passado|anterior|atual|que vem|seguinte)|(?:deste|desse|neste|nesse|este|esse|ultimo|proximo) mes)\b/);
+    const key=period?offset(month,/passado|anterior|ultimo/.test(period[0])?-1:/proximo|vem|seguinte/.test(period[0])?1:0):prior&&/^e |^so |^apenas /.test(q)?prior.key:month;
+    const text=q.replace(period?.[0]||'',' ').trim().replace(/^e(?: |$)/,'').replace(/^(?:quanto (?:eu )?(?:paguei|gastei|devo|foi|deu)|qual o valor|so|apenas|mostra|me mostra)\b/,'').trim();
+    let ids,filter='';
+    if(prior&&(!text&&(period||/quanto (?:eu )?(?:paguei|devo|gastei)$/.test(q))||/^(?:os dois|as duas|separado|separados|cada um|quanto paguei|pagos?|pagas?|pendentes?|em aberto|falta pagar|quanto falta pagar)$/.test(text))){
+      ids=prior.ids;
+      filter=/paguei|gastei|pag[oa]s?$/.test(q)?'pago':/pendente|aberto|falta pagar|devo/.test(q)?'pendente':period?prior.filter:'';
+    }else{
+      if(!text)return null;
+      const parts=text.split(/ e /).map(x=>x.replace(/^(?:(?:de|do|da|no|na|com|o|a|conta) )+/,''));
+      ids=[...new Set(parts.map(x=>bills.findIndex(([,re])=>re.exec(x)?.[0]===x)))];
+      if(ids.includes(-1)){
+        if(parts.length===2&&ids.length===2&&parts.every(x=>/^[a-z]{3,24}$/.test(x))){
+          return 'Reconheci '+bills[ids.find(i=>i>=0)][0]+'. Qual é a outra conta? Repita os dois nomes para consultar o total.';
+        }
+        return null;
+      }
+      if(!ids.length||ids.length>5)return null;
+      filter=/quanto (?:eu )?(?:paguei|gastei)/.test(q)?'pago':/quanto (?:eu )?devo/.test(q)?'pendente':'';
+    }
+    ai._billTopic={uid:store.userId,thread:ai._messages,day,key,ids,filter};
+    ai._horizonOwner=null;ai._spendingConversation=null;
+    const links=new Map();
+    for(const [field,rows] of [['commitmentId',store.commitments],['obligationMovementId',store.movements],['installmentId',store.installments]]){
+      for(const r of rows||[])if(r?.id&&(!r.userId||r.userId===store.userId))links.set(field+r.id,r.descricao);
+    }
+    const groups=new Map(ids.map(id=>[id,[]])),combined=[];
+    for(const row of root.AlicerceFinanceV2.snapshot(store,day).rows){
+      if(row.periodDate?.slice(0,7)!==key||filter&&row.status!==filter)continue;
+      const linked=['commitmentId','obligationMovementId','installmentId'].map(k=>row[k]&&links.get(k+row[k])).find(Boolean);
+      const label=normalize([linked,row.descricao].join(' '));
+      const detail=normalize([row.subcategoria,row.estabelecimento].join(' '));
+      const explicit=bills.some(([,re])=>re.test(label));
+      const hits=ids.filter(id=>bills[id][1].test(explicit?label:detail));
+      if(hits.length===1)groups.get(hits[0]).push(row);
+      else if(hits.length>1)combined.push(row);
+    }
+    const totals=rows=>[['pago','pago'],['pendente','em aberto'],['indefinido','a confirmar']].map(([status,label])=>{
+      const cents=rows.reduce((n,r)=>n+(r.status===status?r.amountCents:0),0);
+      return cents?money(cents/100)+' '+label:'';
+    }).filter(Boolean).join(' · ')||'sem registro nesse período';
+    const title=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(key+'-01T12:00:00Z'));
+    const lines=[title+(filter==='pago'?' · pagamentos':filter?' · em aberto':' · pagamentos e vencimentos')];
+    for(const [id,rows] of groups)lines.push(bills[id][0]+' · '+(!rows.length&&combined.length?'sem lançamento individual':totals(rows)));
+    if(combined.length)lines.push('Lançamentos conjuntos · '+totals(combined));
+    const all=[...groups.values()].flat().concat(combined);
+    if(ids.length>1&&all.length)lines.push('Total encontrado · '+totals(all));
+    return lines.join('\n');
+  }
+  root.AlicerceConversa={billQuery,turn:turn,remember:remember,marketQuery:marketQuery,spending:spending};
 })(typeof window!=="undefined"?window:globalThis);

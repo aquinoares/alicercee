@@ -2600,7 +2600,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 <script src="/assets/alicia-guia-carrossel.js"></script>
 <script src="/assets/alicia-contextual.js"></script>
 <script src="/assets/alicia-edicao-chat.js"></script>
-<script src="/assets/alicia-conversa.js"></script>
+<script src="/assets/alicia-conversa.js?v=20261228i"></script>
 <style id="alicerce-beneficios-v1-styles">
 .al-benefits-home{display:grid;gap:9px;margin:12px 0}
 .al-benefit-home-card{display:flex;align-items:center;gap:11px;width:100%;padding:14px 13px;text-align:left;border:1px solid var(--line);border-radius:17px;background:var(--surface2);color:var(--text);box-shadow:var(--highlight);cursor:pointer}
@@ -6185,7 +6185,7 @@ const AlicerceIA = {
       if(typeof this.pararReconhecimento==='function')this.pararReconhecimento(true);
       if(typeof this.pararAudio==='function')this.pararAudio();
       this._userId=uid;
-      this._horizonOwner=null;this._hypothesis=0;
+      this._billTopic=null;this._horizonOwner=null;this._hypothesis=0;
       window.AlicerceCamera?.close();
       this._scanChoice=null;
       this._question='';
@@ -6786,7 +6786,7 @@ AlicerceIA.limparConversa=function(){
   }
   this._historyLoadedForUser=userId;
   this.clearDebtDraft?.();
-  this._horizonOwner=null;this._hypothesis=0;
+  this._billTopic=null;this._horizonOwner=null;this._hypothesis=0;
   this._messages=[];
   this._pendingExpenseDraft=null;
   this._lastChatExpenseId=null;
@@ -21317,6 +21317,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261228h"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261228i"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

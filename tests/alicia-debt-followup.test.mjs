@@ -1432,3 +1432,36 @@ testCase('A correção individual tem prioridade sobre o classificador genérico
   assert.equal((await classify({...base,purpose:'trabalho'})).categoria,'outros');
   assert.equal((await classify({...base,local:'Outra'})).categoria,'outros');
 });
+
+testCase('Chat mantém aluguel e internet após erro de digitação e troca de período',async()=>{
+  const {sandbox:s,Store,api,AlicerceIA:ai}=createContext();
+  for(const file of ['alicerce-finance-v2','alicia-conversa'])vm.runInContext(readFileSync(new URL('../assets/'+file+'.js',import.meta.url),'utf8'),s);
+  ai.enviarMensagem=()=> 'fallback';
+  api.install();
+  const ask=q=>ai.enviarMensagem(q);
+  const bill=(id,descricao,valor,data,status='pago')=>({id,tipo:'despesa',descricao,valor,data,status});
+  Store.movements=[bill('a','Aluguel',450,'2026-11-01'),bill('b','Internet',100,'2026-11-02'),
+    bill('c','Internet',90,'2026-10-01'),bill('d','Aluguel e internet',400,'2026-10-03'),
+    {...bill('x','Internet',900,'2026-11-02'),userId:'other'},bill('z','Luz',50,'2026-11-03')];
+  const first=await ask('aluguel e intenert ?');
+  assert.match(first,/novembro de 2026/);assert.match(first,/Aluguel · R\$ 450,00/);assert.match(first,/Internet · R\$ 100,00/);
+  assert.match(first,/550,00 pago/);
+  assert.equal(await ask('desse mes ?'),first);
+  const past=await ask('E no mês passado?');
+  assert.match(past,/outubro de 2026/);assert.match(past,/490,00 pago/);
+  Store.movements[1].status='pendente';
+  const now=await ask('deste mês?');
+  assert.match(now,/450,00 pago · R\$ 100,00 em aberto/);
+  assert.doesNotMatch(now,/550,00/);
+  assert.match(await ask('só internet?'),/100,00 em aberto/);
+  Store.movements.pop();
+  assert.match(await ask('aluguel e luz?'),/Energia · sem registro/);
+  assert.match(await ask('aluguel e xyz?'),/Qual é a outra conta/);
+  Store.commitments=[bill('debt','Internet',120,'2026-11-12','pendente')];
+  Store.movements=[{...bill('pay','Pix',30,'2026-11-02'),commitmentId:'debt'}];
+  assert.match(await ask('internet?'),/30,00 pago · R\$ 90,00 em aberto/);
+  assert.match(await ask('e quanto paguei?'),/30,00 pago/);
+  assert.doesNotMatch(await ask('e quanto falta pagar?'),/30,00 pago/);
+  Store.userId='outra';assert.equal(await ask('desse mês?'),'fallback');
+  assert.equal(Store.saveCalls,0);
+});

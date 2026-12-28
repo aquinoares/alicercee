@@ -1570,6 +1570,8 @@
     if (prior && prior.owner === Store.userId && prior.day === today() && /^e ate (?:o )?(?:dia )?\d/.test(n))
       raw = 'Tenho R$ ' + prior.amount.toFixed(2).replace('.',',') + ' ' + raw.replace(/^e\s+/i,'') + '. Vai dar?';
     if(!assistant._pendingExpenseDraft&&!assistant._pendingFinancialReview&&!assistant._pendingExpenseEdit){
+      const named=root.AlicerceConversa?.billQuery?.(assistant,Store,n,today(),monthOffset,formatMoney);
+      if(named)return named;
       if(typeof aliciaHorizonte==='function'&&/^(?:(?:o )?que preciso conferir|(?:ha|tem) (?:alguma )?inconsistencias?|conferir contas)$/.test(n))
         return aliciaHorizonte(Store.getMotorFinanceiro(),30,{review:true});
       const overview=/^(?:qual (?:e )?(?:a )?minha situacao financeira|como (?:esta|ta) (?:a )?minha situacao(?: financeira)?|como estou(?: financeiramente)?|resumo financeiro|vai faltar dinheiro|consigo pagar (?:tudo|minhas contas))(?: (?:em|nos proximos) (?:7|30|90) dias)?$/.test(n);
