@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 const VERSION="2026-11-27-v1"; // Existing consent-event version, separate from privacy notice.
+async function addressHash(email:string){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(email.trim().toLowerCase()));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");}
 const ORIGINS=new Set(["https://alicerce-swart.vercel.app"]);
 Deno.serve(async(req)=>{
   const origin=req.headers.get("origin");
@@ -24,12 +25,13 @@ Deno.serve(async(req)=>{
     if(raw.length>1000)return json({error:"Pedido inválido."},400);
     let body;try{body=JSON.parse(raw);}catch{return json({error:"Pedido inválido."},400);}
     if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"Pedido inválido."},400);
-    const latest=()=>admin.from("marketing_email_consent_events").select("granted,policy_version,recorded_at").eq("user_id",user.id).order("id",{ascending:false}).limit(1).maybeSingle();
-    if(body.action==="get"){const r=await latest();if(r.error)return json({error:"Não foi possível consultar a preferência."},503);return json({granted:r.data?.granted===true&&r.data?.policy_version===VERSION,recordedAt:r.data?.recorded_at||null,emailVerified:!!user.email_confirmed_at});}
+    const hash=user.email&&user.email_confirmed_at?await addressHash(user.email):null;
+    const latest=()=>admin.from("marketing_email_consent_events").select("granted,policy_version,recorded_at,address_hash").eq("user_id",user.id).order("id",{ascending:false}).limit(1).maybeSingle();
+    if(body.action==="get"){const r=await latest();if(r.error)return json({error:"Não foi possível consultar a preferência."},503);return json({granted:r.data?.granted===true&&r.data?.policy_version===VERSION&&!!hash&&r.data?.address_hash===hash,recordedAt:r.data?.recorded_at||null,emailVerified:!!user.email_confirmed_at});}
     if(body.action!=="set"||typeof body.granted!=="boolean"||Object.keys(body).some(k=>!["action","granted"].includes(k)))return json({error:"Preferência inválida."},400);
     if(body.granted&&(!user.email||!user.email_confirmed_at))return json({error:"Confirme seu e-mail antes de autorizar campanhas."},409);
     // The user's identity, consent version and timestamp are determined server-side.
-    const result=await admin.from("marketing_email_consent_events").insert({user_id:user.id,granted:body.granted,policy_version:VERSION}).select("granted,recorded_at").single();
+    const result=await admin.from("marketing_email_consent_events").insert({user_id:user.id,granted:body.granted,policy_version:VERSION,address_hash:body.granted?hash:null}).select("granted,recorded_at").single();
     if(result.error||!result.data)return json({error:"Não foi possível registrar a preferência."},503);
     return json({granted:result.data.granted,recordedAt:result.data.recorded_at,emailVerified:!!user.email_confirmed_at});
   }catch{return json({error:"Serviço indisponível. Tente novamente."},503);}
