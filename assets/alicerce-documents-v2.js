@@ -151,7 +151,28 @@
     const state=rejected?'unconfirmed':statuses.length&&statuses.every(l=>/^(?:aprovad[oa]|autorizad[oa]|concluid[oa]|efetivad[oa])$/.test(l))?'completed':'unknown';
     return {kind:'debit',layout:'wallet',purpose:'',amountCents:total.value,paidCents:state==='completed'?total.value:null,date:when.value||'',time:stamp?.time||'',dateConflict:when.conflict,conflict:total.conflict,merchant,location,category:'',subcategory:'',direction:'out',state,method:'debito'};
   }
-  function parse(raw,profileName){
+  // A credit statement is not a card purchase or proof of payment.
+  function openInvoice(lines,reference){
+    const n=norm(lines.join(' '));
+    if(!/\bfatura (?:aberta|em aberto)\b/.test(n)||!/\bvencimento\b/.test(n)||!/\b(?:melhor dia (?:para |de )?compras?|adiantar|cartao|credito)\b/.test(n))return null;
+    const now=reference||new Date().toLocaleDateString('sv-SE');
+    function invoiceDate(text){
+      const full=dates(text);if(full.length)return full;
+      const m=String(text).match(/\b(\d{1,2})\s*\/\s*(\d{1,2})(?!\d|\s*\/)/);
+      if(!m||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(now))return [];
+      let year=Number(now.slice(0,4)),month=Number(m[2]),current=Number(now.slice(5,7));
+      if(current===12&&month===1)year++;
+      else if(current===1&&month===12)year--;
+      return dates(m[1]+'/'+m[2]+'/'+year);
+    }
+    const clean=lines.map(l=>l.replace(/\badiantar\b/gi,'').replace(/(\d),\s+(\d{2})(?!\d)/g,'$1,$2').trim()).filter(Boolean);
+    const total=labeled(clean,/\bfatura (?:aberta|em aberto)\s*[:\-]?\s*/,money);
+    const due=labeled(clean,/\bvencimento\s*[:\-]?\s*/,invoiceDate);
+    const best=labeled(clean,/\bmelhor dia (?:para |de )?compras?\s*[:\-]?\s*/,invoiceDate);
+    const names=clean.flatMap(l=>{const m=l.match(/^cart[aã]o\s+(?:de cr[eé]dito\s+)?([\p{L}][\p{L} .-]{1,40})$/iu);return m?[m[1].trim()]:[];});
+    return {kind:'bill',invoice:true,purpose:'Fatura de cartão',amountCents:total.value,paidCents:null,date:due.value||'',bestPurchaseDate:best.value||'',dateConflict:due.conflict,conflict:total.conflict,merchant:unique(names).value||'',category:'',subcategory:'',direction:'unknown',state:'open',method:''};
+  }
+  function parse(raw,profileName,reference){
     const lines=String(raw||'').slice(0,30000).replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
     const n=norm(lines.join(' '));if(n.length<20)return null;
     const fiscal=/nota fiscal|\bnfc\s*[-–]?\s*e\b|danfe|cupom fiscal|documento auxiliar/.test(n);
@@ -159,6 +180,8 @@
     const water=/fatura de agua|conta de agua|sabesp|compesa|sanepar|cedae/.test(n);
     const utility=(energy||water)&&/vencimento|a pagar|competencia|referencia/.test(n);
     const pix=/\bpix\b/.test(n)&&/comprovante|transferencia|pix enviado|pix recebido|end to end/.test(n)&&!fiscal;
+    const invoice=!fiscal&&!pix&&!utility?openInvoice(lines,reference):null;
+    if(invoice)return invoice;
     const wallet=!fiscal&&!pix&&!utility?parseWallet(lines):null;
     if(wallet)return wallet;
     const debit=/\bdebito\b/.test(n)&&/comprovante|compra|transacao|cartao|via cliente|via do cliente|venda/.test(n)&&!fiscal&&!pix&&!utility&&!/\b(?:credito|credit card)\b/.test(n);

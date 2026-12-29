@@ -1145,8 +1145,8 @@ import { gzipSync } from 'node:zlib';
 testCase('Orçamento gzip da tela principal, motor e acompanhamento de dívidas',()=>{
   const core=readFileSync(new URL('../assets/alicerce-finance-v2.js',import.meta.url));
   const size=[indexHtml,core,source].reduce((total,file)=>total+gzipSync(file,{level:6}).length,0);
-  // Permite pequenas variações entre versões do compressor.
-  assert.ok(size<=385000,'Revise o tamanho comprimido dos três arquivos: '+size);
+  // Margem de 2 kB para a revisão de faturas e pequenas variações do compressor.
+  assert.ok(size<=387000,'Revise o tamanho comprimido dos três arquivos: '+size);
 });
 
 testCase('Rascunho só volta por pedido, na mesma conta e no mesmo dia',()=>{
@@ -1518,4 +1518,34 @@ testCase('Conversa com Groq simulado transmite filtros mínimos e relê o mês l
   assert.equal(await ask('daquela lá?'),'fallback');
   assert.equal(count,before);
   assert.equal(Store.saveCalls,0);
+});
+
+testCase('fatura aberta em dezembro usa janeiro seguinte e não confunde melhor dia com vencimento',()=>{
+  const {Store,AlicerceIA:a,api,sandbox}=createContext();
+  sandbox.Clock.today=()=> '2026-12-29';
+  const msg='Cartão Exemplo Fatura aberta R$ 123,45 Vencimento: 05/01 Melhor dia para compras: 01/01';
+  assert.match(api.handleMessage(a,msg),/Cadastrei/);
+  assert.equal(Store.commitments.length,1);
+  assert.equal(Store.commitments[0].descricao,'Cartão Exemplo');
+  assert.equal(Store.commitments[0].valor,123.45);
+  assert.equal(Store.commitments[0].data,'2027-01-05');
+  assert.equal(Store.commitments[0].paymentStatus,'pendente');
+  assert.equal(Store.movements.length,0);
+  assert.match(api.handleMessage(a,'Salva pra mim essa fatura'),/Já salvei/);
+  assert.equal(Store.commitments.length,1);
+  assert.equal(api.dueDateForMessage('Fatura aberta vencimento: 05/01/2026'),'2026-01-05');
+  assert.equal(api.dueDateForMessage('Fatura aberta vencimento: 20/12'),'2026-12-20');
+});
+
+testCase('fatura lida por foto sem emissor só é gravada depois de identificar cartão e confirmar',()=>{
+  const {Store,AlicerceIA:a,api}=createContext();
+  assert.equal(api.stageInvoice(a,{merchant:'',amountCents:12345,date:'2026-12-05'}),true);
+  assert.equal(Store.commitments.length,0);
+  assert.match(api.handleMessage(a,'salvar'),/cartão ou banco/);
+  assert.match(api.handleMessage(a,'Exemplo'),/Fatura em aberto/);
+  assert.equal(Store.commitments.length,0);
+  assert.match(api.handleMessage(a,'Salva pra mim essa fatura'),/Cadastrei/);
+  assert.equal(Store.commitments[0].descricao,'Cartão Exemplo');
+  assert.equal(Store.commitments[0].paymentStatus,'pendente');
+  assert.equal(Store.movements.length,0);
 });

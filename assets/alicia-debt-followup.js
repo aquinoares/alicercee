@@ -39,7 +39,7 @@
       if(v.day===today()&&r&&typeof r.description==='string'&&r.description.length<=200&&!/[<>]/.test(r.description)
         &&(r.amount===null||Number.isFinite(r.amount)&&r.amount>0&&r.amount<=1e7)
         &&(!r.dueDate||validIso(r.dueDate))&&(!r.paidDate||validIso(r.paidDate))
-        &&['','pendente','pago','indefinido'].includes(r.paymentStatus)&&debtFollowupQuestion(r))return r;
+        &&['','pendente','pago','indefinido'].includes(r.paymentStatus)&&(debtFollowupQuestion(r)||r.invoiceReview===true))return r;
       root.sessionStorage.removeItem(key);
     }catch{}
   }
@@ -741,9 +741,20 @@
     var cue=clean.match(/\b(?:vence|vencem|vencera|venceu|vencia|vencimento(?: original)?)\b/);
     var past=cue&&/^(venceu|vencia)$/.test(cue[0]);
     var part=cue?clean.slice(cue.index+cue[0].length):clean;
-    if(cue)part=part.split(/\b(?:mas|e\s+(?:ja\s+)?(?:paguei|quitei|vou pagar|pagarei)|paguei|quitei|pagamento|vou pagar|pagarei)\b/)[0];
+    if(cue)part=part.split(/\b(?:melhor dia (?:para |de )?compras?|mas|e\s+(?:ja\s+)?(?:paguei|quitei|vou pagar|pagarei)|paguei|quitei|pagamento|vou pagar|pagarei)\b/)[0];
     var parsed=parseDate(part);
-    if(parsed)return parsed;
+    if(parsed){
+      // An open statement near New Year often omits the year. Keep full dates
+      // and recent overdue dates intact; only resolve the adjacent-year boundary.
+      if(/\b(?:fatura aberta|fatura em aberto)\b/.test(normalize(raw))&&
+        /^\s*[:\s]*(?:dia\s+)?\d{1,2}[\/.-]\d{1,2}(?![\d\/.-])/.test(part)&&
+        !/\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/.test(part)){
+        const now=today(),month=Number(parsed.slice(5,7)),current=Number(now.slice(5,7));
+        if(current===12&&month===1)parsed=String(Number(now.slice(0,4))+1)+parsed.slice(4);
+        else if(current===1&&month===12)parsed=String(Number(now.slice(0,4))-1)+parsed.slice(4);
+      }
+      return parsed;
+    }
     // An invalid full date must never silently become a bare day.
     if(/\b\d{1,2}[\/.-]\d{1,2}\b|\b\d{1,2}\s+de\s+[a-z]+\b|\b\d{4}-\d{2}-\d{2}\b/.test(part))return '';
     var match=part.match(/\bdia\s+(\d{1,2})\b/)||part.match(/^\s*(?:(?:em|no|para|ate)\s+)?(\d{1,2})\s*$/);
@@ -807,13 +818,13 @@
     var dueDate = explicitDue || intent !== 'pago' ? dueDateForMessage(raw) : '';
     var amount = parseMoney(raw);
     var paid = intent === 'pago';
-    var description = raw;
+    var description = raw.replace(/\bmelhor dia (?:para |de )?compras?\b[\s\S]*$/i,'').replace(/\bfatura\s+(?:em\s+)?aberta\b|\bfatura\s+em\s+aberto\b/gi,' ');
     description = description.replace(/^\s*(?:(?:ainda\s+)?n[aã]o\s+(?:paguei|quitei)|(?:ainda\s+)?vou pagar|vamos pagar|irei pagar|pagarei|pretendo pagar|preciso pagar|tenho (?:que|de) pagar|devo pagar|vou quitar|j[aá] paguei)\s+/i, '');
-    description = description.replace(/^\s*(?:(?:por favor)\s*)?(?:tenho|tem|existe|anota|anote|registre|registra|cadastre|cadastra|inclua|inclui|adicione|adiciona|guarda|guarde|paguei|pagamos|quitei|quitamos)\s+/i, '');
+    description = description.replace(/^\s*(?:(?:por favor)\s*)?(?:tenho|tem|existe|anota|anote|registre|registra|cadastre|cadastra|inclua|inclui|adicione|adiciona|guarda|guarde|salva|salve|salvar|paguei|pagamos|quitei|quitamos)\s+/i, '');
     description = description.replace(/^\s*(?:uma|um|a|essa|esta|antiga|velha)\s+/i, '');
     description = description.replace(/\b(?:conta|divida|dividas|boleto|fatura|debito|antiga|velha|atrasada|vencida|pendente)\b/gi, ' ');
     description = description.replace(/\bR\$\s*[\d.]+(?:,[0-9]{1,2})?|\b[\d.]+(?:,[0-9]{1,2})?\s*reais?\b/gi, ' ');
-    description = description.replace(/\b(?:que\s+)?(?:vence|vencerá|vencera|venceu|vencia|vencimento|vencida|atrasou|atrasada|com vencimento)\s*(?:no dia|dia|em|para)?\s*\d{1,2}(?:[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?| de [a-z]+(?: de \d{4})?)?/gi, ' ');
+    description = description.replace(/\b(?:que\s+)?(?:vence|vencerá|vencera|venceu|vencia|vencimento|vencida|atrasou|atrasada|com vencimento)\s*[:\-]?\s*(?:no dia|dia|em|para)?\s*\d{1,2}(?:[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?| de [a-z]+(?: de \d{4})?)?/gi, ' ');
     description = description.replace(/\b(?:e\s+)?(?:j[aá] paguei|paguei|pagamos|j[aá] quitei|quitei|quitamos|foi paga|foi pago|quitada|quitado|n[aã]o paguei|ainda n[aã]o paguei)\b.*$/i, ' ');
     description = description.replace(/\b(?:no dia\s+)?\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?\b/g, ' ');
     description = description.replace(/\b(?:hoje|ontem|anteontem|amanha|depois de amanha|semana passada)\b/gi, ' ');
@@ -830,11 +841,13 @@
     }
     if (paidDate > today()) paidDate = '';
     var n=normalize(raw);
-    var state=paid?'pago':intent==='pendente'||/\b(?:em aberto|pendente|atrasada|em atraso)\b/.test(n)?'pendente':'';
+    var uncertain=/[?]/.test(raw)||/\b(?:talvez|acho que|nao sei|a confirmar)\b/.test(n);
+    var state=uncertain?'':paid?'pago':intent==='pendente'||/\b(?:fatura aberta|conta aberta|em aberto|pendente|atrasada|em atraso)\b/.test(n)?'pendente':'';
     return {description: description, amount: amount, dueDate: dueDate, paymentStatus: state, paidDate: state==='pago'?paidDate:''};
   }
 
   function debtFollowupQuestion(draft) {
+    if (!draft.description&&draft.invoiceReview) return 'Qual é o cartão ou banco dessa fatura?';
     if (!draft.description) return 'De qual conta antiga estamos falando? Pode ser luz, água, internet, aluguel ou outra.';
     if (draft.amount === null) return 'Qual é o valor dessa conta?';
     if (!draft.dueDate) return 'Qual era a data original do vencimento? Pode ser uma data passada, mesmo que a conta seja antiga.';
@@ -935,11 +948,36 @@
     keepDraft(assistant._pendingDebtDraft||null);
     return reply;
   }
+  function stageInvoice(assistant,doc){
+    if(!Store.userId||doc.amountCents===null||!validIso(doc.date)||assistant._pendingDebtDraft||assistant._pendingPaymentCheck||assistant._paymentReview||assistant._pendingAppointmentDraft||assistant._pendingExpenseDraft||assistant._pendingExpenseEdit||assistant._documentDraftV2)return false;
+    assistant._pendingDebtDraft={description:doc.merchant?'Cartão '+doc.merchant:'',amount:doc.amountCents===null?null:doc.amountCents/100,dueDate:doc.date||'',paymentStatus:'pendente',paidDate:'',invoiceReview:true};
+    // Photos are suggestions; the user's instruction, not OCR alone, saves the debt.
+    keepDraft(assistant._pendingDebtDraft);
+    return true;
+  }
   function fillDebt(assistant, message) {
     var draft = assistant._pendingDebtDraft;
     if (!draft) draft = startDebtDraft(message);
     else {
       var raw = stripWakeWord(message);
+      if(draft.invoiceReview){
+        const n=normalize(raw),save=/^(?:sim|confirmo|(?:pode )?salv[ae]r?(?: pra mim| para mim)?(?: essa fatura| a fatura| isso)?)$/.test(n);
+        if(!save){
+          if(paymentIntent(raw)==='pago'||/^(?:pago|paga|quitado|quitada)$/.test(n))return 'Se a fatura foi paga, descarte este rascunho e informe o pagamento real.';
+          const candidate=startDebtDraft(raw);
+          if(/\b(?:fatura|cartao)\b/.test(n)&&candidate.amount!==null&&candidate.dueDate){
+            if(candidate.paymentStatus!=='pendente')return 'A foto indica uma fatura aberta. Se ela foi paga, descarte o rascunho e informe o pagamento real.';
+            draft.description=candidate.description||draft.description;draft.amount=candidate.amount;draft.dueDate=candidate.dueDate;
+          }else if(!draft.description&&!parseMoney(raw)&&!parseDate(raw)&&/^[\p{L}][\p{L}\s.-]{1,60}$/u.test(raw)&&!/\b(?:salva|salve|salvar|paga|pago|confirmo|sim|nao)\b/.test(n)){
+            draft.description=/^cart[aã]o\s/i.test(raw)?raw:'Cartão '+raw;
+          }else if(draft.amount===null)draft.amount=parseMoney(raw);
+          else if(!draft.dueDate)draft.dueDate=dueDateForMessage(raw);
+        }
+        const question=debtFollowupQuestion(draft);
+        if(question)return question;
+        if(save)return finishDebt(assistant,draft);
+        return 'Fatura em aberto: '+draft.description+' · '+formatMoney(draft.amount)+' · vencimento '+formatDate(draft.dueDate)+'. Diga “salvar” para confirmar.';
+      }
       if (!draft.description) {
         var candidate = raw.replace(/^\s*(?:e|é|a conta e|a conta é|chama-se)\s+/i, '').trim();
         if (candidate && !parseMoney(candidate) && !parseDate(candidate)) draft.description = candidate;
@@ -991,6 +1029,7 @@
     }
     var created = createDebt(draft);
     assistant._pendingDebtDraft = null;
+    assistant._lastDebtCreated=created.id?{id:created.id,owner:Store.userId,day:today()}:null;
     if (created.paymentNotRegistered) {
       return 'Cadastrei "' + created.descricao + '", mas não consegui registrar a saída do pagamento. Deixei a conta como A confirmar, fora do total a pagar, sem criar uma saída. Confira a Visão Financeira antes de tentar novamente.';
     }
@@ -1543,7 +1582,7 @@
       const d=assistant._pendingDebtDraft||keepDraft();
       if(!d)return 'Não há rascunho de conta nesta aba hoje.';
       assistant._pendingDebtDraft=d;
-      return [d.description,d.amount&&formatMoney(d.amount),d.dueDate&&formatDate(d.dueDate),debtFollowupQuestion(d)].filter(Boolean).join(' · ');
+      return [d.description,d.amount&&formatMoney(d.amount),d.dueDate&&formatDate(d.dueDate),debtFollowupQuestion(d)|| (d.invoiceReview?'Diga “salvar” para confirmar.':'')].filter(Boolean).join(' · ');
     }
     var prior = assistant._planningTurn;
     assistant._planningTurn = null;
@@ -1567,6 +1606,10 @@
       return handleDebt(assistant, raw);
     }
 
+    if(/^(?:pode )?salv[ae]r?(?: pra mim| para mim)? (?:essa|esta|a) fatura$/.test(n)){
+      const last=assistant._lastDebtCreated,record=last?.owner===Store.userId&&last.day===today()&&(Store.commitments||[]).find(r=>r.id===last.id);
+      return record?'Já salvei '+record.descricao+' · '+formatMoney(record.valor)+' · vencimento '+formatDate(record.data)+'. Não criei outro lançamento.':'Qual fatura deseja salvar? Informe cartão, valor e vencimento.';
+    }
     if (prior && prior.owner === Store.userId && prior.day === today() && /^e ate (?:o )?(?:dia )?\d/.test(n))
       raw = 'Tenho R$ ' + prior.amount.toFixed(2).replace('.',',') + ' ' + raw.replace(/^e\s+/i,'') + '. Vai dar?';
     if(!assistant._pendingExpenseDraft&&!assistant._pendingFinancialReview&&!assistant._pendingExpenseEdit){
@@ -1608,7 +1651,7 @@
     if (/^(?:quais?|quanto|quantas?|como|quando|mostra|mostre|listar|liste|ver|me (?:diz|mostra|mostre))\b/.test(n)) return financialAnswer(raw);
     if (DEBT_KEYWORDS.test(n) && paymentIntent(raw) === 'parcial') return window.AlicerceFinanceV2 ? 'Entendi que houve um pagamento parcial. Na Visão Financeira, localize a conta e use Registrar ou conciliar pagamento se disponível. Não vou quitar a dívida integral nem alterar o saldo sem vincular o pagamento correto.' : 'Entendi que houve um pagamento parcial. Não vou marcar a conta como quitada. Confira o valor restante no cadastro de origem.';
     var debtIntent = DEBT_KEYWORDS.test(n) && (paymentIntent(raw) !== '' ||
-      /\b(tenho|tem|anota|anote|registre|registra|cadastre|cadastra|inclua|inclui|adicione|adiciona|guarda|guarde|vence|vencem|vencera|vencimento|venceu|vencia|vencida|atrasada|atraso|nao paguei|ficou|pendente|antiga|antigo|de antes|ja paguei|paguei)\b/.test(n));
+      /\b(tenho|tem|anota|anote|registre|registra|cadastre|cadastra|inclua|inclui|adicione|adiciona|guarda|guarde|salva|salve|salvar|fatura aberta|conta aberta|vence|vencem|vencera|vencimento|venceu|vencia|vencida|atrasada|atraso|nao paguei|ficou|pendente|antiga|antigo|de antes|ja paguei|paguei)\b/.test(n));
     if (debtIntent) return handleDebt(assistant, raw);
 
     return financialAnswer(raw);
@@ -1946,6 +1989,7 @@
           this._paymentReview = null;
           paymentFilter = 'pendentes';
           this._pendingDebtDraft = null;
+          this._lastDebtCreated=null;
           this._pendingAppointmentDraft = null;
         }
         return result;
@@ -2082,6 +2126,7 @@
     getDueAlerts:getDueAlerts,
     dueDateForMessage:dueDateForMessage,
     startDebtDraft: startDebtDraft,
+    stageInvoice:stageInvoice,
     paymentIntent: paymentIntent,
     startAppointmentDraft: startAppointmentDraft,
     handleMessage: handleMessage,

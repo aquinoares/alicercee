@@ -2591,7 +2591,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
 #nfce-camera footer button{width:68px;height:68px;background:#fff;border:5px solid #142136;outline:2px solid #b3dbff}
 #nfce-camera button:disabled{opacity:.45}
 </style>
-  <script src="/assets/alicerce-documents-v2.js?v=20261222-receipt"></script>
+  <script src="/assets/alicerce-documents-v2.js?v=20261229-invoice"></script>
   <script src="/assets/alicia-cashflow.js"></script>
 <script src="/assets/alicia-analitica.js"></script>
 <link rel="stylesheet" href="/assets/beneficios-premium.css">
@@ -8297,7 +8297,7 @@ AlicerceIA.ouvirMensagem=async function(index,button){
   }catch(error){
     if(requestId!==this._ttsRequestId)return;
     this.pararAudio();
-    var failed=button.getAttribute('data-label-error')||'Não foi possível gerar a voz da Alicia. O texto continua disponível.';
+    var failed=error?.name==='NotAllowedError'?'Toque em Ouvir resposta para reproduzir a voz da Alicia.':button.getAttribute('data-label-error')||'Não foi possível gerar a voz da Alicia. O texto continua disponível.';
     if(status)status.textContent=failed;
   }
 };
@@ -8780,9 +8780,14 @@ AlicerceIA._mostrarDocumentoV2=function(text,qrRaw,unavailable){
   const parser=window.AlicerceDocumentsV2;
   if(!parser)return false;
   const qr=this._validarQRNfce(qrRaw||'');
-  const doc=parser.parse(text,Store.userId ? Store.settings?.displayName : '')||
+  const doc=parser.parse(text,Store.userId ? Store.settings?.displayName : '',typeof Clock!=='undefined'?Clock.today():undefined)||
     (qr?.key&&/total|a pagar/i.test(text)?parser.parse('DANFE NFC-e\n'+text):null);
   if(!doc)return false;
+  if(doc.invoice&&!doc.conflict&&!doc.dateConflict&&window.AliciaDebtFollowup?.stageInvoice(this,doc)){
+    const details=[doc.amountCents!==null?fmtMoney(doc.amountCents/100):'',doc.date?'vencimento '+fmtDate(doc.date):'',doc.bestPurchaseDate?'melhor dia para compras '+fmtDate(doc.bestPurchaseDate):''].filter(Boolean).join(' · ');
+    this._documentNoticeV2('Identifiquei uma fatura em aberto'+(details?': '+details:'')+'. '+(doc.merchant?'Diga “salvar” para confirmar.':'Qual é o cartão ou banco dessa fatura?'));
+    return true;
+  }
   const proof=doc.kind==='pix'||doc.kind==='debit';
   this._photoTextPending=false;
   if(proof&&(doc.direction==='in'||doc.state==='unconfirmed')){
@@ -8792,7 +8797,7 @@ AlicerceIA._mostrarDocumentoV2=function(text,qrRaw,unavailable){
   const hint=alicerClassificarDespesaV3({item:doc.purpose||'',merchant:doc.merchant||''});
   if(hint&&(!alicerClassificationPairIsValid(doc.category,doc.subcategory)||doc.category==='outros')){doc.category=hint.category;doc.subcategory=hint.subcategory;}
   // Parser and classifier disagreement stays visible for human review.
-  const draft={ownerId:String(Store.userId||''),kind:doc.kind,purpose:doc.purpose,amountCents:doc.amountCents,date:doc.date,time:doc.time||'',merchant:doc.merchant,location:doc.location||'',category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,method:doc.method||'',paymentSuggested:doc.state==='completed'&&(doc.direction==='out'||doc.kind==='receipt'),proofDirection:doc.direction,proofState:doc.state,token:Store._uid()};
+  const draft={ownerId:String(Store.userId||''),kind:doc.kind,invoice:doc.invoice===true,purpose:doc.purpose,amountCents:doc.amountCents,date:doc.date,time:doc.time||'',merchant:doc.merchant,location:doc.location||'',category:doc.category,subcategory:doc.subcategory,conflict:doc.conflict||doc.dateConflict,method:doc.method||'',paymentSuggested:doc.state==='completed'&&(doc.direction==='out'||doc.kind==='receipt'),proofDirection:doc.direction,proofState:doc.state,token:Store._uid()};
   if(!this._enqueueDocumentoV2(draft,doc.kind==='receipt'?String(text||'').slice(0,30000):'',qr?.url||'')){
     showToast('Não foi possível adicionar o documento à conferência.');return true;
   }
@@ -8815,7 +8820,7 @@ AlicerceIA.renderDocumentoV2=function(){
   const options=cats.map(k=>'<option value="'+esc(k)+'"'+(k===c?' selected':'')+'>'+esc(Interpreter.catDisplay(k))+'</option>').join('');
   const subs=(ALICERCE_CATEGORIES[c]?.subs||[]).map(k=>'<option value="'+esc(k)+'"'+(k===sub?' selected':'')+'>'+esc(Interpreter.subDisplay(k))+'</option>').join('');
   const proof=d.kind==='pix'||d.kind==='debit';
-  const title=d.kind==='bill'?'Conta de consumo':d.kind==='receipt'?'Nota de compra':d.kind==='debit'?'Compra no débito':d.purpose?'Pagamento via Pix · '+d.purpose:'Despesa via Pix';
+  const title=d.kind==='bill'?(d.invoice?'Fatura de cartão':'Conta de consumo'):d.kind==='receipt'?'Nota de compra':d.kind==='debit'?'Compra no débito':d.purpose?'Pagamento via Pix · '+d.purpose:'Despesa via Pix';
   const classified=validCategory&&c!=='outros';
   const quick=this.confirmacaoDireta(d);
   const pending=1+(this._documentQueueV2?.length||0);
@@ -8853,7 +8858,7 @@ AlicerceIA.renderDocumentoV2=function(){
     h+='<label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="ocr-v2-confirm" '+(f['ocr-v2-confirm']?'checked ':'')+'style="width:auto;flex-shrink:0"> Confirmo que o pagamento foi concluído e os dados estão corretos.</label>';
   }else{
     const suggested=d.paymentSuggested&&d.method&&['pix','dinheiro','debito'].includes(d.method),paid=value('status',suggested?'pago':'')==='pago';
-    h+='<fieldset><legend>Pagamento</legend><div class="ocr-pair"><label><input type="radio" name="ocr-status" value="pendente" '+(value('status','')==='pendente'?'checked ':'')+'onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=true"><span>Em aberto</span></label><label><input type="radio" name="ocr-status" value="pago" '+(paid?'checked ':'')+'onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=false"><span>Pago</span></label></div></fieldset>';
+    h+='<fieldset><legend>Pagamento</legend><div class="ocr-pair"><label><input type="radio" name="ocr-status" value="pendente" '+(value('status',d.invoice?'pendente':'')==='pendente'?'checked ':'')+'onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=true"><span>Em aberto</span></label><label><input type="radio" name="ocr-status" value="pago" '+(paid?'checked ':'')+'onchange="document.getElementById(\'ocr-v2-paid-fields\').hidden=false"><span>Pago</span></label></div></fieldset>';
     h+='<div id="ocr-v2-paid-fields"'+(paid?'':' hidden')+'><label>Data do pagamento<input id="ocr-v2-paid-date" type="date" max="'+esc(Clock.today())+'" value="'+esc(value('paid-date',suggested&&d.date&&d.date<=Clock.today()?d.date:''))+'"></label><label>Forma de pagamento<select id="ocr-v2-method"><option value="">Selecione</option>'+[['pix','Pix'],['dinheiro','Dinheiro'],['debito','Débito']].map(([value,label])=>'<option value="'+value+'"'+((f.method||d.method)===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="ag-note">Para compras no crédito ou benefícios, use o cadastro específico. Não registre novamente uma compra já lançada.</p></div>';
     if(!quick)h+='<label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="ocr-v2-confirm" '+(f['ocr-v2-confirm']?'checked ':'')+'style="width:auto"> Conferi os dados no documento.</label>';
   }
@@ -21317,6 +21322,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261228j"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261229-invoice"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

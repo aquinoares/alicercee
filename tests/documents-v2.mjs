@@ -275,3 +275,10 @@ assert.equal(ctx.Store.movements.length,1);
 ctx.Store.userId='other';
 assert.equal(ctx.AlicerceConsumo.records().length,0);
 console.log('Vision: real review-save path rejects unknown quantities, writes exactly one movement, exposes confirmed products to Alícia and isolates accounts.');
+
+const openInvoice='Fatura aberta\nR$ 123,45\nAdiantar\nVencimento: 05/01\nMelhor dia para compras: 01/01';
+const statement=D.parse(openInvoice,'','2026-12-29');
+assert.deepEqual([statement.kind,statement.invoice,statement.amountCents,statement.date,statement.bestPurchaseDate,statement.merchant,statement.state],['bill',true,12345,'2027-01-05','2027-01-01','','open']);
+assert.equal(D.parse(openInvoice.replace('05/01','05/01/2026'),'','2026-12-29').date,'2026-01-05');
+assert.equal(D.parse(openInvoice.replace('05/01','31/02'),'','2026-12-29').date,'');
+assert.equal(D.parse(openInvoice+'\nFatura aberta R$ 200,00','','2026-12-29').amountCents,null);
