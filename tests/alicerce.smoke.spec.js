@@ -2355,7 +2355,11 @@ test('publica manifesto PWA e ícones com tamanhos válidos', async function ({ 
   expect(manifest.name).toBe('Alicerce');
   expect(manifest.display).toBe('standalone');
   expect(manifest.start_url).toBe('/');
-  expect(manifest.icons.map(function (icon) { return icon.sizes; })).toEqual(['192x192', '512x512']);
+  expect(manifest.icons.map(function (icon) { return icon.sizes; })).toEqual(['192x192', '512x512', '512x512']);
+  expect(manifest.icons.map(icon => icon.purpose)).toEqual(['any', 'any', 'maskable']);
+  const favicon = page.locator('link[rel=\"icon\"][sizes=\"32x32\"]');
+  await expect(favicon).toHaveAttribute('href','/icons/alicerce-blue-32.png');
+  await expect(page.locator('link[rel=\"apple-touch-icon\"]')).toHaveAttribute('href','/icons/alicerce-blue-180.png');
   for (const icon of manifest.icons) {
     const response = await page.request.get(new URL(icon.src, page.url()).toString());
     expect(response.ok()).toBeTruthy();
