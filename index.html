@@ -10894,7 +10894,6 @@ function alicerceSplashEntrar(){
 function render(){
   try{
     clearAllTimers();
-    if(Store.screen!=='trafegoModerar')window.__tfModerationViewAuthorizedUser='';
     const app=document.getElementById('app');
     if(!app)return;
     function applyPremiumSkin(){const route=String(Store.screen||'');app.setAttribute('data-al-screen',route);app.setAttribute('data-al-skin',["login","passwordRecovery"].includes(route)?'auth':["home","assistente","beneficios","gastos","cartoes","cartoesExtras","addCard","editCard","cardDetail","compraExistente","novaCompra","emprestimos","loanDetail","calendario","visao"].includes(route)?'custom':'unified');}
@@ -11761,13 +11760,6 @@ function renderAdminPanel(){
   html+='</section>';
 
   html+=adminRenderUsuarios();
-  html+='<section style="'+css+'"><h3>Tráfego de clientes</h3>';
-  html+='<p style="color:var(--muted);">Anúncios enviados pelos clientes aguardando moderação.</p>';
-  html+='<p id="tf-mod-status" style="color:var(--muted);">Carregando anúncios pendentes...</p>';
-  html+='<div id="tf-mod-list"></div>';
-  html+='<button class="btn btn-secondary" type="button" onclick="tfCarregarModeracao()">Atualizar fila</button>';
-  html+='</section>';
-  setTimeout(function(){try{tfCarregarModeracao()}catch(e){console.error(e)}},0);
   html+='<section style="'+css+'"><h3>WhatsApp</h3><p>Integração reservada para a última etapa.</p></section>';
   html+='<section style="'+css+'"><h3>Segurança administrativa</h3><p>O painel visual não concede privilégios por si só. As operações dependem das políticas RLS do Supabase.</p></section>';
   html+='</div>';
@@ -11799,7 +11791,7 @@ function renderScreen(){
       case 'trafego':return renderTrafego();
       case 'trafegoMetricas':return renderTrafegoMetricas();
       case 'trafegoForm':return renderTrafegoForm();
-      case 'trafegoModerar':return renderTrafegoModerar();
+      case 'trafegoModerar':Store.screen='trafego';Store.screenData=null;return renderTrafego(); // Compatibilidade com navegação antiga.
       case 'admin':return alicerceAdminPermitido()?renderAdminPanel():renderHome();
       case 'trocarSenha':return renderTrocarSenha();
       case 'add':return renderAdd();
@@ -17175,7 +17167,6 @@ async function doLogout(){
     showToast('Não foi possível encerrar a sessão no serviço. Tente novamente.');
     return;
   }
-  tfInvalidarCacheAdmin();
   window.__alicerceAnalyticsOpenedUser='';
   Store.userId=null;Store.userEmail='';Store.screen='login';Store.screenData=null;
   ['movements','cards','loans','installments','commitments','financing','consortium','extraIncome','insurance','plans','learning'].forEach(k=>{Store[k]=Array.isArray(Store[k])?[]:{}});
@@ -19327,7 +19318,7 @@ function renderDiagnostico(){
   return '<div class="content"><h2 class="mt-4">'+t('diagnostico')+'</h2><div class="card mt-4"><p class="text-muted text-sm">Diagnostics.run() - percorre todas as rotas nos 3 idiomas e 4 temas.</p><button class="btn btn-primary btn-block mt-2" onclick="runDiagnostics()">Run</button><div id="diag-results"></div></div>'+renderDiagRepetidos()+renderDiagComposicao()+'</div>';
 }
 function runDiagnostics(){
-  const routes=['home','gastos','cartoes','emprestimos','calendario','visao','config','conta','trocarSenha','add','addGasto','addEntrada','addEmprestimo','addCompromisso','addLembrete','alerts','planos','planoNovo','planoPreview','planoDetalhe','insurance','rendaExtra','financiamento','consorcio','trafego','trafegoMetricas','trafegoForm','trafegoModerar','politicas','politicasAceite','trafegoRegras','login'];
+  const routes=['home','gastos','cartoes','emprestimos','calendario','visao','config','conta','trocarSenha','add','addGasto','addEntrada','addEmprestimo','addCompromisso','addLembrete','alerts','planos','planoNovo','planoPreview','planoDetalhe','insurance','rendaExtra','financiamento','consorcio','trafego','trafegoMetricas','trafegoForm','politicas','politicasAceite','trafegoRegras','login'];
   const langs=['pt','en','es'];const themes=['azul','claro','marinho','moderno'];
   let results=[];
   const origLang=Store.lang;const origTheme=Store.theme;const origScreen=Store.screen;const origData=Store.screenData;
@@ -19977,7 +19968,7 @@ const Trafego={
   LOJA:'trafego_ads',
   LIM:{titulo:50,descricao:120,negocio:60,contato:80,arquivoMax:3*1024*1024,base64Max:260000,
     imgRe:/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/},
-  _remoto:null,_admin:null,_adminUserId:'',_syncRodando:false,
+  _remoto:null,_syncRodando:false,
   ehVip(){try{
     const s=Store.subscription;
     if(!s||String(s.status||'').toLowerCase()!=='active')return false;
@@ -20090,59 +20081,7 @@ const Trafego={
       titulo:ad.titulo,descricao:ad.descricao,contato:ad.contato||'',destino:ad.destino,
       imagem:ad.imagem||'',status:ad.status,motivo:ad.motivo||'',atualizadoEm:ad.atualizadoEm})).then(function(){},function(){})}catch(e){}},
   rpcRemoto(id,acao){try{const sb=window.alicerceSupabase;if(!sb||!sb.from||!id)return;
-    if(acao==='delete')Promise.resolve(sb.from('ad_campaigns').delete().eq('id',id)).then(function(){},function(){})}catch(e){}},
-  /* Acesso administrativo validado pela sessao e pelo RPC do servidor. */
-  async adminDisponivel(){
-    const userId=String(Store.userId||'');
-    if(!userId){
-      this._admin=false;
-      this._adminUserId='';
-      return false;
-    }
-    if(this._adminUserId===userId&&this._admin!==null)return this._admin;
-
-    this._admin=null;
-    this._adminUserId='';
-    try{
-      const sb=window.alicerceSupabase;
-      if(!sb||!sb.rpc||!sb.auth||!sb.auth.getSession)return false;
-
-      const sessaoAntes=await sb.auth.getSession();
-      const usuarioAntes=sessaoAntes&&sessaoAntes.data&&sessaoAntes.data.session&&sessaoAntes.data.session.user;
-      if(!usuarioAntes||String(usuarioAntes.id)!==userId){
-        if(String(Store.userId||'')===userId){
-          this._admin=false;
-          this._adminUserId=userId;
-        }
-        return false;
-      }
-
-      const r=await sb.rpc('alicerce_eh_admin');
-      const sessaoDepois=await sb.auth.getSession();
-      const usuarioDepois=sessaoDepois&&sessaoDepois.data&&sessaoDepois.data.session&&sessaoDepois.data.session.user;
-      if(String(Store.userId||'')!==userId||!usuarioDepois||String(usuarioDepois.id)!==userId){
-        this._admin=null;
-        this._adminUserId='';
-        return false;
-      }
-
-      if(!r||r.error||typeof r.data!=='boolean'){
-        this._admin=null;
-        this._adminUserId='';
-        if(r&&r.error)console.error('Falha ao verificar administrador:',r.error);
-        return false;
-      }
-
-      this._adminUserId=userId;
-      this._admin=r.data===true;
-      return this._admin;
-    }catch(e){
-      this._admin=null;
-      this._adminUserId='';
-      console.error('Falha ao verificar administrador:',e);
-      return false;
-    }
-  }
+    if(acao==='delete')Promise.resolve(sb.from('ad_campaigns').delete().eq('id',id)).then(function(){},function(){})}catch(e){}}
 };
 function tfStatusChave(st){return ['rascunho','analise','publicado','pausado','reprovado'].indexOf(st)>=0?st:'rascunho'}
 function tfStatusLabel(st){const k=tfStatusChave(st);
@@ -20508,12 +20447,7 @@ function renderTrafego(){
     h+='</div>';
   }
   h+='<p class="text-sm text-muted mt-3">'+esc(t('tfAvisoPublico'))+'</p>';
-  h+='<div id="tf-admin-slot"></div>';
   h+='</div>';
-  try{Trafego.adminDisponivel().then(function(ok){
-    if(!ok)return;const slot=document.getElementById('tf-admin-slot');if(!slot)return;
-    slot.innerHTML='<button type="button" class="btn btn-secondary btn-block mt-3" onclick="go(\'trafegoModerar\')">'+icon('shield','ico-sm')+' '+esc(t('tfModerar'))+'</button>';
-  })}catch(e){}
   return h;
 }
 function tfItemHTML(ad,vip){
@@ -20746,215 +20680,6 @@ async function trafegoSalvar(enviar) {
     return !!(Store.screenData && Store.screenData.id);
   }
 }
-/* ----- Moderacao administrativa (somente com autorizacao validada no servidor) ----- */
-/* ALICERCE_MANUAL_MODERATION_REVIEW_V1 */
-function tfInvalidarCacheAdmin(){
-  try{
-    Trafego._admin=null;
-    Trafego._adminUserId='';
-  }catch(e){}
-  window.__tfModerationCheckId=Number(window.__tfModerationCheckId||0)+1;
-  window.__tfModerationViewAuthorizedUser='';
-  window.__tfModerationCheckPending='';
-}
-function tfSolicitarAcessoModeracao(userId){
-  if(window.__tfModerationCheckPending===userId)return;
-  const checkId=Number(window.__tfModerationCheckId||0)+1;
-  window.__tfModerationCheckId=checkId;
-  window.__tfModerationCheckPending=userId;
-  Trafego.adminDisponivel().then(function(ok){
-    if(Number(window.__tfModerationCheckId||0)!==checkId)return;
-    if(String(Store.userId||'')!==userId||Store.screen!=='trafegoModerar')return;
-    if(!ok){
-      window.__tfModerationViewAuthorizedUser='';
-      Store.screen='trafego';
-      Store.screenData=null;
-      render();
-      return;
-    }
-    window.__tfModerationViewAuthorizedUser=userId;
-    render();
-  }).catch(function(e){
-    console.error('Falha ao validar acesso à moderação:',e);
-    if(Number(window.__tfModerationCheckId||0)===checkId&&String(Store.userId||'')===userId&&Store.screen==='trafegoModerar'){
-      window.__tfModerationViewAuthorizedUser='';
-      Store.screen='trafego';
-      Store.screenData=null;
-      render();
-    }
-  }).finally(function(){
-    if(Number(window.__tfModerationCheckId||0)===checkId)window.__tfModerationCheckPending='';
-  });
-}
-function renderTrafegoModerar(){
-  const userId=String(Store.userId||'');
-  if(!userId){
-    setTimeout(function(){
-      if(Store.screen==='trafegoModerar'&&!Store.userId)go('login');
-    },0);
-    return '<div class="content"><div class="card mt-4" role="status">Verificando acesso...</div></div>';
-  }
-  if(window.__tfModerationViewAuthorizedUser!==userId){
-    tfSolicitarAcessoModeracao(userId);
-    const mensagem=Store.lang==='en'?'Checking administrative access...':(Store.lang==='es'?'Verificando acceso administrativo...':'Verificando acesso administrativo...');
-    return '<div class="content"><div class="card mt-4" role="status">'+esc(mensagem)+'</div></div>';
-  }
-  const lang=Store.lang==='en'?'en':Store.lang==='es'?'es':'pt';
-  const c=lang==='en'?{
-    title:'Manual ad moderation',intro:'Review each submission before deciding whether to publish it.',guide:'Checklist before approving',checks:[
-      'Open the destination link and confirm it works and matches the advertised offer.',
-      'Review the image and text for scams, misleading claims, illegal products or services, discrimination, and third-party rights violations.',
-      'Make sure the offer is clear enough for users to understand what is being promoted.',
-      'If the information is insufficient to assess the offer, do not approve it yet. Ask for clarification or reject it with a reason.'
-    ],optional:'Business name, title, description and contact are optional. Missing fields are shown as “Not provided”; this is not automatic approval.',queue:'Pending ads',empty:'No ads are waiting for review.',back:'Client Traffic'
-  }:lang==='es'?{
-    title:'Moderación manual de anuncios',intro:'Revisa cada anuncio antes de decidir si se publica.',guide:'Lista de verificación antes de aprobar',checks:[
-      'Abre el enlace de destino y confirma que funciona y coincide con la oferta anunciada.',
-      'Revisa la imagen y el texto para detectar fraudes, afirmaciones engañosas, productos o servicios ilegales, discriminación y posibles infracciones de derechos de terceros.',
-      'Comprueba que la oferta sea suficientemente clara para los usuarios.',
-      'Si la información no permite evaluar la oferta, no la apruebes todavía. Solicita aclaraciones o recházala con un motivo.'
-    ],optional:'El nombre del negocio, título, descripción y contacto son opcionales. Los campos vacíos se muestran como “No informado”; esto no significa aprobación automática.',queue:'Anuncios pendientes',empty:'No hay anuncios pendientes de revisión.',back:'Tráfico de clientes'
-  }:{
-    title:'Moderação manual de anúncios',intro:'Revise cada anúncio antes de decidir se ele pode ser publicado.',guide:'Checklist antes de aprovar',checks:[
-      'Abra o link de destino e confirme que funciona e corresponde à oferta anunciada.',
-      'Verifique imagem e texto quanto a golpes, promessas enganosas, produtos ou serviços ilegais, discriminação e violação de direitos de terceiros.',
-      'Confirme se a oferta está clara o suficiente para o usuário entender o que está sendo divulgado.',
-      'Se as informações não forem suficientes para avaliar a oferta, não aprove ainda. Solicite esclarecimentos ou reprove com um motivo.'
-    ],optional:'Nome do negócio, título, descrição e contato são opcionais. Campos vazios aparecem como “Não informado”; isso não significa aprovação automática.',queue:'Anúncios aguardando análise',empty:'Nenhum anúncio aguardando análise.',back:'Tráfego de Clientes'
-  };
-  let h='<div class="content">';
-  h+='<button class="btn btn-secondary btn-sm mt-4" onclick="go(\'trafego\')">'+icon('back','ico-sm')+' '+esc(c.back)+'</button>';
-  h+='<div class="section-title mt-4">'+esc(c.title)+'</div>';
-  h+='<p class="text-sm text-muted">'+esc(c.intro)+'</p>';
-  h+='<section class="card mt-3" style="padding:16px;border-left:3px solid #C8A962">';
-  h+='<h3 style="margin:0 0 10px;font-size:1rem">'+esc(c.guide)+'</h3><ul style="margin:0;padding-left:20px;display:grid;gap:8px;line-height:1.45">';
-  c.checks.forEach(function(item){h+='<li>'+esc(item)+'</li>';});
-  h+='</ul><p class="text-sm text-muted" style="margin:12px 0 0;line-height:1.45">'+esc(c.optional)+'</p></section>';
-  h+='<div class="section-title mt-4">'+esc(c.queue)+'</div>';
-  h+='<div class="card mt-3"><p class="text-sm text-muted" id="tf-mod-status">'+esc(c.empty)+'</p><div id="tf-mod-list"></div></div>';
-  h+='</div>';
-  setTimeout(function(){try{tfCarregarModeracao()}catch(e){}},0);
-  return h;
-}
-function tfCarregarModeracao(){
-  const box=document.getElementById('tf-mod-list');
-  const st=document.getElementById('tf-mod-status');
-  if(!box)return;
-
-  const sb=window.alicerceSupabase;
-  if(!sb||!sb.from||!sb.rpc){
-    if(st)st.textContent=t('tfModIndisponivel');
-    return;
-  }
-
-  Trafego.adminDisponivel().then(async function(ok){
-    if(!ok){
-      if(Store.screen==='trafegoModerar'){
-        window.__tfModerationViewAuthorizedUser='';
-        go('trafego');
-      }else if(st){
-        st.textContent=t('tfModIndisponivel');
-      }
-      return;
-    }
-
-    try{
-      const r=await sb.from('customer_ads')
-        .select('id,created_by,negocio,title,description,contato,destino,image_url,status,rejection_reason,created_at,updated_at')
-        .eq('status','pending')
-        .order('created_at',{ascending:true})
-        .limit(50);
-
-      const s=document.getElementById('tf-mod-status');
-      const b=document.getElementById('tf-mod-list');
-      if(!b)return;
-
-      if(r&&r.error){
-        console.error('Erro ao carregar fila de moderação:',r.error);
-        if(s)s.textContent=t('tfModIndisponivel');
-        return;
-      }
-
-      const rows=Array.isArray(r&&r.data)?r.data.map(a=>({
-        id:a.id,
-        owner:a.created_by,
-        negocio:a.negocio||'',
-        titulo:a.title||'',
-        descricao:a.description||'',
-        contato:a.contato||'',
-        destino:a.destino||'',
-        imagem:a.image_url||'',
-        status:a.status==='published'?'publicado':
-               a.status==='rejected'?'reprovado':'analise',
-        motivo:a.rejection_reason||'',
-        criadoEm:a.created_at,
-        atualizadoEm:a.updated_at
-      })):[ ];
-
-      if(s)s.textContent=rows.length?'':t('tfSemAnalise');
-      b.innerHTML=rows.map(tfModItemHTML).join('');
-    }catch(e){
-      console.error('Falha na fila de moderação:',e);
-      const s=document.getElementById('tf-mod-status');
-      if(s)s.textContent=t('tfModIndisponivel');
-    }
-  }).catch(function(e){
-    console.error('Falha ao verificar acesso administrativo:',e);
-    if(st)st.textContent=t('tfModIndisponivel');
-  });
-}
-/* ALICERCE_MANUAL_MODERATION_REVIEW_V1 */
-function tfModItemHTML(ad){
-  const lang=Store.lang==='en'?'en':Store.lang==='es'?'es':'pt';
-  const c=lang==='en'?{
-    missing:'Not provided',noImage:'No image provided',pending:'Pending review',business:'Business name',title:'Title',description:'Description',contact:'Commercial contact',destination:'Destination link',submitted:'Submitted',reason:'Rejection reason',reasonHint:'Explain why this ad is rejected',approve:'Approve and publish',reject:'Reject',linkOpen:'Open destination in a new tab',reasonRequired:'(required when rejecting)'
-  }:lang==='es'?{
-    missing:'No informado',noImage:'No se proporcionó una imagen',pending:'Pendiente de revisión',business:'Nombre del negocio',title:'Título',description:'Descripción',contact:'Contacto comercial',destination:'Enlace de destino',submitted:'Enviado',reason:'Motivo del rechazo',reasonHint:'Explica por qué se rechaza este anuncio',approve:'Aprobar y publicar',reject:'Rechazar',linkOpen:'Abrir enlace de destino en otra pestaña',reasonRequired:'(obligatorio al rechazar)'
-  }:{
-    missing:'Não informado',noImage:'Nenhuma imagem fornecida',pending:'Aguardando análise',business:'Nome do negócio',title:'Título',description:'Descrição',contact:'Contato comercial',destination:'Link de destino',submitted:'Enviado em',reason:'Motivo da reprovação',reasonHint:'Explique por que este anúncio será reprovado',approve:'Aprovar e publicar',reject:'Reprovar',linkOpen:'Abrir link de destino em nova aba',reasonRequired:'(obrigatório ao reprovar)'
-  };
-  const id=String(ad&&ad.id||'');
-  const asText=function(value){const s=String(value==null?'':value).trim();return s?esc(s):'<span style="color:var(--text2);font-style:italic">'+esc(c.missing)+'</span>';};
-  const destino=String(ad&&ad.destino||'').trim();
-  const destinoValido=/^https?:\/\/\S+$/i.test(destino);
-  const destinoHtml=destinoValido?'<a href="'+esc(destino)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(c.linkOpen)+'" style="color:var(--accent);overflow-wrap:anywhere;word-break:break-word">'+esc(destino)+'</a>':asText(destino);
-  const data=new Date(ad&&ad.criadoEm||'');
-  const dataTexto=Number.isFinite(data.getTime())?data.toLocaleString(lang==='en'?'en-US':lang==='es'?'es-ES':'pt-BR') : c.missing;
-  const field=function(label,value){return '<div style="min-width:0;padding:10px 0;border-bottom:1px solid var(--line)"><div style="font-size:.72rem;color:var(--text2);margin-bottom:4px">'+esc(label)+'</div><div style="font-size:.9rem;line-height:1.45;overflow-wrap:anywhere;word-break:break-word">'+value+'</div></div>';};
-  let h='<article class="tf-mod-review card mt-3" style="padding:14px;min-width:0;overflow:hidden">';
-  h+='<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px"><strong style="font-size:1rem;line-height:1.35">'+asText(ad&&ad.titulo)+'</strong><span class="tf-status tf-st-analise" style="flex:0 0 auto">'+esc(c.pending)+'</span></div>';
-  h+='<div style="border-radius:12px;overflow:hidden;background:var(--surface2);margin-bottom:12px;max-width:100%">'+tfImgSegura(ad)+'</div>';
-  h+='<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:0">';
-  h+=field(c.business,asText(ad&&ad.negocio));
-  h+=field(c.title,asText(ad&&ad.titulo));
-  h+=field(c.description,asText(ad&&ad.descricao));
-  h+=field(c.contact,asText(ad&&ad.contato));
-  h+=field(c.destination,destinoHtml);
-  h+=field(c.submitted,esc(dataTexto));
-  h+='</div>';
-  h+='<label for="tf-motivo-'+esc(id)+'" style="display:block;font-size:.8rem;font-weight:700;margin-top:14px">'+esc(c.reason)+' <span style="font-weight:400;color:var(--text2)">'+esc(c.reasonRequired)+'</span></label>';
-  h+='<textarea class="tf-motivo-area" id="tf-motivo-'+esc(id)+'" aria-label="'+esc(c.reason)+'" placeholder="'+esc(c.reasonHint)+'" style="width:100%;max-width:100%;box-sizing:border-box"></textarea>';
-  h+='<div class="tf-item-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">';
-  h+='<button type="button" class="tf-btn-sm primary" onclick="tfModerar(\''+esc(id)+'\',\'aprovar\')">'+esc(c.approve)+'</button>';
-  h+='<button type="button" class="tf-btn-sm danger" onclick="tfModerar(\''+esc(id)+'\',\'reprovar\')">'+esc(c.reject)+'</button>';
-  h+='</div></article>';
-  return h;
-}
-function tfModerar(id,acao){
-  try{
-    const sb=window.alicerceSupabase;
-    if(!sb||!sb.rpc){showToast(t('tfModIndisponivel'));return}
-    const el=document.getElementById('tf-motivo-'+id);
-    const motivo=el?String(el.value||'').trim():'';
-    if(acao==='reprovar'&&!motivo){showToast(t('tfMotivo'));return}
-    Promise.resolve(sb.rpc('alicerce_moderar_anuncio',{p_id:id,p_acao:acao,p_motivo:motivo||''}))
-      .then(function(r){
-        if(r&&r.error){showToast(t('erroGenerico'));return}
-        showToast(acao==='aprovar'?t('tfAprovadaOk'):t('tfReprovadaOk'));
-        tfCarregarModeracao();
-      },function(){showToast(t('erroGenerico'))});
-  }catch(e){showToast(t('tfModIndisponivel'))}
-}
 /* ALICERCE_SESSION_RESTORE_V1 */
 /* ALICERCE_SESSION_BOOT_GATE_V1 */
 async function alicerceInicializarSessaoPersistida(){
@@ -21027,20 +20752,6 @@ try{
   var alicerceAuth=window.alicerceSupabase&&window.alicerceSupabase.auth;
   if(alicerceAuth&&typeof alicerceAuth.onAuthStateChange==='function'){
     alicerceAuth.onAuthStateChange(function(event,session){
-      var authUserId=session&&session.user?String(session.user.id||''):'';
-      if(authUserId!==String(window.__tfAuthUserId||'')){
-        window.__tfAuthUserId=authUserId;
-        tfInvalidarCacheAdmin();
-        if(!authUserId&&Store.screen==='trafegoModerar'){
-          Store.screen='login';
-          Store.screenData=null;
-          render();
-        }else if(authUserId&&Store.screen==='trafegoModerar'){
-          Store.screen='trafego';
-          Store.screenData=null;
-          render();
-        }
-      }
       if(event==='SIGNED_OUT'&&Store.userId&&!window.__savingRecovery&&Store.screen!=='login'){
         window.__alicerceRecoveryActive=false;
         Store.userId=null;Store.userEmail='';Store.screen='login';Store.screenData=null;
