@@ -274,9 +274,6 @@ a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .flex{display:flex}.flex-col{flex-direction:column}.items-center{align-items:center}
 .justify-between{justify-content:space-between}.gap-2{gap:8px}.gap-3{gap:12px}
 .w-full{width:100%}.hidden{display:none!important}
-.recovery-wrap{display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:100vh;padding:24px;text-align:center;background:var(--bg);color:var(--text)}
-.recovery-wrap h2{color:#B3382E;margin-bottom:12px}
-.recovery-details{font-size:.75rem;color:#565B65;margin-top:16px;max-width:100%;overflow-wrap:break-word}
 .loading-screen{display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:100vh;background:var(--bg)}
 .loading-screen .logo-text{font-size:1.5rem}
 .day-close{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
@@ -420,7 +417,6 @@ a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .login-alt{display:block;width:100%;min-height:44px;margin-top:10px;font-size:.9rem;text-align:center;cursor:pointer}
 .login-alt b{color:var(--accent-light);font-weight:700}[data-theme="claro"] .login-alt b{color:var(--text)}
 .login-hint{font-size:.74rem;color:var(--text2);text-align:center;margin-top:14px}
-.recovery-alert{display:flex;justify-content:center;color:inherit;opacity:.9}
 .is-anim .lg-cell{opacity:0;animation:lgIn .3s ease forwards}
 @keyframes lgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 .is-anim .lg-dot{transform:translateX(-50%) scale(0);transition:transform 280ms ease}
@@ -3722,46 +3718,39 @@ window.alicerceSupabase = window.supabase.createClient(
 /* =============================================================
    SECTION 1: GLOBAL ERROR HANDLING (prioridade zero)
    ============================================================= */
-window.onerror=function(msg,src,line,col,err){
-  showRecoveryScreen({message:String(msg||'Error'),source:src||'',line:line||0});
-  return true;
-};
-window.addEventListener('unhandledrejection',function(e){
-  showRecoveryScreen({message:String(e.reason||'Unhandled rejection')});
-  e.preventDefault();
-});
-
-function showRecoveryScreen(errInfo){
-  /* Sem dados pessoais no erro */
-  const safeMsg=String(errInfo.message||'Unknown').substring(0,200);
-  const safeSrc=String(errInfo.source||'').substring(0,100);
-  const detail=safeSrc+(errInfo.line?' line '+errInfo.line:'')+' | '+safeMsg;
-  const lang=typeof Store!=='undefined'&&Store.lang?Store.lang:'pt';
-  const texts={
-    pt:{title:'Algo deu errado nesta tela',home:'Voltar ao inicio',reload:'Recarregar',details:'Detalhes'},
-    en:{title:'Something went wrong on this screen',home:'Back to home',reload:'Reload',details:'Details'},
-    es:{title:'Algo salio mal en esta pantalla',home:'Volver al inicio',reload:'Recargar',details:'Detalles'}
-  };
-  const tx=texts[lang]||texts.pt;
+// Background failures must never replace an active form or account.
+function alReportFailure(){
+  console.warn('[Alicerce] Falha ao atualizar a interface.');
   const app=document.getElementById('app');
-  if(app){
-    app.classList.remove('hidden');
-    app.innerHTML='<div class="recovery-wrap">'+
-      (function(){try{return '<div class="recovery-alert">'+icon('alert','ico-sm')+'</div>'}catch(e){return ''}})()+
-      '<h2>'+tx.title+'</h2>'+
-      '<button class="btn btn-primary" onclick="try{go(\'home\')}catch(e){location.reload()}">'+tx.home+'</button>'+
-      '<button class="btn btn-secondary mt-2" onclick="location.reload()">'+tx.reload+'</button>'+
-      '<details class="recovery-details"><summary>'+tx.details+'</summary><pre style="text-align:left;white-space:pre-wrap;font-size:.72rem;color:#565B65">'+detail+'</pre></details>'+
-    '</div>';
+  if(!app||app.classList.contains('hidden')||document.getElementById('alicerce-auth-boot-gate'))return;
+  if(!app.firstElementChild){alRestoreView();return}
+  if(!document.getElementById('toast')?.classList.contains('show'))
+    showToast('Não foi possível concluir a ação. Tente novamente.');
+}
+window.addEventListener('error',alReportFailure);
+window.addEventListener('unhandledrejection',alReportFailure);
+
+let alRestoringView=false;
+function alRestoreView(){
+  const app=document.getElementById('app');
+  if(!app)return;
+  if(alRestoringView){
+    app.replaceChildren();
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='btn btn-secondary';
+    retry.textContent='Tentar abrir o Alicerce novamente';
+    retry.onclick=()=>location.reload();
+    app.appendChild(retry);
+    return;
   }
-  const loading=document.getElementById('loading');
-  if(loading)loading.classList.add('hidden');
+  alRestoringView=true;
+  try{
+    Store.screen=window.__alicerceRecoveryActive||Store.screen==='passwordRecovery'?'passwordRecovery':Store.userId?'home':'login';
+    Store.screenData=null;
+    window.__alicerceSplashSeen=true;
+    render();
+  }finally{alRestoringView=false}
 }
-
-function safeRender(fn){
-  try{return fn()}catch(e){showRecoveryScreen({message:e.message||String(e),line:e.lineNumber||0});return ''}
-}
-
 /* =============================================================
    SECTION 2: INJECTABLE CLOCK
    ============================================================= */
@@ -4101,7 +4090,7 @@ pt:{
   medicacaoAviso2:"Os avisos aparecem dentro do app. Para alarmes de medicacao, use tambem o alarme do celular.",
   ocultarSaude:"Ocultar detalhes de saude na tela inicial",
   apagarDados:"Apagar dados do modulo",limparInformacoes:"Limpar informacoes",
-  diagnostico:"Diagnostico",recuperacao:"Algo deu errado nesta tela",
+  diagnostico:"Diagnostico",recuperacao:"Tente novamente",
   semDados:"Sem dados para exibir.",atencao:"Atencao",alerta:"Alerta",recebimento:"Recebimento",
   salvoDireto:"Salvo automaticamente.",usuarioEmail:"usuario@exemplo.com",senha:"Senha",
   confirmar:"Confirmar",relatorioMes:"Relatorio do mes",resumoFinanceiro:"Resumo financeiro",
@@ -10893,6 +10882,7 @@ function alicerceSplashEntrar(){
 }
 
 function render(){
+  let viewReady=false;
   try{
     clearAllTimers();
     const app=document.getElementById('app');
@@ -10909,14 +10899,15 @@ function render(){
 }
 if(Store.screen==='politicasAceite'){
   applyPremiumSkin();
-  app.innerHTML=safeRender(()=>renderPoliticasAceite());return;
+  app.innerHTML=renderPoliticasAceite();return;
 }
 if(Store.screen==='trafegoForm'&&!alPolAceiteTrafegoValido()){
   var _alPolDadosOriginais=Store.screenData||null;
   Store.screen='trafegoRegras';Store.screenData={alPolDadosRetorno:_alPolDadosOriginais};
 }
 applyPremiumSkin();
-app.innerHTML=safeRender(()=>renderHeader()+renderScreen())+renderBottomNav();
+app.innerHTML=renderHeader()+renderScreen()+renderBottomNav();
+  viewReady=true;
   if(Store.screen==='gastos')applyGastoFilters(app.querySelector('.ag-v4 .ag-list'));
   visaoDeckInit();
   if(Store.screen==='gastos'||Store.screen==='home'){
@@ -10934,17 +10925,11 @@ if(Store.screen==='home'){
     }
     if (Store.screen === 'home') {
       homeCarregarComunicados();
-    }    /* Watchdog */
-    setTimeout(()=>{
-      try{
-        const appEl=document.getElementById('app');
-        if(!appEl||appEl.offsetHeight<50||!appEl.textContent.trim()){
-          showRecoveryScreen({message:'Watchdog: empty render'});
-        }
-      }catch(e){}
-    },1500);
+    }
   }catch(e){
-    showRecoveryScreen({message:e.message||String(e)});
+    console.warn('[Alicerce] Falha de renderização',Store.screen,e?.name);
+    if(!viewReady)alRestoreView();
+    else alReportFailure();
   }
 }
 
@@ -11870,7 +11855,7 @@ function renderScreen(){
       default:return '<div class="content"><p class="text-muted">'+t('semDados')+'</p></div>';
     }
   }catch(e){
-    return '<div class="content"><div class="recovery-wrap"><h2>'+t('recuperacao')+'</h2><button class="btn btn-primary" onclick="go(\'home\')">'+t('home')+'</button></div></div>';
+    throw e;
   }
 }
 
@@ -17989,7 +17974,7 @@ async function processGastoText(){
     const selectedCardId=cardIdInput?cardIdInput.value:'';
     const contextoNovaCompra=Store.screenData||{};
     if(contextoNovaCompra.novaCompraFlow&&contextoNovaCompra.paymentMethod!=='cartao'&&contextoNovaCompra.paymentMethod!=='beneficio'){
-      showRecoveryScreen({message:'Em Nova compra, selecione um cartao cadastrado.'});
+      showToast('Em Nova compra, selecione um cartao cadastrado.');
       return;
     }
     if(Store.screenData&&Store.screenData.paymentMethod==='beneficio'){
@@ -18002,12 +17987,12 @@ async function processGastoText(){
       if(amount>0){var wallet=window.AlicerceBeneficios.wallets(Store).find(function(w){return String(w.id)===String(walletId);});if(amount>window.AlicerceBeneficios.balance(wallet)){showToast('Saldo do vale-alimentação insuficiente. Confira as recargas.');return;}}
     }
     if(Store.screenData&&Store.screenData.paymentMethod==='cartao'&&!selectedCardId){
-      showRecoveryScreen({message:'Selecione um cartao cadastrado.'});
+      showToast('Selecione um cartao cadastrado.');
       return;
     }
 
     if(!(amount>0)){
-      showRecoveryScreen({message:'Informe um valor maior que zero.'});
+      showToast('Informe um valor maior que zero.');
       return;
     }
 
@@ -18073,9 +18058,7 @@ async function processGastoText(){
     go('addGastoDoubt', Store.screenData);
   }catch(e){
     console.error('Alicerce gasto:',e);
-    showRecoveryScreen({
-      message:e.message || 'Não foi possível interpretar o gasto.'
-    });
+    showToast('Não foi possível interpretar o gasto. Confira os dados e tente novamente.');
   }finally{
     gastoTextBusy=false;
   }
@@ -20892,7 +20875,7 @@ try{
   document.body.setAttribute('data-theme','azul');
   alicerceInicializarSessaoPersistida();
 }catch(e){
-  showRecoveryScreen({message:e.message||'Init error'});
+  alRestoreView();
 }
 </script>
 
