@@ -3687,6 +3687,12 @@ body:is([data-theme=claro],[data-theme=marinho]) .ag-v4 .ag-item-icon{color:colo
 window.ALICERCE_SUPABASE_URL = 'https://hwmpwvbvgiqotdzkmgwh.supabase.co';
 window.ALICERCE_SUPABASE_KEY = 'sb_publishable_T0pRU5KLKhMgVQodovOOjQ_FB4fCMgl';
 window.__expiredAuthLink=[location.search,location.hash].some(part=>new URLSearchParams(part.slice(1)).get('error_code')==='otp_expired');
+// Identificar o retorno antes que o SDK limpe o fragmento.
+window.__alRecoveryLink=[location.hash,location.search].some(part=>new URLSearchParams(part.slice(1)).get('type')==='recovery');
+window.alicerceRecoveryClient=window.__alRecoveryLink&&!window.__expiredAuthLink
+  ? window.supabase.createClient(window.ALICERCE_SUPABASE_URL,window.ALICERCE_SUPABASE_KEY,{
+      auth:{storageKey:'alicerce-reset-v1',persistSession:false,autoRefreshToken:false,detectSessionInUrl:true,flowType:'implicit'}
+    }) : null;
 window.alicerceSupabase = window.supabase.createClient(
   window.ALICERCE_SUPABASE_URL,
   window.ALICERCE_SUPABASE_KEY,
@@ -3695,7 +3701,7 @@ window.alicerceSupabase = window.supabase.createClient(
       experimental: { passkey: true },
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true
+      detectSessionInUrl: !window.__alRecoveryLink && !window.__expiredAuthLink
     }
   }
 );
@@ -12053,12 +12059,7 @@ async function alicerceLoginForgotPassword(){
   window.__alicerceResetBusy=true;
   var resetButton=document.querySelector('#loginLiving .login-btn');if(resetButton)resetButton.disabled=true;
   try{
-    var pageUrl=new URL(window.location.href);
-    pageUrl.search='';
-    pageUrl.hash='';
-    var redirectPath=pageUrl.pathname.replace(/[^/]*$/,'');
-    if(!redirectPath)redirectPath='/';
-    var redirectTo=pageUrl.origin+redirectPath;
+    var redirectTo='https://app.meualicerce.app.br/';
     var resultado=await cliente.auth.resetPasswordForEmail(email,{redirectTo:redirectTo});
     if(resultado&&resultado.error)throw resultado.error;
     alicerceAuthFeedback('Se este e-mail estiver cadastrado, enviaremos um link para redefinir a senha. Abra o link e escolha uma nova senha.',false);
@@ -12122,7 +12123,7 @@ async function alicerceSalvarNovaSenha(){
   var confirmacao=segundo?String(segundo.value||''):'';
   if(senha.length<8){alicerceRecoveryFeedback('A nova senha precisa ter pelo menos 8 caracteres.',true);return}
   if(senha!==confirmacao){alicerceRecoveryFeedback('As senhas não coincidem. Confira os dois campos.',true);return}
-  var cliente=window.alicerceSupabase;
+  var cliente=window.alicerceRecoveryClient;
   if(!cliente||!cliente.auth||typeof cliente.auth.updateUser!=='function'){
     alicerceRecoveryFeedback('Não foi possível validar a sessão de recuperação. Solicite um novo link.',true);
     return;
@@ -12154,7 +12155,7 @@ async function alicerceCancelarRecuperacao(){
   if(window.__savingRecovery)return;
   window.__alicerceRecoveryActive=false;
   try{
-    var cliente=window.alicerceSupabase;
+    var cliente=window.alicerceRecoveryClient;
     if(cliente&&cliente.auth&&cliente.auth.signOut)await cliente.auth.signOut({scope:'local'});
   }catch(ignorar){}
   Store.userId=null;Store.userEmail='';Store.screen='login';Store.screenData=null;
@@ -20796,6 +20797,23 @@ async function alicerceInicializarSessaoPersistida(){
     gate.innerHTML='<div class="al-auth-loading-content"><div class="al-auth-loading-orb">'+aliciaOrb()+'</div><div class="al-auth-wordmark">Alicerce</div><div class="al-auth-loading-text">Restaurando sua sessão</div></div>';
     document.body.appendChild(gate);
 
+    if(window.__alRecoveryLink||window.__expiredAuthLink){
+      window.__alicerceSplashSeen=true;
+      let recovery=null;
+      try{
+        const result=await window.alicerceRecoveryClient?.auth.getSession();
+        if(!result?.error)recovery=result?.data?.session;
+      }catch(_){}
+      history.replaceState(null,'',location.pathname);
+      window.__alicerceRecoveryActive=!!recovery?.user?.id;
+      Store.userId=recovery?.user?.id||null;
+      Store.userEmail=String(recovery?.user?.email||'');
+      Store.screenData=null;
+      Store.screen=window.__alicerceRecoveryActive?'passwordRecovery':'login';
+      render();removerGate();
+      if(!window.__alicerceRecoveryActive)alicerceAuthFeedback('Link inválido ou expirado. Toque em “Esqueci minha senha” e solicite outro.',true);
+      return;
+    }
     const sb=window.alicerceSupabase;
     if(!sb||!sb.auth||!sb.auth.getSession){
       render();
@@ -20805,13 +20823,6 @@ async function alicerceInicializarSessaoPersistida(){
     const resposta=await sb.auth.getSession();
     if(resposta&&resposta.error)throw resposta.error;
     const sessao=resposta&&resposta.data?resposta.data.session:null;
-    if(!sessao&&window.__expiredAuthLink){
-      window.__alicerceSplashSeen=true;Store.screen='login';render();removerGate();
-      alicerceAuthFeedback('O link expirou ou já foi usado. Para redefinir a senha, toque em “Esqueci minha senha” e solicite outro.',true);return;
-    }
-    if(sessao?.user?.id&&window.__alicerceRecoveryActive){
-      Store.screen='passwordRecovery';render();removerGate();return;
-    }
     if(sessao&&sessao.user&&sessao.user.id){
       await Store.init(sessao.user.id);
       alicerceTrackAppOpen();
@@ -20848,23 +20859,13 @@ try{
   var alicerceAuth=window.alicerceSupabase&&window.alicerceSupabase.auth;
   if(alicerceAuth&&typeof alicerceAuth.onAuthStateChange==='function'){
     alicerceAuth.onAuthStateChange(function(event,session){
-      if(event==='SIGNED_OUT'&&Store.userId&&!window.__savingRecovery&&Store.screen!=='login'){
+      if(event==='SIGNED_OUT'&&!window.__alicerceRecoveryActive&&Store.userId&&!window.__savingRecovery&&Store.screen!=='login'){
         window.__alicerceRecoveryActive=false;
         Store.userId=null;Store.userEmail='';Store.screen='login';Store.screenData=null;
         window.__alicerceSplashSeen=true;
         render();
         return;
       }
-      if(event!=='PASSWORD_RECOVERY'||!authUserId)return;
-      window.__alicerceRecoveryActive=true;
-      window.__alicerceSplashSeen=true;
-      if(session&&session.user){
-        Store.userId=session.user.id;
-        Store.userEmail=String(session.user.email||'');
-      }
-      Store.screen='passwordRecovery';
-      Store.screenData=null;
-      render();
     });
   }
 }catch(erroAuthRecuperacao){
