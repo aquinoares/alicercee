@@ -7850,9 +7850,9 @@ AlicerceIA.enviarMensagem=async function(question){
     }else if(expenseCommand.error){
       actionAnswer=expenseCommand.error;
     }else if(expenseCommand.unsupported==='card'){
-      actionAnswer='Consigo preparar despesas simples por aqui. Para compras no cartão, abra Nova compra e selecione o cartão cadastrado; assim evito gravar uma compra sem vínculo com o cartão correto.';
+      actionAnswer='Em Novo gasto, escolha Cartão e indique se a compra foi no crédito ou no débito. Não precisa cadastrar um cartão.';
     }else if(expenseCommand.unsupported==='installments'){
-      actionAnswer='Para não errar suas faturas, ainda não registro parcelamentos diretamente pelo chat. Use Nova compra e informe o cartão e a quantidade de parcelas.';
+      actionAnswer='Para não errar suas faturas, ainda não registro parcelamentos diretamente pelo chat. Use Nova compra e escolha crédito e informe a quantidade de parcelas.';
     }else if(!Store.userId){
       actionAnswer='Entre na sua conta antes de registrar uma despesa. Assim o lançamento fica vinculado ao seu cadastro.';
     }else{
@@ -17841,11 +17841,6 @@ function renderAddGasto(){
   }
   html.push('<div id="gasto-card-options" style="display:'+(data.paymentMethod==='cartao'?'block':'none')+';margin-top:16px;border:1px solid var(--field-border);border-radius:18px;padding:16px;background:var(--surface)">');
   html.push('<div style="font-weight:750;color:var(--text);margin-bottom:12px">Detalhes do cartão</div>');
-  html.push('<div class="form-group"><label class="form-label" for="ag-card-id">Escolha o cartão</label><select id="ag-card-id" onchange="selectInitialGastoCard(this.value)"><option value="">Selecione o cartão</option>');
-  (Store.cards||[]).forEach(function(card){
-    html.push('<option value="'+esc(card.id)+'" '+(String(data.cardId||'')===String(card.id)?'selected':'')+'>'+esc(card.nome||'Cartão')+'</option>');
-  });
-  html.push('</select></div>');
   html.push('<div class="form-group mt-3"><label class="form-label">Tipo de cartão</label><div class="gasto-option-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">');
   html.push('<button type="button" id="gasto-card-credit" class="btn '+(data.cardType==='credito'?'btn-primary':'btn-secondary')+'" onclick="selectGastoCardType(\'credito\')">Crédito</button>');
   html.push('<button type="button" id="gasto-card-debit" class="btn '+(data.cardType==='debito'?'btn-primary':'btn-secondary')+'" onclick="selectGastoCardType(\'debito\')">Débito</button></div></div>');
@@ -17887,10 +17882,6 @@ function updateInitialGastoSubcategories(){
   Store.screenData.subcategory=subcategory.value;
 }
 
-function selectInitialGastoCard(cardId){
-  Store.screenData=Store.screenData||{};
-  Store.screenData.cardId=cardId||'';
-}
 
 function selectGastoPayment(method){
   Store.screenData=Store.screenData||{};
@@ -17899,6 +17890,7 @@ function selectGastoPayment(method){
     Store.screenData.cardType='credito';
     if(typeof Store.screenData.installments!=='number'||Store.screenData.installments<1)Store.screenData.installments=1;
     Store.screenData.installment=Store.screenData.installments>1;
+    selectGastoCardType('credito');
   }
   const box=document.getElementById('gasto-card-options');
   if(box)box.style.display=method==='cartao'?'block':'none';
@@ -17971,11 +17963,9 @@ async function processGastoText(){
     const subcategoryInput=document.getElementById('ag-subcategory');
     const selectedCategory=categoryInput?categoryInput.value:'';
     const selectedSubcategory=subcategoryInput?subcategoryInput.value:'';
-    const cardIdInput=document.getElementById('ag-card-id');
-    const selectedCardId=cardIdInput?cardIdInput.value:'';
     const contextoNovaCompra=Store.screenData||{};
     if(contextoNovaCompra.novaCompraFlow&&contextoNovaCompra.paymentMethod!=='cartao'&&contextoNovaCompra.paymentMethod!=='beneficio'){
-      showToast('Em Nova compra, selecione um cartao cadastrado.');
+      showToast('Escolha a forma de pagamento.');
       return;
     }
     if(Store.screenData&&Store.screenData.paymentMethod==='beneficio'){
@@ -17986,10 +17976,6 @@ async function processGastoText(){
         return;
       }
       if(amount>0){var wallet=window.AlicerceBeneficios.wallets(Store).find(function(w){return String(w.id)===String(walletId);});if(amount>window.AlicerceBeneficios.balance(wallet)){showToast('Saldo do vale-alimentação insuficiente. Confira as recargas.');return;}}
-    }
-    if(Store.screenData&&Store.screenData.paymentMethod==='cartao'&&!selectedCardId){
-      showToast('Selecione um cartao cadastrado.');
-      return;
     }
 
     if(!(amount>0)){
@@ -18041,7 +18027,7 @@ async function processGastoText(){
       localInput: local,
       category: selectedCategory,
       subcategory: selectedSubcategory,
-      cardId: selectedCardId || paymentData.cardId || '',
+      cardId: paymentData.paymentMethod==='cartao' ? paymentData.cardId || '' : '',
       text: item,
       context: local,
       date: gastoDate || (result&&result.date) || today(),
@@ -18051,7 +18037,7 @@ async function processGastoText(){
       cardOwnerType: paymentData.cardOwnerType || '',
       cardOwner: cardOwner,
       cardType: paymentData.cardType || '',
-      installment: paymentData.installment || false,
+      installment: paymentData.cardType==='credito' && installmentCount>1,
       installments: installmentCount || 0,
       gastoEdits: null
     };
@@ -18135,7 +18121,7 @@ function confirmGastoInteligente(){
     render();
   });
 
-  go(data.novaCompraFlow?'cartoes':'home');
+  go(data.novaCompraFlow&&data.cardId?'cartoes':'home');
 }
 
 function renderAddGastoDoubt(){
@@ -18152,7 +18138,7 @@ function renderAddGastoDoubt(){
   const purposeValue=String(data.purpose||interp.purpose||'').trim();
   const payment=data.paymentMethod||'';
   const card=(Store.cards||[]).find(function(c){return String(c.id)===String(data.cardId||'');});
-  const cardName=card?(card.nome||'Cartão cadastrado'):'Nenhum cartão selecionado';
+  const cardName=card?(card.nome||'Cartão cadastrado'):'';
   const ownerType=data.cardOwnerType||'meu';
   const ownerName=ownerType==='emprestado'?String(data.cardOwner||'').trim():'Você';
   const cardTypeName=data.cardType==='credito'?'Crédito':(data.cardType==='debito'?'Débito':'Não informado');
@@ -18198,7 +18184,7 @@ function renderAddGastoDoubt(){
     html+='<div class="gr-hint">Essa compra ficará no histórico do vale-alimentação e não reduzirá seu saldo bancário.</div>';
   }
   if(payment==='cartao'){
-    html+='<div class="gr-line"><span>Cartão</span><span class="gr-value">'+esc(cardName)+'</span></div>';
+    if(card)html+='<div class="gr-line"><span>Cartão</span><span class="gr-value">'+esc(cardName)+'</span></div>';
     html+='<div class="gr-line"><span>Responsável</span><span class="gr-value">'+esc(ownerName||'Não informado')+'</span></div>';
     html+='<div class="gr-line"><span>Parcelamento</span><span class="gr-value">'+(data.installment?esc(String(count)+' parcelas'):'À vista')+'</span></div>';
   }
@@ -18206,6 +18192,10 @@ function renderAddGastoDoubt(){
     html+='<label class="gr-label" for="edit-gasto-date">Data do Pix</label><input id="edit-gasto-date" class="gr-input" type="date" required value="'+esc(dateValue)+'" oninput="cacheGastoDoubtEdits();alicercePurchaseImpactUpdate()">';
   }else{
     html+='<div class="gr-line"><span>Data da compra</span><span class="gr-value">'+esc(dateLabel)+'</span></div>';
+  }
+  if(payment==='cartao'&&data.cardType==='credito'&&!card){
+    const due=data.firstDue||vencimentoCompraCartao(null,dateValue,0);
+    html+='<label class="gr-label" for="edit-gasto-first-due">Primeiro vencimento</label><input class="gr-input" id="edit-gasto-first-due" type="date" min="'+esc(dateValue)+'" value="'+esc(due)+'"><div class="gr-hint">Confira a data sugerida com a sua fatura.</div>';
   }
   html+='</div>';
 
@@ -18238,9 +18228,6 @@ function renderAddGastoDoubt(){
   html+='<input id="edit-gasto-item" type="text" value="'+esc(itemValue)+'">';
   html+='<select id="edit-gasto-payment"><option value="" '+(payment===''?'selected':'')+'></option><option value="pix" '+(payment==='pix'?'selected':'')+'>Pix</option><option value="dinheiro" '+(payment==='dinheiro'?'selected':'')+'>Dinheiro</option><option value="cartao" '+(payment==='cartao'?'selected':'')+'>Cartão</option><option value="beneficio" '+(payment==='beneficio'?'selected':'')+'>Vale-alimentação</option></select>';
   html+='<input type="hidden" id="edit-gasto-benefit-id" value="'+esc(data.benefitWalletId||'')+'">';
-  html+='<select id="edit-gasto-card-id"><option value=""></option>';
-  (Store.cards||[]).forEach(function(c){html+='<option value="'+esc(c.id)+'" '+(String(data.cardId||'')===String(c.id)?'selected':'')+'>'+esc(c.nome||'Cartão')+'</option>';});
-  html+='</select>';
   html+='<select id="edit-gasto-card-owner"><option value="meu" '+(ownerType!=='emprestado'?'selected':'')+'>Meu</option><option value="emprestado" '+(ownerType==='emprestado'?'selected':'')+'>Emprestado</option></select>';
   html+='<input id="edit-gasto-card-owner-name" type="text" value="'+esc(data.cardOwner||'')+'">';
   html+='<select id="edit-gasto-card-type"><option value=""></option><option value="credito" '+(data.cardType==='credito'?'selected':'')+'>Crédito</option><option value="debito" '+(data.cardType==='debito'?'selected':'')+'>Débito</option></select>';
@@ -18259,7 +18246,7 @@ function cacheGastoDoubtEdits(){
   const category=read('edit-gasto-category'),categorySearch=read('edit-gasto-category-search');
   const subcategory=read('edit-gasto-subcategory'),subcategorySearch=read('edit-gasto-subcategory-search');
   const payment=read('edit-gasto-payment'),ownerType=read('edit-gasto-card-owner'),owner=read('edit-gasto-card-owner-name');
-  const cardType=read('edit-gasto-card-type'),installment=read('edit-gasto-installment'),installments=read('edit-gasto-installments'),date=read('edit-gasto-date'),cardId=read('edit-gasto-card-id');
+  const cardType=read('edit-gasto-card-type'),installment=read('edit-gasto-installment'),installments=read('edit-gasto-installments'),date=read('edit-gasto-date'),firstDue=read('edit-gasto-first-due');
   if(amount)edits.amount=amount.value;
   if(merchant)edits.merchant=merchant.value;
   if(item)edits.item=item.value;
@@ -18273,8 +18260,8 @@ function cacheGastoDoubtEdits(){
   if(cardType)data.cardType=cardType.value;
   if(installment)data.installment=installment.value==='true';
   if(installments)data.installments=Number(installments.value)||0;
+  if(firstDue)data.firstDue=firstDue.value;
   if(date)data.date=date.value;
-    if(cardId)data.cardId=cardId.value;
   data.gastoEdits=edits;
   Store.screenData=data;
 }
@@ -18379,7 +18366,14 @@ function validateDoubtGasto(){
   button.disabled=!valid;
 }
 
-function vencimentoCompraCartao(card,dataCompra,indice){
+function vencimentoCompraCartao(card,dataCompra,indice,primeiroVencimento){
+  if(!card){
+    // Sempre ancorar no dia original, inclusive após fevereiro.
+    const base=new Date((primeiroVencimento||dataCompra)+'T00:00:00');
+    const mes=base.getMonth()+indice+(primeiroVencimento?0:1);
+    const fim=new Date(base.getFullYear(),mes+1,0);
+    return [fim.getFullYear(),String(fim.getMonth()+1).padStart(2,'0'),String(Math.min(base.getDate(),fim.getDate())).padStart(2,'0')].join('-');
+  }
   const fechamento=Number(card.fechamento)||null;
   const vencimento=Number(card.vencimento)||0;
   const dataBase=new Date(dataCompra+'T00:00:00');
@@ -18401,7 +18395,7 @@ function vencimentoCompraCartao(card,dataCompra,indice){
 }
 function salvarGastoCreditoCartao(data,interp){
   const cardId=String(data.cardId||'');
-  const card=(Store.cards||[]).find(function(c){return String(c.id)===cardId;});
+  const card=cardId&&(Store.cards||[]).find(function(c){return String(c.id)===cardId;});
   const valor=Number(interp.amount)||0;
   const categoria=interp.categoria||'';
   const subcategoria=interp.subcategoria||'';
@@ -18410,8 +18404,8 @@ function salvarGastoCreditoCartao(data,interp){
   const parcelas=parcelado?Number(data.installments)||0:1;
   const responsavel=data.cardOwnerType==='emprestado'?String(data.cardOwner||'').trim():'Eu';
 
-  if(!card||!(valor>0)||!categoria||!subcategoria||!parcelas||parcelas<1||Math.floor(parcelas)!==parcelas){
-    showToast('Confira o cartão, o valor, a categoria e as parcelas.');
+  if((cardId&&!card)||!(valor>0)||!categoria||!subcategoria||!parcelas||parcelas<1||Math.floor(parcelas)!==parcelas){
+    showToast('Confira o valor, a categoria e as parcelas.');
     return false;
   }
   if(data.cardType!=='credito'){
@@ -18423,6 +18417,10 @@ function salvarGastoCreditoCartao(data,interp){
   }
 
   if(!Number.isFinite(new Date(dataCompra+'T00:00:00').getTime()))return false;
+  if(!card&&data.firstDue&&(!Number.isFinite(Date.parse(data.firstDue))||data.firstDue<dataCompra)){
+    showToast('O vencimento não pode ser anterior à compra.');
+    return false;
+  }
   const compraId='compra-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
   const ids=[];
   const financeiro=window.AlicerceFinanceV2;
@@ -18433,7 +18431,7 @@ function salvarGastoCreditoCartao(data,interp){
   for(let i=0;i<parcelas;i++){
     const parcelaValor=rateio[i]/100;
 
-    const dataVencimento=vencimentoCompraCartao(card,dataCompra,i);
+    const dataVencimento=vencimentoCompraCartao(card,dataCompra,i,data.firstDue);
     const item=Store.addInstallment({
       cardId:cardId,
       tipo:'cartao',
@@ -18555,7 +18553,6 @@ function saveDoubtGasto(){
   const payment=document.getElementById('edit-gasto-payment');
   const cardOwnerType=document.getElementById('edit-gasto-card-owner');
   const cardOwnerName=document.getElementById('edit-gasto-card-owner-name');
-  const cardId=document.getElementById('edit-gasto-card-id');
   const cardType=document.getElementById('edit-gasto-card-type');
   const installment=document.getElementById('edit-gasto-installment');
   const installments=document.getElementById('edit-gasto-installments');
@@ -18564,7 +18561,7 @@ function saveDoubtGasto(){
   data.benefitWalletId=data.paymentMethod==='beneficio'?(document.getElementById('edit-gasto-benefit-id')?document.getElementById('edit-gasto-benefit-id').value:data.benefitWalletId||''):'';
   data.cardOwnerType=data.paymentMethod==='cartao'&&cardOwnerType?cardOwnerType.value:'';
   data.cardOwner=data.cardOwnerType==='emprestado'&&cardOwnerName?cardOwnerName.value.trim():'';
-  data.cardId=data.paymentMethod==='cartao'&&cardId?cardId.value:'';
+  data.cardId=data.paymentMethod==='cartao'?(data.cardId||''):'';
   data.cardType=data.paymentMethod==='cartao'&&cardType?cardType.value:'';
   data.installment=data.paymentMethod==='cartao'&&installment?installment.value==='true':false;
   data.installments=data.installment&&installments?Number(installments.value)||0:0;
@@ -18578,14 +18575,6 @@ function saveDoubtGasto(){
     }
   }
   if(data.paymentMethod==='cartao'){
-    const cartaoExiste=(Store.cards||[]).some(function(c){
-      return String(c.id)===String(data.cardId||'');
-    });
-    if(!cartaoExiste){
-      if(button)button.disabled=false;
-      showToast('Selecione um cartão cadastrado.');
-      return;
-    }
     if(data.cardType!=='credito'&&data.cardType!=='debito'){
       if(button)button.disabled=false;
       showToast('Selecione crédito ou débito.');
@@ -18627,8 +18616,12 @@ function saveDoubtGasto(){
         if(data.classificationCorrection&&interp.merchant){
           Store.learnCorrection(interp.merchant,interp.categoria,interp.subcategoria,interp.item);
         }
-        showToast('Compra no crédito salva na fatura.');
-        go('cartoes');
+        showToast(data.cardId?'Compra no crédito salva na fatura.':'Compra no crédito salva em Gastos.');
+        if(data.cardId)go('cartoes');
+        else{
+          const due=vencimentoCompraCartao(null,data.date,0,data.firstDue);
+          go('gastos',{year:Number(due.slice(0,4)),month:Number(due.slice(5,7))});
+        }
       }else if(button){
         button.disabled=false;
       }
