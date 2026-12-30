@@ -2572,6 +2572,8 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js?v=20261228g"></script>
+  <link rel="stylesheet" href="/assets/detalhes.css">
+  <script src="/assets/detalhes.js"></script>
   <script src="/assets/alicerce-gastos-editor.js?v=20261230-debt-actions"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
@@ -16924,7 +16926,7 @@ function renderVisao(){
     const flow=window.AlicerceCashflow?visaoPremiumSection('visao-fluxo-detalhes','Análise do fluxo de caixa','Receitas, despesas e previsões','trend',window.AlicerceCashflow.renderCards(Store,Clock.today()),false):'';
     const recovery='<section class="vf-card"><div class="vf-head"><div><h2>Simular quitação</h2><p>Sem alterar suas contas</p></div></div><label for="vf-recovery-amount" class="form-label">Quanto você tem disponível?</label><input id="vf-recovery-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="R$ 300,00" oninput="document.getElementById(\'vf-recovery-result\').innerHTML=alicerceRecoveryHTML(this.value)"><div id="vf-recovery-result" class="al-recovery-preview" aria-live="polite">'+alicerceRecoveryHTML('')+'</div><button type="button" class="vf-action" onclick="go(\'rendaExtra\')">Registrar renda extra '+icon('arrowRight','ico-xs')+'</button></section>';
     html+=visaoDeckHTML([
-      {title:'Realidade',body:alicerceInstinctCard('vision')+'<div class="al-cash-note" style="white-space:pre-line">'+esc(aliciaHorizonte(Store.getMotorFinanceiro()))+'</div>'+visaoPremiumSection('visao-saldo','Saldo estimado',v.saldoInformado?fmtMoney(v.disponivel):'Informar saldo real','wallet',hero,false)},
+      {title:'Realidade',body:alicerceInstinctCard('vision')+(window.AlicerceDetalhes?.panel(Store,Clock.today())||'')+'<div class="al-cash-note" style="white-space:pre-line">'+esc(aliciaHorizonte(Store.getMotorFinanceiro()))+'</div>'+visaoPremiumSection('visao-saldo','Saldo estimado',v.saldoInformado?fmtMoney(v.disponivel):'Informar saldo real','wallet',hero,false)},
       {title:'Dívidas',body:debt.debt+oblig.month+'<!-- alicia-debt-deck-slot -->'},
       {title:'Quitação',body:recovery+'<!-- alicia-planning-deck-slot -->'},
       {title:'Comportamento',body:alicerceBehaviorCard()+visaoCategoryCard()+analytics},
@@ -18105,6 +18107,7 @@ function confirmGastoInteligente(){
   };
   const movementPurpose=String(data.purpose||interp.purpose||'').trim();
   if(movementPurpose)movementPayload.purpose=movementPurpose;
+  movementPayload.spendingContext=data.spendingContext;
   if(data.classificationCorrection)movementPayload.classificationConfirmed=true;
   const mv=Store.addMovement(movementPayload);
   if(!mv)return;
@@ -18218,6 +18221,7 @@ function renderAddGastoDoubt(){
   html+='<div class="gr-hint">O gasto só será confirmado quando a categoria e a subcategoria forem válidas.</div>';
   html+='</div>';
 
+  html+=window.AlicerceDetalhes?.fields({descricao:itemValue,purpose:purposeValue,categoria:categoryValue,subcategoria:subcategoryValue,spendingContext:data.spendingContext})||'';
   html+='<section id="al-purchase-impact" class="al-impact-preview" aria-live="polite">'+alicercePurchaseImpactHTML(amountValue,alicercePurchaseMode(data),dateValue)+'</section>';
   html+='<button id="btn-save-gasto-doubt" type="button" class="gr-primary" onclick="saveDoubtGasto()">Confirmar e salvar gasto</button>';
   html+='<button type="button" class="gr-secondary" onclick="go(\'addGasto\')">Voltar e editar os dados</button>';
@@ -18437,6 +18441,7 @@ function salvarGastoCreditoCartao(data,interp){
     const dataVencimento=vencimentoCompraCartao(card,dataCompra,i,data.firstDue);
     const item=Store.addInstallment({
       cardId:cardId,
+      spendingContext:data.spendingContext,
       tipo:'cartao',
       categoria:categoria,
       subcategoria:subcategoria,
@@ -18602,6 +18607,7 @@ function saveDoubtGasto(){
     }
   }
 
+  data.spendingContext=window.AlicerceDetalhes?.read(button?.parentElement);
   const antes=Store.movements.length;
   try{
 
@@ -18696,6 +18702,7 @@ function renderGastoManual(inline=false){
   if(!inline)html+='<div class="form-group"><label class="form-label" for="gm-payment-status">Situação do pagamento</label><select id="gm-payment-status" onchange="alicercePurchaseImpactUpdate()"><option value="pago">Pago</option><option value="pendente">Em aberto</option></select></div>';
   html+='<div id="gm-classification-status" style="font-size:.8rem;color:var(--text2);margin-top:-8px;margin-bottom:14px">A Alicia sugerirá uma classificação depois que você preencher a descrição ou o estabelecimento.</div>';
   html+='<section id="al-purchase-impact" class="al-impact-preview" aria-live="polite"></section>';
+  html+=window.AlicerceDetalhes?.fields()||'';
   html+='<button id="gm-save" class="btn btn-primary btn-block" onclick="saveManualGasto()">'+t('salvar')+'</button></div>'+(inline?'</details>':'');
   return html;
 }
@@ -18744,7 +18751,7 @@ async function saveManualGasto(){
   const status=inline?explicit:paymentField&&paymentField.value==='pendente'?'pendente':'pago';
   const details=inline?paymentDetails:{forma:'pix'};
   if((status==='pendente'||due)&&!window.confirm('Essa data está correta?\nVencimento: '+formatDateBR(due||date)+(due?'\nPagamento: '+formatDateBR(date):'')))return;
-  const mv=Store.addMovement({tipo:'despesa',categoria:cat,subcategoria:sub,estabelecimento:estab,valor:val,data:date,...details,status:status,descricao:description,...(documentLocation?{documentLocation}:{}),classificationConfirmed:!!manualGastoClassificationTouched&&cat!=='outros',classificationSource:manualGastoClassificationTouched&&cat!=='outros'?'user-confirmed':'unconfirmed',classificationReviewKey:manualGastoClassificationTouched&&cat!=='outros'?window.AlicerceGastosEditor?.reviewKey(description,estab,cat,sub)||'':''});
+  const mv=Store.addMovement({tipo:'despesa',spendingContext:window.AlicerceDetalhes?.read(document.getElementById('gm-save')?.parentElement),categoria:cat,subcategoria:sub,estabelecimento:estab,valor:val,data:date,...details,status:status,descricao:description,...(documentLocation?{documentLocation}:{}),classificationConfirmed:!!manualGastoClassificationTouched&&cat!=='outros',classificationSource:manualGastoClassificationTouched&&cat!=='outros'?'user-confirmed':'unconfirmed',classificationReviewKey:manualGastoClassificationTouched&&cat!=='outros'?window.AlicerceGastosEditor?.reviewKey(description,estab,cat,sub)||'':''});
   if(!mv)return;
   if(estab&&description&&manualGastoClassificationTouched)Store.learnCorrection(estab,cat,sub,description);
   showToast((Store.lang==='pt'?aliciaNumerosCompras(mv.data)+'\n':'')+t('gastoSalvo',{valor:fmtMoney(mv.valor),cat:Interpreter.catDisplay(cat),sub:Interpreter.subDisplay(sub)}),()=>{Store.removeMovement(mv.id);render()});
@@ -21130,6 +21137,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261230-debt-actions"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261230-context"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>

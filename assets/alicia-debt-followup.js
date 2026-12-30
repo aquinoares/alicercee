@@ -1759,6 +1759,7 @@
       '<label>Situação<select name="status" required onchange="AliciaDebtFollowup.toggleDebtDate(this.form)">'+options+'</select></label>'+
       '<label data-paid-date'+(state==='pago'?'':' hidden')+'>Data do pagamento<input type="date" name="paidDate" max="'+today()+'" value="'+escaped(paid)+'"'+(state==='pago'?' required':' disabled')+'></label>'+
       '<p class="ag-note">'+(ordinary?'Corrija apenas os dados reais da compra.':'A confirmar fica fora do total em aberto. Pagamentos vinculados são preservados.')+'</p>'+
+      (!raw&&root.AlicerceDetalhes?root.AlicerceDetalhes.fields():'')+
       '<button type="submit" class="btn btn-primary btn-block">'+(raw?'Salvar correção':'Adicionar dívida')+'</button><div class="ag-note" role="status" data-debt-error></div></form></details>';
   }
   function toggleDebtDate(form){
@@ -1779,6 +1780,7 @@
     if(!root.confirm(check+'\n\n'+note))return false;
     var checked=correctionPlan(values);
     if(!checked.ok){error.textContent=checked.error;return false;}
+    if(checked.kind==='create'&&root.AlicerceDetalhes)checked.record.spendingContext=root.AlicerceDetalhes.read(form);
     if(checked.kind==='create'){if(!addCommitment(checked.record)){error.textContent='Não foi possível salvar. Confira a lista.';return false;}}
     else{Object.assign(checked.record,checked.patch);Store.save();}
     // Keep the filtered list on the corrected status, rather than making the item disappear.
@@ -2046,7 +2048,7 @@
         if (opening) message = opening.remaining;
         if (message) {
           const chat=root.AlicerceConversa,ctx=owner&&free&&chat?.topic?.(this,Store,today());
-          var handled = handleMessage(this, message);
+          var handled = (owner&&free&&!this._settleDraft?root.AlicerceDetalhes?.answer(Store,today(),message):null)??handleMessage(this,message);
           if(handled==null&&ctx){
             handled=await chat.continuation(this,Store,message,ctx);
             if(owner!==Store.userId||history!==this._messages)return;
