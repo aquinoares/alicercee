@@ -283,6 +283,46 @@
     }
     return {ok:true,plans};
   }
-  root.AlicerceGastosEditor=Object.freeze({get,edit,remove,specific,bankDescriptor,ambiguousBankDescriptor,bankHint,mixedPurpose,receiptPurposes,review,isCityOnly,reviewKey,locationRepair,repairLocation,confirmSuggestion,batchPreview,batchPlan,methods,state});
+  // Remoção de uma única obrigação. Revalidar vínculos e versão após a confirmação.
+  const debtLists={movement:'movements',commitment:'commitments',installment:'installments'};
+  function debtTarget(store,source,id){
+    if(!store.userId||!id||!Object.hasOwn(debtLists,source))return null;
+    if(source==='movement')return get(store,id)?.record||null;
+    const matches=list(store,debtLists[source]).filter(r=>own(store,r)&&String(r.id)===String(id));
+    if(matches.length!==1)return null;
+    const r=matches[0],card=source==='installment'&&r.tipo==='cartao'&&r.compraId;
+    if(state(r)==='encerrado'||r.tipo==='lembrete'||r.recebido||r.paidMovementId||r.linkedMovementId||
+       (source==='installment'&&!card&&r.tipo!=='pagar')||
+       linkKeys.some(k=>r[k]&&!(card&&k==='compraId')))return null;
+    const field=source==='commitment'?'commitmentId':'installmentId';
+    if(collections.some(k=>list(store,k).some(x=>x!==r&&own(store,x)&&String(x[field]||'')===String(id))))return null;
+    return r;
+  }
+  function debtButton(store,source,id,escape){
+    const r=debtTarget(store,source,id);
+    if(!r)return '';
+    const label=source==='installment'&&Number(r.parcelas)>1?'Apagar esta parcela':'Apagar dívida';
+    return '<button type="button" class="btn btn-secondary btn-sm ag-delete-gasto" style="color:var(--negative);margin-top:10px" data-source="'+source+'" data-id="'+escape(String(id))+'" data-owner="'+escape(String(store.userId))+'" data-version="'+signature(store,r)+'" onclick="AliciaDebtFollowup.deleteDebt(this)">'+label+'</button>';
+  }
+  function deleteDebt(store,btn,confirm){
+    const {source,id,owner,version}=btn.dataset;
+    const current=()=>{
+      const r=debtTarget(store,source,id);
+      return r&&String(store.userId)===owner&&signature(store,r)===version?r:null;
+    };
+    const r=current();
+    if(!r)return false;
+    const part=source==='installment'&&Number(r.parcelas)>1?'somente a parcela '+r.parcelaAtual+' de '+r.parcelas+' de ':'';
+    const amount=Number(r.valor).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+    const when=String(r.dataVencimento||r.data||'').split('-').reverse().join('/');
+    if(!confirm('Apagar '+part+String(r.descricao||'esta dívida').slice(0,100)+' — '+amount+' · '+when+'? Os totais serão recalculados.'))return null;
+    if(current()!==r)return false;
+    const key=debtLists[source];
+    store[key]=store[key].filter(row=>row!==r);
+    if(store.screenData&&String(store.screenData.movementId)===id)store.screenData.movementId='';
+    store.save();
+    return true;
+  }
+  root.AlicerceGastosEditor=Object.freeze({debtButton,deleteDebt,get,edit,remove,specific,bankDescriptor,ambiguousBankDescriptor,bankHint,mixedPurpose,receiptPurposes,review,isCityOnly,reviewKey,locationRepair,repairLocation,confirmSuggestion,batchPreview,batchPlan,methods,state});
 })(typeof window!=='undefined'?window:globalThis);
 

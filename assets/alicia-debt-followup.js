@@ -1774,7 +1774,9 @@
     if(!plan.ok){error.textContent=plan.error;return false;}
     var note=plan.kind==='create'?'Cadastrar esta dívida com a situação informada? Uma dívida marcada como paga nesta tela é um registro de situação; não cria outra saída de caixa.':
       'Salvar os dados corrigidos? Pagamentos vinculados serão preservados.'+(values.source==='movement'?' O caixa será recalculado de acordo com a situação e data corrigidas.':'');
-    if(!root.confirm(note))return false;
+    var check='Essa data está correta?\nVencimento: '+values.dueDate.split('-').reverse().join('/');
+    if(values.status==='pago')check+='\nPagamento: '+values.paidDate.split('-').reverse().join('/');
+    if(!root.confirm(check+'\n\n'+note))return false;
     var checked=correctionPlan(values);
     if(!checked.ok){error.textContent=checked.error;return false;}
     if(checked.kind==='create'){if(!addCommitment(checked.record)){error.textContent='Não foi possível salvar. Confira a lista.';return false;}}
@@ -1791,6 +1793,17 @@
   }
 
   // Monthly expenses and the all-period obligations share the same guarded editor.
+  function debtButton(source,id){
+    return root.AlicerceGastosEditor?.debtButton?.(Store,source,id,escaped)||'';
+  }
+  function deleteDebt(btn){
+    if(!btn||btn.disabled)return;
+    var ok=root.AlicerceGastosEditor.deleteDebt(Store,btn,function(message){return root.confirm(message);});
+    if(ok===null)return;
+    if(ok)btn.disabled=true;
+    if(typeof showToast==='function')showToast(ok?'Registro apagado. Totais atualizados.':'Registro alterado ou vinculado. Confira os dados.');
+    if(typeof render==='function')render();
+  }
   function workspaceCorrection(row){
     if(!row||!row.id)return '';
     var source=row.obligationSource,id=String(row.id);
@@ -1852,8 +1865,10 @@
       var reconcile=row&&typeof root.alicerceConciliacaoHTML==='function'?root.alicerceConciliacaoHTML(row,safe,money):'';
       if(reconcile)html+=reconcile;
       else if(row&&item.status==='pendente'&&typeof root.gastoQuickHTML==='function')html+=root.gastoQuickHTML(row,safe);
-      html+=edit;
-      if(!edit)html+='<p class="ag-note">Registro vinculado. Corrija os dados do contrato ou compra na origem.</p>';
+      var remove=debtButton(item.source,item.id);
+      html+=edit+remove;
+      if(!remove&&edit)html+='<p class="ag-note">Para apagar, confira os pagamentos e vínculos deste lançamento.</p>';
+      if(!edit&&!remove)html+='<p class="ag-note">Registro vinculado. Corrija os dados do contrato ou compra na origem.</p>';
       html+='</div></details>';
     });
     return html+'</section>';
@@ -2134,7 +2149,7 @@
     renderFinancialSummary: renderFinancialSummary,
     workspaceDebtSummary: workspaceDebtSummary,
     workspaceDisplay: workspaceDisplay,
-    workspaceCorrection: workspaceCorrection,
+    debtButton,deleteDebt,workspaceCorrection: workspaceCorrection,
     setWorkspaceFilter: setWorkspaceFilter,
     openWorkspace: openWorkspace,
     openPaymentCheck: openPaymentCheck,

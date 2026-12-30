@@ -1549,3 +1549,31 @@ testCase('fatura lida por foto sem emissor só é gravada depois de identificar 
   assert.equal(Store.commitments[0].paymentStatus,'pendente');
   assert.equal(Store.movements.length,0);
 });
+
+testCase('Gastos confirma a data, protege pagamentos e exclui só o registro escolhido',()=>{
+  const {api,Store,sandbox}=createContext();
+  for(const file of ['alicerce-finance-v2','alicerce-gastos-editor'])vm.runInContext(readFileSync(new URL('../assets/'+file+'.js',import.meta.url),'utf8'),sandbox);
+  const values={description:'Internet',amount:'55',dueDate:'2027-01-31',status:'pendente',paidDate:''};
+  const form={dataset:{owner:'user-test'},elements:Object.fromEntries(Object.entries(values).map(([k,value])=>[k,{value}])),querySelector:()=>({})};
+  let prompt='';
+  sandbox.confirm=m=>{prompt=m;return false};
+  api.saveDebtForm(form,{preventDefault(){}});
+  assert.match(prompt,/Essa data está correta.*\nVencimento: 31\/01\/2027/);
+  assert.equal(Store.commitments.length,0);
+  sandbox.confirm=()=>true;
+  api.saveDebtForm(form,{preventDefault(){}});
+  const r=Store.commitments[0];
+  assert.match(api.workspaceDebtSummary(),/Apagar dívida/);
+  const button=(source,id)=>({dataset:{source,id,owner:Store.userId,version:api.debtButton(source,id).match(/data-version="([^"]+)"/)[1]}});
+  const btn=button('commitment',r.id);
+  sandbox.confirm=()=>false;api.deleteDebt(btn);assert.equal(Store.commitments.length,1);
+  sandbox.confirm=()=>true;
+  Store.movements.push({id:'payment',commitmentId:r.id,tipo:'despesa',valor:10,status:'pago'});
+  api.deleteDebt(btn);assert.equal(Store.commitments.length,1);
+  Store.movements.pop();r.valor=65;api.deleteDebt(btn);assert.equal(Store.commitments.length,1);
+  api.deleteDebt(button('commitment',r.id));assert.equal(Store.commitments.length,0);
+  Store.installments=[1,2].map(n=>({id:'p'+n,compraId:'c',tipo:'cartao',parcelas:2,parcelaAtual:n,valor:15,status:'pendente',data:'2027-01-20'}));
+  api.deleteDebt(button('installment','p1'));
+  assert.equal(Store.installments.length,1);assert.equal(Store.installments[0].id,'p2');
+  Store.installments[0].userId='other';assert.equal(api.debtButton('installment','p2'),'');
+});

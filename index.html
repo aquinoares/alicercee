@@ -2572,7 +2572,7 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js?v=20261228g"></script>
-  <script src="/assets/alicerce-gastos-editor.js?v=20261222-vision"></script>
+  <script src="/assets/alicerce-gastos-editor.js?v=20261230-debt-actions"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
   <script src="/assets/alicerce-receipt-vision.js?v=20261222-receipt"></script>
@@ -13431,7 +13431,7 @@ function alicerceSalvarGastoV3(form,event){
   if(!plan.ok){error.textContent=plan.error;return false;}
   const owner=String(Store.userId),before=plan.record;
   const changedMoney=Number(before.valor)!==plan.patch.valor||api.state(before)!==plan.patch.status||before.data!==plan.patch.data||String(before.dataPagamento||'')!==String(plan.patch.dataPagamento===undefined?before.dataPagamento||'':plan.patch.dataPagamento);
-  if(changedMoney&&!window.confirm('Salvar a correção? Os totais e o saldo serão recalculados com os dados informados.'))return false;
+  if(changedMoney&&!window.confirm((request.dueDate?'Essa data está correta?\nVencimento: '+formatDateBR(request.dueDate)+'\n':'')+'Salvar a correção? Os totais e o saldo serão recalculados com os dados informados.'))return false;
   const checked=api.edit(Store,request,alicerClassificationPairIsValid,Clock.today(),alicerceDocumentoOCRSuspeito);
   if(!checked.ok){error.textContent=checked.error;return false;}
   Object.assign(checked.record,checked.patch);
@@ -13660,6 +13660,7 @@ function renderGastos(){
     html+=alicerceConciliacaoHTML(m,safe,money);
     const edit=alicerceGastoEditorHTML(m,safe)||(window.AliciaDebtFollowup&&AliciaDebtFollowup.workspaceCorrection?AliciaDebtFollowup.workspaceCorrection(m):'');
     html+=edit||'';
+    if(m.obligationSource!=='movement')html+=window.AliciaDebtFollowup?.debtButton?.(m.obligationSource,m.id)||'';
     if(m.obligationSource==='commitment')html+=alicerceCategoriaCompromissoHTML(m,safe);
     if(m.obligationSource==='movement'&&!window.AlicerceGastosEditor?.get(Store,m.id))html+='<p class="ag-note">Lançamento vinculado. Não é possível apagar isoladamente.</p>';
     if(!edit&&(m.obligationSource==='commitment'||(m.obligationSource==='installment'&&!isCard)))html+='<button type="button" class="btn btn-secondary btn-sm mt-2" data-date="'+safe(m.data)+'" onclick="go(\'calendario\',{month:Number(this.dataset.date.slice(5,7)),year:Number(this.dataset.date.slice(0,4)),selectedDate:this.dataset.date})">Ver no calendário</button>';
@@ -18426,6 +18427,8 @@ function salvarGastoCreditoCartao(data,interp){
   const financeiro=window.AlicerceFinanceV2;
   const rateio=financeiro?.allocateCents(financeiro.cents(valor),parcelas).reverse()||[];
   if(rateio.length!==parcelas){showToast('Confira o valor e o número de parcelas (máximo 120).');return false;}
+  const primeiro=vencimentoCompraCartao(card,dataCompra,0,data.firstDue);
+  if(!window.confirm('Essa data está correta?\nCompra: '+formatDateBR(dataCompra)+'\nPrimeiro vencimento: '+formatDateBR(primeiro)))return false;
   const valorParcela=rateio[0]/100;
 
   for(let i=0;i<parcelas;i++){
@@ -18740,6 +18743,7 @@ async function saveManualGasto(){
   const paymentField=document.getElementById('gm-payment-status');
   const status=inline?explicit:paymentField&&paymentField.value==='pendente'?'pendente':'pago';
   const details=inline?paymentDetails:{forma:'pix'};
+  if((status==='pendente'||due)&&!window.confirm('Essa data está correta?\nVencimento: '+formatDateBR(due||date)+(due?'\nPagamento: '+formatDateBR(date):'')))return;
   const mv=Store.addMovement({tipo:'despesa',categoria:cat,subcategoria:sub,estabelecimento:estab,valor:val,data:date,...details,status:status,descricao:description,...(documentLocation?{documentLocation}:{}),classificationConfirmed:!!manualGastoClassificationTouched&&cat!=='outros',classificationSource:manualGastoClassificationTouched&&cat!=='outros'?'user-confirmed':'unconfirmed',classificationReviewKey:manualGastoClassificationTouched&&cat!=='outros'?window.AlicerceGastosEditor?.reviewKey(description,estab,cat,sub)||'':''});
   if(!mv)return;
   if(estab&&description&&manualGastoClassificationTouched)Store.learnCorrection(estab,cat,sub,description);
@@ -18809,7 +18813,8 @@ function saveCompromisso(){
   if(!Number.isInteger(count)||count<1||count>24||repeat!=='nenhuma'&&count<2){showToast('Informe de 2 a 24 vencimentos.');return;}
   const dates=repeat==='nenhuma'?[day]:window.AlicerceRecurrence?.dates(day,repeat,count);
   if(!dates||dates.length!==count){showToast('Não foi possível calcular os vencimentos.');return;}
-  if(repeat!=='nenhuma'&&(!val||!window.confirm('Criar '+count+' compromissos de '+fmtMoney(val)+' cada, de '+fmtDate(dates[0])+' até '+fmtDate(dates[dates.length-1])+'?')))return;
+  if(repeat!=='nenhuma'&&(!val||!window.confirm('Essas datas estão corretas?\nCriar '+count+' compromissos de '+fmtMoney(val)+' cada, de '+fmtDate(dates[0])+' até '+fmtDate(dates[dates.length-1])+'?')))return;
+  if(count===1&&!window.confirm('Essa data está correta?\nVencimento: '+formatDateBR(day)))return;
   if(!travarSalvar('novoCompromisso',desc+'|'+val+'|'+day+'|'+repeat+'|'+count,'ac-save'))return;
   if(count===1){if(!Store.addCommitment({tipo:'compromisso',descricao:desc,valor:val,data:day,status:'pendente'}))return;}
   else{
@@ -21125,6 +21130,6 @@ try{
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>
-<script src="/assets/alicia-debt-followup.js?v=20261229-invoice"></script>
+<script src="/assets/alicia-debt-followup.js?v=20261230-debt-actions"></script>
 <script src="/assets/alicia-consumo-pastas.js?v=20261222-receipt"></script>
 </body></html>
