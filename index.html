@@ -3696,6 +3696,7 @@ window.alicerceSupabase = window.supabase.createClient(
   window.ALICERCE_SUPABASE_KEY,
   {
     auth: {
+      experimental: { passkey: true },
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true
@@ -12014,6 +12015,8 @@ function alicerceAuthMode(mode){
   if(!['login','signup','forgot'].includes(mode))mode='login';
   const changed=section.dataset.authMode!==mode;
   section.dataset.authMode=mode;
+  const keyButton=document.getElementById('al-pk-login');
+  if(keyButton)keyButton.style.display=mode==='login'?'flex':'none';
   const confirmPass=document.getElementById('login-confirm');
   confirmPass.hidden=confirmPass.disabled=mode!=='signup';
   confirmPass.required=mode==='signup';
@@ -12236,6 +12239,7 @@ function renderLogin(){
                 <input class="login-input" id="login-confirm" type="password" autocomplete="new-password" placeholder="Confirme sua senha" aria-label="Confirme sua senha" minlength="8" hidden disabled>
                 <button class="login-btn" type="submit"><span id="al-auth-submit-copy">Entrar</span></button>
               </div>
+              ${alPasskeyReady()?'<button id="al-pk-login" class="login-link" type="button" onclick="doLogin(true)" style="width:100%;min-height:46px;border:1px solid currentColor;border-radius:13px;margin-top:10px;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px">'+icon('lock','ico-sm')+' Entrar com chave de acesso</button>':''}
               <div class="login-actions" id="al-auth-login-actions">
                 <button type="button" class="login-link" id="forgotBtn" onclick="alicerceAuthMode('forgot')">Esqueci minha senha</button>
                 <button type="button" class="login-link primary" id="signupBtn" onclick="alicerceAuthMode('signup')">Criar conta</button>
@@ -12249,10 +12253,68 @@ function renderLogin(){
   </main>`;
 }
 
-async function doLogin(){
+function alPasskeyReady(){
+  return location.origin==='https://app.meualicerce.app.br' && window.isSecureContext &&
+    !!window.PublicKeyCredential && !!navigator.credentials &&
+    typeof window.alicerceSupabase?.auth?.signInWithPasskey==='function';
+}
+function alPasskeyError(err){
+  const cause=err?.cause||err?.originalError||err;
+  if(cause?.name==='InvalidStateError')return 'Esta chave já está cadastrada.';
+  if(err?.code==='passkey_disabled')return 'Chaves de acesso indisponíveis no momento. Use a senha.';
+  if(err?.status===429)return 'Muitas tentativas. Aguarde alguns minutos.';
+  if(err?.status===401||err?.code==='reauthentication_needed')return 'Entre novamente com sua senha antes de continuar.';
+  if(/NotAllowed|Abort|cancel/i.test([cause?.name,err?.message,err?.code].join(' ')))return 'Operação cancelada ou chave indisponível. Tente novamente ou use a senha.';
+  return 'Não foi possível usar a chave de acesso. Confira a conexão ou entre com sua senha.';
+}
+function alPasskeyPanel(){
+  if(!alPasskeyReady())return '';
+  return '<details id="al-pk-panel" ontoggle="if(this.open)alPasskeyManage(this)"><summary class="row-link" style="cursor:pointer;min-height:48px"><span class="li-left">'+icon('lock','ico-sm')+'<span class="li-name">Chaves de acesso</span></span>'+icon('arrowRight','ico-sm')+'</summary><div style="padding:12px 8px"><p class="text-sm">Entre com o rosto, a digital ou o PIN do aparelho. Cadastre a chave em um dispositivo de confiança.</p><button type="button" class="btn btn-primary btn-block mt-4" onclick="alPasskeyManage(this.closest(&quot;details&quot;),&quot;add&quot;)">Criar chave de acesso</button><p role="status" style="margin:12px 0;font-size:14px"></p><div data-keys></div></div></details>';
+}
+async function alPasskeyManage(panel,action='list',keyId){
+  if(!panel?.isConnected||panel.dataset.busy)return;
+  const owner=Store.userId,auth=window.alicerceSupabase.auth;
+  const status=panel.querySelector('[role=status]'),list=panel.querySelector('[data-keys]');
+  if(action==='delete'&&!confirm('Remover esta chave do Alicerce? Você ainda poderá entrar com sua senha.'))return;
+  panel.dataset.busy='1';
+  panel.querySelectorAll('button').forEach(b=>b.disabled=true);
+  status.textContent=action==='add'?'Confirme no seu aparelho…':'Atualizando…';
+  let done='';
+  try{
+    const session=await auth.getSession();
+    if(!owner||session.data?.session?.user?.id!==owner||Store.userId!==owner||!panel.isConnected)throw {status:401};
+    if(action!=='list'){
+      const res=action==='add'?await auth.registerPasskey():await auth.passkey.delete({passkeyId:keyId});
+      if(res.error)throw res.error;
+      done=action==='add'?'Chave criada. No próximo acesso, toque em “Entrar com chave de acesso”.':'Chave removida.';
+    }
+    const {data,error}=await auth.passkey.list();
+    if(error)throw error;
+    if(!panel.isConnected||owner!==Store.userId)return;
+    const keys=Array.isArray(data)?data:data?.passkeys;
+    if(!Array.isArray(keys))throw new Error();
+    list.replaceChildren();
+    status.textContent=done||(keys.length?'Chaves cadastradas':'Nenhuma chave cadastrada.');
+    keys.forEach((key,index)=>{
+      const row=document.createElement('div'),label=document.createElement('span'),remove=document.createElement('button');
+      row.className='row-link';
+      const date=new Date(key.created_at||key.createdAt);
+      label.textContent=(key.friendly_name||key.friendlyName||'Chave '+(index+1))+(isNaN(date.getTime())?'':' · '+date.toLocaleDateString('pt-BR'));
+      remove.type='button';remove.className='btn btn-secondary';remove.textContent='Remover';
+      remove.setAttribute('aria-label','Remover '+label.textContent);
+      remove.onclick=()=>alPasskeyManage(panel,'delete',key.id);
+      row.append(label,remove);list.append(row);
+    });
+  }catch(e){status.textContent=done?done+' Reabra a seção para atualizar a lista.':alPasskeyError(e)}
+  finally{delete panel.dataset.busy;panel.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+
+async function doLogin(useKey=false){
   if(window.__alicerceLoginBusy)return;
 
   window.__alicerceLoginBusy=true;
+  const keyButton=document.getElementById('al-pk-login');
+  if(keyButton)keyButton.disabled=true;
   var botao=document.querySelector('#loginLiving .login-btn');
   if(botao)botao.disabled=true;
 
@@ -12260,7 +12322,7 @@ async function doLogin(){
     var email=document.getElementById('login-email').value.trim();
     var password=document.getElementById('login-pass').value;
 
-    if(!email||!password){
+    if(!useKey&&(!email||!password)){
       alicerceAuthFeedback('Informe seu e-mail e sua senha.',true);
       return;
     }
@@ -12268,7 +12330,8 @@ async function doLogin(){
     var cliente=window.alicerceSupabase;
     if(!cliente||!cliente.auth)throw new Error('Serviço de autenticação indisponível. Tente novamente.');
 
-    var resposta=await cliente.auth.signInWithPassword({email:email,password:password});
+    if(useKey)alicerceAuthFeedback('Confirme no seu aparelho…',false);
+    var resposta=useKey?await cliente.auth.signInWithPasskey():await cliente.auth.signInWithPassword({email:email,password:password});
     if(resposta&&resposta.error)throw resposta.error;
 
     var data=resposta&&resposta.data?resposta.data:{};
@@ -12284,6 +12347,7 @@ async function doLogin(){
   }catch(erro){
     var mensagem=String(erro&&erro.message||'');
 
+    if(useKey){alicerceAuthFeedback(alPasskeyError(erro),true);return;}
     if(erro?.code==='email_not_confirmed'||/email not confirmed/i.test(mensagem)){
       alicerceAuthFeedback('Confirme seu e-mail pelo link de cadastro antes de entrar.',true);
     }else if(erro?.status===429){
@@ -12296,6 +12360,7 @@ async function doLogin(){
 
   }finally{
     window.__alicerceLoginBusy=false;
+    if(keyButton)keyButton.disabled=false;
     var botaoAtual=document.querySelector('#loginLiving .login-btn');
     if(botaoAtual)botaoAtual.disabled=false;
   }
@@ -17425,6 +17490,7 @@ function renderConta(){
   h+='</div>';
 
   h+='<div class="section-title">'+t('seguranca')+'</div>';
+  h+=alPasskeyPanel();
   h+='<button type="button" class="row-link" onclick="go(\'trocarSenha\')"><span class="li-left">'+icon('lock','ico-sm')+'<span class="li-name">'+t('trocarSenha')+'</span></span>'+icon('arrowRight','ico-sm')+'</button>';
   h+='<button class="btn btn-secondary btn-block mt-4" onclick="doLogout()">'+t('logout')+'</button>';
   h+='</div>';
