@@ -2572,8 +2572,8 @@ body:has(.visao-financeira){background:var(--bg)!important;color:var(--text)!imp
   <script src="/assets/alicerce-recurrence.js"></script>
   <script src="/assets/vendor/dinero.min.js"></script>
   <script src="/assets/alicerce-finance-v2.js?v=20261228g"></script>
-  <link rel="stylesheet" href="/assets/detalhes.css">
-  <script src="/assets/detalhes.js"></script>
+  <link rel="stylesheet" href="/assets/detalhes.css?v=3">
+  <script src="/assets/detalhes.js?v=3"></script>
   <script src="/assets/alicerce-gastos-editor.js?v=20261230-debt-actions"></script>
   <script src="/assets/alicerce-classification-rules.js?v=20261222-batch"></script>
   <script src="/assets/nfce-sp.js?v=20261222-receipt"></script>
@@ -16926,7 +16926,7 @@ function renderVisao(){
     const flow=window.AlicerceCashflow?visaoPremiumSection('visao-fluxo-detalhes','Análise do fluxo de caixa','Receitas, despesas e previsões','trend',window.AlicerceCashflow.renderCards(Store,Clock.today()),false):'';
     const recovery='<section class="vf-card"><div class="vf-head"><div><h2>Simular quitação</h2><p>Sem alterar suas contas</p></div></div><label for="vf-recovery-amount" class="form-label">Quanto você tem disponível?</label><input id="vf-recovery-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="R$ 300,00" oninput="document.getElementById(\'vf-recovery-result\').innerHTML=alicerceRecoveryHTML(this.value)"><div id="vf-recovery-result" class="al-recovery-preview" aria-live="polite">'+alicerceRecoveryHTML('')+'</div><button type="button" class="vf-action" onclick="go(\'rendaExtra\')">Registrar renda extra '+icon('arrowRight','ico-xs')+'</button></section>';
     html+=visaoDeckHTML([
-      {title:'Realidade',body:alicerceInstinctCard('vision')+(window.AlicerceDetalhes?.panel(Store,Clock.today())||'')+'<div class="al-cash-note" style="white-space:pre-line">'+esc(aliciaHorizonte(Store.getMotorFinanceiro()))+'</div>'+visaoPremiumSection('visao-saldo','Saldo estimado',v.saldoInformado?fmtMoney(v.disponivel):'Informar saldo real','wallet',hero,false)},
+      {title:'Realidade',body:(window.AlicerceDetalhes?.panel(Store,Clock.today())||'')+alicerceInstinctCard('vision')+'<div class="al-cash-note" style="white-space:pre-line">'+esc(aliciaHorizonte(Store.getMotorFinanceiro()))+'</div>'+visaoPremiumSection('visao-saldo','Saldo estimado',v.saldoInformado?fmtMoney(v.disponivel):'Informar saldo real','wallet',hero,false)},
       {title:'Dívidas',body:debt.debt+oblig.month+'<!-- alicia-debt-deck-slot -->'},
       {title:'Quitação',body:recovery+'<!-- alicia-planning-deck-slot -->'},
       {title:'Comportamento',body:alicerceBehaviorCard()+visaoCategoryCard()+analytics},

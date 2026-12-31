@@ -29,4 +29,26 @@ test('Histórico sugere contexto, sem alterar o cadastro ou inventar o motivo',(
 test('Cartão mostra só a parcela do mês e escapa a descrição',()=>{
  const s={userId:'a',installments:['11','12'].map((m,i)=>({...base,tipo:'cartao',id:i+1,compraId:'c',descricao:'<abc>',parcelas:2,parcelaAtual:i+1,data:'2026-'+m+'-10'}))};
  assert.equal(api.report(s,day).length,1);assert.doesNotMatch(api.panel(s,day),/<abc>/);
+});test('Resumo e avançado usam o mesmo total, sem duplicar atrasos',()=>{
+ const s={userId:'a',movements:[{...base,id:'a',valor:100},{...base,id:'b',valor:30,status:'pendente'},{...base,id:'c',valor:65,data:'2026-11-03'}]};
+ const simple=api.panel(s,day);
+ assert.equal(simple.match(/data-month=/g).length,6);
+ for(const theme of ['azul','grafite','claro']){
+  const html=api.panel(s,day,'2026-12','area',{advanced:true,theme,filter:'late'});
+  assert.ok(html.includes('data-theme-ax="'+theme+'"'));
+  assert.equal(html.match(/data-month=/g).length,12);
+  assert.match(html,/130,00/);assert.match(html,/100% vs. nov/);
+  assert.match(html,/77%/);assert.match(html,/97,50/);
+  assert.equal(html.match(/data-open=/g).length,1);
+ }
+ assert.doesNotMatch(api.panel({userId:'a'},day),/NaN|Infinity/);
+});
+test('Abre lançamentos do grupo em janela independente e mantém descrição segura',()=>{
+ const s={userId:'a',movements:[{...base,id:1,descricao:'<teste>'}]};
+ win.Store=s;win.Clock={today:()=>day};
+ let opened=false;const dialog={setAttribute(){},showModal(){opened=true}};
+ win.document={createElement:()=>dialog};
+ const box={contains:()=>true,append(){},dataset:{owner:'a',period:'2026-12',key:'area',filtered:'total'}};
+ api.act({type:'click',target:{closest:()=>({dataset:{open:'0'},closest:()=>null})}},box);
+ assert.ok(opened);assert.ok(dialog.innerHTML.includes('Ajustar contexto'));assert.doesNotMatch(dialog.innerHTML,/<teste>/);
 });
