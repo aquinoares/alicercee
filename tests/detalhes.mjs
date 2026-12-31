@@ -52,3 +52,34 @@ test('Abre lançamentos do grupo em janela independente e mantém descrição se
  api.act({type:'click',target:{closest:()=>({dataset:{open:'0'},closest:()=>null})}},box);
  assert.ok(opened);assert.ok(dialog.innerHTML.includes('Ajustar contexto'));assert.doesNotMatch(dialog.innerHTML,/<teste>/);
 });
+
+test('Área escolhida prevalece e a Alícia distingue trabalho, casa e pessoal',()=>{
+ const s={userId:'a',movements:[
+  {...base,id:1,descricao:'Aluguel para trabalhar fora de casa',categoria:'moradia',valor:480},
+  {...base,id:2,descricao:'Aluguel da casa',valor:850},
+  {...base,id:3,descricao:'Almoço no trabalho',valor:23},
+  {...base,id:4,descricao:'Compra no débito',categoria:'moradia',spendingContext:{area:'Pessoal',reason:'Higiene e cuidados pessoais'},valor:35},
+  {...base,id:5,descricao:'Almoço fora de casa',categoria:'moradia',valor:19}
+ ]};
+ const rows=api.report(s,day);
+ assert.equal(rows[0].area,'Trabalho');assert.equal(rows[0].reason,'Aluguel para trabalhar fora');
+ assert.equal(rows[3].area,'Pessoal');assert.notEqual(rows[3].reason,'Conta da casa');assert.equal(rows[4].area,'');
+ assert.match(api.answer(s,day,'Quanto gastei para trabalhar fora de casa?'),/503,00/);
+ assert.match(api.answer(s,day,'Quanto gastei comigo?'),/35,00/);
+ assert.match(api.answer(s,day,'Quanto gastei com a casa?'),/850,00/);
+});
+test('Parcelas de trabalho e dívida pessoal não entram em casa',()=>{
+ const s={userId:'a',installments:[{...base,id:1,tipo:'cartao',compraId:'c',parcelas:2,parcelaAtual:1,status:'pendente',spendingContext:{area:'Trabalho',reason:'Uniforme ou EPI'}}],
+ commitments:[{...base,id:2,tipo:'conta',status:'pendente',valor:121,spendingContext:{area:'Pessoal',reason:'Dívida pessoal'}}]};
+ assert.match(api.answer(s,day,'Quais minhas dívidas pessoais?'),/121,00/);
+ assert.match(api.answer(s,day,'Quanto devo de trabalho?'),/50,00/);
+ assert.ok(api.report(s,day).every(x=>x.area!=='Casa'));
+});
+test('Campos adaptam motivos e preservam seleções antigas',()=>{
+ const html=api.fields({spendingContext:{area:'Pessoal',reason:'Consumo cotidiano'}});
+ assert.match(html,/Cabelo e estética/);assert.match(html,/Consumo cotidiano" selected/);
+ assert.doesNotMatch(html,/Conta da casa/);
+ const reason={value:'Conta da casa'},hint={};
+ api.changeArea({value:'Trabalho',closest:()=>({querySelector:q=>q.includes('reason')?reason:hint,querySelectorAll:()=>[]})});
+ assert.match(reason.innerHTML,/Transporte para o trabalho/);assert.doesNotMatch(reason.innerHTML,/Conta da casa/);
+});

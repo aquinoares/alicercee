@@ -72,3 +72,16 @@ body .visao-financeira{padding-inline:9px!important}
 .acx .ax-tools select{font-size:12px}
 .acx .ax-metrics button span{font-size:11px}
 }
+
+.acx-fields .ax-pick,.acx-fields .ax-pair{display:grid;gap:6px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.acx-fields .ax-pair{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.acx-fields .ax-pick button{border:1px solid var(--rule,var(--line));background:var(--wash,var(--surface));color:inherit;border-radius:12px;font-size:14px;min-height:44px;font-weight:650}
+.acx-fields .ax-pick button[aria-pressed=true]{background:var(--pay,var(--accent));color:var(--base,var(--on-accent,#fff));border-color:transparent}
+.acx .ax-dialog .acx-fields select,.acx-fields select{font-size:16px;max-width:100%;text-overflow:ellipsis;min-height:45px}
+.ax-dialog .acx-fields select{color-scheme:dark}
+[data-theme-ax=claro] .ax-dialog .acx-fields select{color-scheme:light}
+.acx-fields .ax-guidance{display:block;font-size:12px;line-height:1.4;margin:5px 0 10px;color:var(--soft,var(--text2))}
+.acx .ax-dialog .acx-fields .btn{width:100%;min-height:46px;font-weight:700;margin-top:6px;border-radius:12px}
+.acx .ax-dialog .acx-row{padding:11px 0}
+.acx .ax-dialog .acx-fields summary{padding:9px 0}
+@media(max-width:360px){.acx-fields .ax-pair{grid-template-columns:1fr;gap:0}}

@@ -1,10 +1,27 @@
 /* Shared monthly view over the existing ledger. Classification never creates a movement. */
 (function(root){
 'use strict';
-const areas=['Casa','Família','Pessoal','Transporte','Trabalho','Saúde','Negócio','Educação','Lazer','Outro'];
+const areas=['Casa','Família','Pessoal','Transporte','Trabalho','Saúde','Negócio','Educação','Lazer','Viagem','Veículo','Animais','Ajuda a terceiros','Outro'];
 const reasons=['Feira principal','Faltou na feira','Reposição','Consumo cotidiano','Imprevisto','Compra eventual','Conta da casa','Outro'];
-const cycles=['Fixa mensal','Variável mensal','Frequente','Eventual','Anual'];
-const needs=['Essencial','Pode esperar'];
+const motives={
+  Casa:['Aluguel residencial','Água, luz ou gás','Internet de casa','Limpeza','Manutenção da casa','Móveis e eletrodomésticos','Feira principal','Faltou na feira','Reposição','Conta da casa'],
+  Pessoal:['Alimentação fora de casa','Lanche ou café','Higiene e cuidados pessoais','Cabelo e estética','Roupas e calçados','Celular e internet móvel','Assinaturas','Academia e esporte','Transporte pessoal','Eletrônicos','Presente','Dívida pessoal','Juros e tarifas','Compra por impulso'],
+  Trabalho:['Refeição no trabalho','Lanche no expediente','Transporte para o trabalho','Combustível a serviço','Pedágio ou estacionamento','Uniforme ou EPI','Ferramentas e material','Hospedagem a trabalho','Aluguel para trabalhar fora','Viagem a serviço','Telefone de trabalho','Curso profissional','Despesa reembolsável','Dívida de trabalho'],
+  Família:['Filhos','Ajuda familiar','Escola e material','Cuidados com familiares'],
+  Negócio:['Estoque','Fornecedor','Aluguel comercial','Equipamento','Divulgação','Impostos'],
+  Transporte:['Ônibus ou metrô','Corrida por aplicativo','Passagem'],
+  Saúde:['Consulta','Exame','Medicamento','Plano de saúde'],
+  Educação:['Mensalidade','Livros','Curso'],
+  Lazer:['Passeio','Restaurante','Evento'],
+  Viagem:['Passagens','Hospedagem','Alimentação em viagem'],
+  Veículo:['Combustível','Seguro','Manutenção do veículo','Financiamento do veículo'],
+  Animais:['Ração','Veterinário'],
+  'Ajuda a terceiros':['Doação','Ajuda a amigo']
+};
+const common=['Consumo cotidiano','Compra eventual','Imprevisto','Outro'];
+for(const values of Object.values(motives))for(const v of values)if(!reasons.includes(v))reasons.push(v);
+const cycles=['Fixa mensal','Variável mensal','Frequente','Eventual','Anual','Diária','Dias de trabalho','Semanal','Quinzenal','Bimestral','Trimestral','Semestral','Única'];
+const needs=['Essencial','Pode esperar','Obrigatória','Necessária para trabalhar','Urgente','Importante','Opcional','Evitável'];
 const choices={area:areas,reason:reasons,cycle:cycles,need:needs};
 const labels={area:'Para onde foi?',reason:'Qual foi o motivo?',cycle:'Frequência',need:'Necessidade'};
 const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
@@ -15,6 +32,30 @@ const prev=ym=>new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5)-2,1)).toISOString()
 const date=d=>d.split('-').reverse().join('/');
 const sum=rows=>rows.reduce((n,x)=>n+x.amountCents,0);
 const types={movement:'movements',commitment:'commitments',installment:'installments'};
+function explicitArea(t){
+  if(/\b(trabalhar|trabalho|expediente|a servico|plantao|viagem profissional|servico profissional|uniforme profissional|a obra)\b/.test(t))return 'Trabalho';
+  if(/\b(pessoal|uso proprio|para mim|pra mim|so meu|so minha|meu uso|barbearia|corte de cabelo)\b/.test(t))return 'Pessoal';
+  return '';
+}
+function detailFor(area,t){
+  if(area==='Trabalho'){
+    if(/\baluguel\b/.test(t))return 'Aluguel para trabalhar fora';
+    if(/\b(hotel|pousada|hospedagem|alojamento)\b/.test(t))return 'Hospedagem a trabalho';
+    if(/\b(almoco|jantar|marmita|refeicao)\b/.test(t))return 'Refeição no trabalho';
+    if(/\b(lanche|cafe)\b/.test(t))return 'Lanche no expediente';
+    if(/\b(uber|onibus|transporte|passagem|metro)\b/.test(t))return 'Transporte para o trabalho';
+    if(/\b(gasolina|combustivel|diesel)\b/.test(t))return 'Combustível a serviço';
+    if(/\b(uniforme|epi|botina)\b/.test(t))return 'Uniforme ou EPI';
+    if(/\b(ferramentas?|material)\b/.test(t))return 'Ferramentas e material';
+  }
+  if(area==='Pessoal'){
+    if(/\b(cabelo|barbearia|barba)\b/.test(t))return 'Cabelo e estética';
+    if(/\b(roupas?|tenis|calcados?)\b/.test(t))return 'Roupas e calçados';
+    if(/\b(almoco|jantar|refeicao)\b/.test(t))return 'Alimentação fora de casa';
+    if(/\b(lanche|cafe)\b/.test(t))return 'Lanche ou café';
+  }
+  return '';
+}
 function infer(r){
   const p=r.analysis?.expenseProfile||r.expenseProfile||{},t=norm([r.descricao,r.purpose].join(' '));
   const rent=r.subcategoria==='aluguel'||/\baluguel\b/.test(t);
@@ -22,12 +63,14 @@ function infer(r){
     /\b(repor|reposicao|reabastecer)\b/.test(t)?reasons[2]:/\b(feira (principal|do mes|da semana|mensal|semanal)|compra[s]? do mes)\b/.test(t)?reasons[0]:
     /\bimprevisto\b/.test(t)?reasons[4]:'';
   const profile={housing:'Casa',family:'Família',health:'Saúde',work:'Trabalho',leisure:'Lazer',education:'Educação',other:'Outro'};
-  const area=Object.hasOwn(profile,p.context)&&profile[p.context]||(/\b(empresa|negocio|barbearia|loja comercial|escritorio|ponto comercial)\b/.test(t)?'Negócio':
+  const chosen=r.spendingContext?.area;
+  const byReason=Object.keys(motives).find(a=>a!=='Casa'&&motives[a].includes(r.spendingContext?.reason));
+  const area=chosen==='?'?'':areas.includes(chosen)?chosen:byReason||Object.hasOwn(profile,p.context)&&profile[p.context]||explicitArea(t)||(/\bfora de casa\b/.test(t)?'':/\b(empresa|negocio|loja comercial|escritorio|ponto comercial)\b/.test(t)?'Negócio':
     /\b(trabalho|servico profissional)\b/.test(t)?'Trabalho':/\b(familia|filho|filha|esposa)\b/.test(t)?'Família':
     /\b(para casa|pra casa|da casa|em casa|minha casa)\b/.test(t)||norm(r.purpose)==='casa'||rent&&!/\b(carro|veiculo|temporada|equipamento)\b/.test(t)?'Casa':
     ({moradia:'Casa',transporte:'Transporte',saude:'Saúde',educacao:'Educação',lazer:'Lazer'})[r.categoria]||'');
   const monthly=rent&&!/\b(carro|veiculo|temporada|equipamento)\b/.test(t)&&area==='Casa';
-  const auto={area,reason:reason||(monthly?'Conta da casa':''),cycle:r.recurrenceFrequency==='semanal'?'Frequente':r.recurrenceFrequency==='anual'?'Anual':monthly||r.recurrenceFrequency==='mensal'?'Fixa mensal':area==='Casa'&&['agua','energia'].includes(r.subcategoria)?'Variável mensal':'',need:p.nature==='essential'?'Essencial':''};
+  const auto={area,reason:detailFor(area,t)||(area!=='Casa'&&area&&reasons.slice(0,2).includes(reason)?'':reason)||(monthly?'Conta da casa':''),cycle:r.recurrenceFrequency==='semanal'?'Semanal':r.recurrenceFrequency==='anual'?'Anual':monthly||r.recurrenceFrequency==='mensal'?'Fixa mensal':area==='Casa'&&['agua','energia'].includes(r.subcategoria)?'Variável mensal':'',need:p.nature==='essential'?'Essencial':''};
   const result={},suggested=[];
   for(const k of Object.keys(choices)){
     const val=r.spendingContext?.[k];
@@ -37,12 +80,38 @@ function infer(r){
   }
   return {...result,suggested};
 }
+function options(list,value,hint){
+  return '<option value="">'+(hint?'Sugestão · '+esc(hint):'Automático')+'</option>'+[...list,'?'].map(x=>'<option value="'+esc(x)+'" '+(x===value?'selected':'')+'>'+(x==='?'?'Deixar indefinido':esc(x))+'</option>').join('');
+}
+function reasonsFor(area){
+  return motives[area]?[...motives[area],...common]:reasons;
+}
 function fields(r={},title='Detalhes do gasto'){
-  const ctx=infer(r);
-  return '<details class="acx-fields"><summary>'+esc(title)+'</summary>'+Object.keys(choices).map(k=>{
-    const v=r.spendingContext?.[k]||'';
-    return '<label>'+labels[k]+'<select data-acx="'+k+'"><option value="">'+(ctx.suggested.includes(k)?'Sugestão · '+ctx[k]:'Automático')+'</option>'+[...choices[k],'?'].map(x=>'<option value="'+x+'" '+(x===v?'selected':'')+'>'+(x==='?'?'Deixar indefinido':x)+'</option>').join('')+'</select></label>';
-  }).join('')+'</details>';
+  const ctx=infer(r),saved=r.spendingContext||{},area=saved.area||ctx.area;
+  const hints=k=>ctx.suggested.includes(k)?ctx[k]:'';
+  const label=(k,list)=>'<label>'+labels[k]+'<select data-acx="'+k+'" '+(k==='area'?'onchange="AlicerceDetalhes.changeArea(this)"':'')+'>'+options(list,saved[k],hints(k))+'</select></label>';
+  const list=[...reasonsFor(area)];
+  if(saved.reason&&reasons.includes(saved.reason)&&!list.includes(saved.reason))list.unshift(saved.reason);
+  return '<details class="acx-fields"><summary>'+esc(title)+'</summary><div class="ax-pick">'+
+    ['Casa','Pessoal','Trabalho'].map(a=>'<button type="button" aria-pressed="'+(saved.area===a)+'" onclick="AlicerceDetalhes.pick(this)">'+a+'</button>').join('')+
+    '</div>'+label('area',areas)+'<small class="ax-guidance">'+guide(area)+'</small>'+label('reason',list)+
+    '<div class="ax-pair">'+label('cycle',cycles)+label('need',needs)+'</div></details>';
+}
+function guide(area){
+  return area==='Trabalho'?'Inclua aqui o que você gastou para trabalhar, mesmo pagando do próprio bolso.':area==='Pessoal'?'Para seu uso individual. Fica fora das contas da casa.':area==='Casa'?'Despesas da residência e compras para a casa.':'Escolha a finalidade do gasto, mesmo se usou o mesmo cartão.';
+}
+function pick(btn){
+  const select=btn.closest('.acx-fields').querySelector('[data-acx="area"]');
+  select.value=btn.textContent;
+  changeArea(select);
+}
+function changeArea(select){
+  const box=select.closest('.acx-fields'),area=select.value;
+  const reason=box.querySelector('[data-acx="reason"]'),list=reasonsFor(area);
+  const keep=reason.value==='?'||list.includes(reason.value)?reason.value:'';
+  reason.innerHTML=options(list,keep,'');
+  box.querySelector('.ax-guidance').textContent=guide(area);
+  box.querySelectorAll('.ax-pick button').forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===area)));
 }
 function read(el){
   const out={};
@@ -80,7 +149,7 @@ function report(store,day,ym=day.slice(0,7)){
       ctx.cycle=history.length>3?'Frequente':history.every(x=>x.amountCents===history[0].amountCents)?cycles[0]:cycles[1];
       ctx.suggested.push('cycle');
     }
-    if(!ctx.area&&!r.spendingContext?.area&&!r.purpose){
+    if(!ctx.area&&!r.spendingContext?.area&&!r.purpose&&!/\bfora de casa\b/.test(norm(r.descricao))){
       const past=history.filter(x=>areas.includes(x.spendingContext?.area));
       if(past.length>=3&&past.length===history.length&&past.every(x=>x.spendingContext.area===past[0].spendingContext.area)){
         ctx.area=past[0].spendingContext.area;ctx.suggested.push('area');
@@ -204,16 +273,18 @@ function save(el){
 function answer(store,day,message){
   const n=norm(message).replace(/^((?:alicia[, ]+)?)(?:me |voce pode me )/,'$1');
   if(!store.userId||! /^(?:alicia[, ]+)?(?:quanto|como estao|quais|mostr(?:a|e|ar)|ver|detalh[ae]|o que faltou|para onde|pra onde|lista (?:da|de)|monte (?:uma )?lista)\b/.test(n)||/\b(ontem|hoje|semana|ano|amanha|dia|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b|\d/.test(n))return null;
-  const area=areas.slice(0,-1).find(a=>new RegExp('\\b'+norm(a)+'\\b').test(n));
+  const area=/\b(pessoais|pessoal|comigo)\b/.test(n)?'Pessoal':/\b(trabalho|trabalhar|expediente|a servico)\b/.test(n)?'Trabalho':/\bfora de casa\b/.test(n)?null:areas.slice(0,-1).find(a=>new RegExp('\\b'+norm(a)+'\\b').test(n));
   const missing=/faltou|faltando|esqueci|complemen/.test(n),restock=/reposic|repor/.test(n);
   const shopping=/lista (?:da |de |para a |pra )?(?:proxima )?feira/.test(n);
   const market=/\bfeira\b/.test(n)||restock;
   const rent=/\baluguel\b/.test(n),fixed=/fix[oa]s?\b/.test(n),variable=/variave/.test(n);
+  if(!area&&/\bfora de casa\b/.test(n))return 'Você quer consultar os gastos pessoais ou os gastos para trabalhar fora de casa? Pergunte “Quanto gastei com trabalho?” ou “Quanto gastei comigo?”.';
   if(!market&&!rent&&!fixed&&!variable&&!area&&!/por contexto|por finalidade|por motivo|(?:para|pra) onde (?:foi|vai) (?:o |meu |o meu )?dinheiro/.test(n))return null;
-  if(!market&&!rent&&!fixed&&!variable&&area&&!/gastei|paguei|gastos|gasto|despesas|custa|custou|em aberto|devo/.test(n))return null;
+  if(!market&&!rent&&!fixed&&!variable&&area&&!/trabalhar|gastei|paguei|gastos|gasto|despesas|custa|custou|em aberto|devo|dividas|compras|pendencias/.test(n))return null;
   const ym=/mes (passado|anterior)/.test(n)?prev(day.slice(0,7)):day.slice(0,7);
   const rows=report(store,day,ym);
-  const selected=rows.filter(x=>(!area||x.area===area)&&(!rent||x.raw.subcategoria==='aluguel'||/\baluguel\b/.test(norm(x.name)))&&(!fixed||x.cycle===cycles[0])&&(!variable||x.cycle===cycles[1])&&(!market||(missing?x.reason===reasons[1]:restock?x.reason===reasons[2]:/feira principal/.test(n)?x.reason===reasons[0]:(reasons.slice(0,3).includes(x.reason)||x.raw.subcategoria==='feira'))));
+  const debtOnly=/\b(dividas|devo|pendencias|em aberto)\b/.test(n);
+  const selected=rows.filter(x=>(!debtOnly||x.status==='pendente')&&(!area||x.area===area)&&(!rent||x.raw.subcategoria==='aluguel'||/\baluguel\b/.test(norm(x.name)))&&(!fixed||x.cycle===cycles[0])&&(!variable||x.cycle===cycles[1])&&(!market||(missing?x.reason===reasons[1]:restock?x.reason===reasons[2]:/feira principal/.test(n)?x.reason===reasons[0]:(reasons.slice(0,3).includes(x.reason)||x.raw.subcategoria==='feira'))));
   const heading=monthName(ym)+(area?' · '+area:'')+(rent?' · Aluguel':missing?' · Faltou na feira':restock?' · Reposição':market?' · Feira e complementos':fixed?' · Fixas':variable?' · Variáveis':'');
   if(!selected.length)return heading+' — não encontrei lançamentos classificados assim. Confira os detalhes na Visão Financeira.';
   if(shopping){
@@ -227,5 +298,5 @@ function answer(store,day,message){
   const note=selected.some(x=>x.suggested.length)?'Inclui classificações sugeridas. Você pode ajustá-las na Visão Financeira.':'';
   return [heading,totals(selected),paid.length&&breakdown?'Detalhes dos pagamentos\n'+breakdown:'',...examples,selected.length>5?'Veja a lista completa na Visão Financeira.':'',note].filter(Boolean).join('\n');
 }
-root.AlicerceDetalhes={report,fields,read,panel,act,refresh,save,answer};
+root.AlicerceDetalhes={report,fields,pick,changeArea,read,panel,act,refresh,save,answer};
 })(window);
