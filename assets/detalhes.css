@@ -85,3 +85,16 @@ body .visao-financeira{padding-inline:9px!important}
 .acx .ax-dialog .acx-row{padding:11px 0}
 .acx .ax-dialog .acx-fields summary{padding:9px 0}
 @media(max-width:360px){.acx-fields .ax-pair{grid-template-columns:1fr;gap:0}}
+
+.acx .ax-personal,.ax-dialog .ax-day,.ax-dialog .ax-item{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.acx .ax-personal{width:100%;color:var(--fg);background:var(--wash);border:1px solid var(--rule);border-radius:14px;padding:12px;margin:8px 0;text-align:left;align-items:center;font-size:15px;font-weight:650}
+.acx .ax-personal b,.ax-dialog .ax-cat{color:var(--pay)}
+.acx .ax-personal small,.acx .ax-dialog .acx-row small{margin:2px 0;font-weight:400}
+.ax-dialog .ax-day{margin-top:14px;color:var(--soft);font-size:13px}
+.ax-dialog .ax-item b{flex:1 1 130px}
+.ax-dialog .ax-cat{margin:4px 0;font-size:14px;font-weight:600}
+.acx .ax-dialog small:empty{display:none}
+.acx .acx-row .acx-fields{margin:0}
+.acx-fields .ax-note{box-sizing:border-box;display:block;width:100%;min-height:44px;padding:10px;margin:5px 0;border:1px solid var(--rule,var(--line));border-radius:10px;color:inherit;background:var(--wash,var(--surface));font-size:16px}
+.ax-cats{padding:10px 12px;background:var(--wash);border-radius:12px;font-size:14px}
+.ax-cats>div{display:flex;justify-content:space-between;gap:8px;padding:3px 0}

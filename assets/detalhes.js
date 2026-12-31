@@ -5,7 +5,7 @@ const areas=['Casa','Família','Pessoal','Transporte','Trabalho','Saúde','Negó
 const reasons=['Feira principal','Faltou na feira','Reposição','Consumo cotidiano','Imprevisto','Compra eventual','Conta da casa','Outro'];
 const motives={
   Casa:['Aluguel residencial','Água, luz ou gás','Internet de casa','Limpeza','Manutenção da casa','Móveis e eletrodomésticos','Feira principal','Faltou na feira','Reposição','Conta da casa'],
-  Pessoal:['Alimentação fora de casa','Lanche ou café','Higiene e cuidados pessoais','Cabelo e estética','Roupas e calçados','Celular e internet móvel','Assinaturas','Academia e esporte','Transporte pessoal','Eletrônicos','Presente','Dívida pessoal','Juros e tarifas','Compra por impulso'],
+  Pessoal:['Água para beber','Suco ou outra bebida','Café da manhã','Almoço','Lanche','Jantar','Banho','Banheiro','Pequenas compras','Alimentação fora de casa','Lanche ou café','Higiene e cuidados pessoais','Cabelo e estética','Roupas e calçados','Celular e internet móvel','Assinaturas','Academia e esporte','Transporte pessoal','Eletrônicos','Dívida pessoal','Juros e tarifas','Compra por impulso'],
   Trabalho:['Refeição no trabalho','Lanche no expediente','Transporte para o trabalho','Combustível a serviço','Pedágio ou estacionamento','Uniforme ou EPI','Ferramentas e material','Hospedagem a trabalho','Aluguel para trabalhar fora','Viagem a serviço','Telefone de trabalho','Curso profissional','Despesa reembolsável','Dívida de trabalho'],
   Família:['Filhos','Ajuda familiar','Escola e material','Cuidados com familiares'],
   Negócio:['Estoque','Fornecedor','Aluguel comercial','Equipamento','Divulgação','Impostos'],
@@ -16,7 +16,7 @@ const motives={
   Viagem:['Passagens','Hospedagem','Alimentação em viagem'],
   Veículo:['Combustível','Seguro','Manutenção do veículo','Financiamento do veículo'],
   Animais:['Ração','Veterinário'],
-  'Ajuda a terceiros':['Doação','Ajuda a amigo']
+  'Ajuda a terceiros':['Presente','Doação','Ajuda a amigo']
 };
 const common=['Consumo cotidiano','Compra eventual','Imprevisto','Outro'];
 for(const values of Object.values(motives))for(const v of values)if(!reasons.includes(v))reasons.push(v);
@@ -34,6 +34,8 @@ const sum=rows=>rows.reduce((n,x)=>n+x.amountCents,0);
 const types={movement:'movements',commitment:'commitments',installment:'installments'};
 function explicitArea(t){
   if(/\b(trabalhar|trabalho|expediente|a servico|plantao|viagem profissional|servico profissional|uniforme profissional|a obra)\b/.test(t))return 'Trabalho';
+  if(/\b(filhos?|filhas?|esposa|marido|familia|minha mae|meu pai)\b/.test(t))return 'Família';
+  if(/\b(para|pra|pro) (um amigo|uma amiga|meu amigo|minha amiga|terceiros)\b/.test(t))return 'Ajuda a terceiros';
   if(/\b(pessoal|uso proprio|para mim|pra mim|so meu|so minha|meu uso|barbearia|corte de cabelo)\b/.test(t))return 'Pessoal';
   return '';
 }
@@ -49,6 +51,14 @@ function detailFor(area,t){
     if(/\b(ferramentas?|material)\b/.test(t))return 'Ferramentas e material';
   }
   if(area==='Pessoal'){
+    if(/\bbanho\b/.test(t))return 'Banho';
+    if(/\bbanheiro\b/.test(t))return 'Banheiro';
+    if(/\bcafe da manha\b/.test(t))return 'Café da manhã';
+    if(/\balmoco\b/.test(t))return 'Almoço';
+    if(/\bjantar\b/.test(t))return 'Jantar';
+    if(/\blanche\b/.test(t))return 'Lanche';
+    if(/\b(suco|refrigerante|bebida)\b/.test(t))return 'Suco ou outra bebida';
+    if(/\bagua (mineral|para beber|de coco)\b/.test(t))return 'Água para beber';
     if(/\b(cabelo|barbearia|barba)\b/.test(t))return 'Cabelo e estética';
     if(/\b(roupas?|tenis|calcados?)\b/.test(t))return 'Roupas e calçados';
     if(/\b(almoco|jantar|refeicao)\b/.test(t))return 'Alimentação fora de casa';
@@ -70,7 +80,7 @@ function infer(r){
     /\b(para casa|pra casa|da casa|em casa|minha casa)\b/.test(t)||norm(r.purpose)==='casa'||rent&&!/\b(carro|veiculo|temporada|equipamento)\b/.test(t)?'Casa':
     ({moradia:'Casa',transporte:'Transporte',saude:'Saúde',educacao:'Educação',lazer:'Lazer'})[r.categoria]||'');
   const monthly=rent&&!/\b(carro|veiculo|temporada|equipamento)\b/.test(t)&&area==='Casa';
-  const auto={area,reason:detailFor(area,t)||(area!=='Casa'&&area&&reasons.slice(0,2).includes(reason)?'':reason)||(monthly?'Conta da casa':''),cycle:r.recurrenceFrequency==='semanal'?'Semanal':r.recurrenceFrequency==='anual'?'Anual':monthly||r.recurrenceFrequency==='mensal'?'Fixa mensal':area==='Casa'&&['agua','energia'].includes(r.subcategoria)?'Variável mensal':'',need:p.nature==='essential'?'Essencial':''};
+  const auto={area,reason:detailFor(area,norm(r.spendingContext?.note))||detailFor(area,t)||(area!=='Casa'&&area&&reasons.slice(0,2).includes(reason)?'':reason)||(monthly?'Conta da casa':''),cycle:r.recurrenceFrequency==='semanal'?'Semanal':r.recurrenceFrequency==='anual'?'Anual':monthly||r.recurrenceFrequency==='mensal'?'Fixa mensal':area==='Casa'&&['agua','energia'].includes(r.subcategoria)?'Variável mensal':'',need:p.nature==='essential'?'Essencial':''};
   const result={},suggested=[];
   for(const k of Object.keys(choices)){
     const val=r.spendingContext?.[k];
@@ -95,10 +105,10 @@ function fields(r={},title='Detalhes do gasto'){
   return '<details class="acx-fields"><summary>'+esc(title)+'</summary><div class="ax-pick">'+
     ['Casa','Pessoal','Trabalho'].map(a=>'<button type="button" aria-pressed="'+(saved.area===a)+'" onclick="AlicerceDetalhes.pick(this)">'+a+'</button>').join('')+
     '</div>'+label('area',areas)+'<small class="ax-guidance">'+guide(area)+'</small>'+label('reason',list)+
-    '<div class="ax-pair">'+label('cycle',cycles)+label('need',needs)+'</div></details>';
+    '<label>O que você comprou?<input class="ax-note" data-acx="note" maxlength="80" placeholder="Ex. Suco de laranja" value="'+esc(saved.note)+'"></label><div class="ax-pair">'+label('cycle',cycles)+label('need',needs)+'</div></details>';
 }
 function guide(area){
-  return area==='Trabalho'?'Inclua aqui o que você gastou para trabalhar, mesmo pagando do próprio bolso.':area==='Pessoal'?'Para seu uso individual. Fica fora das contas da casa.':area==='Casa'?'Despesas da residência e compras para a casa.':'Escolha a finalidade do gasto, mesmo se usou o mesmo cartão.';
+  return area==='Trabalho'?'Inclua aqui o que você gastou para trabalhar, mesmo pagando do próprio bolso.':area==='Pessoal'?'Só o que você gastou com você. Separe casa, trabalho e gastos com outras pessoas.':area==='Casa'?'Despesas da residência e compras para a casa.':'Escolha a finalidade do gasto, mesmo se usou o mesmo cartão.';
 }
 function pick(btn){
   const select=btn.closest('.acx-fields').querySelector('[data-acx="area"]');
@@ -116,6 +126,7 @@ function changeArea(select){
 function read(el){
   const out={};
   for(const s of el?.querySelectorAll?.('[data-acx]')||[]){
+    if(s.dataset.acx==='note'){if(s.value.trim())out.note=s.value.trim().slice(0,80);continue;}
     if(s.value==='?'||choices[s.dataset.acx]?.includes(s.value))out[s.dataset.acx]=s.value;
   }
   return out;
@@ -128,6 +139,12 @@ function index(store){
     map.set(id,map.has(id)?null:r);
   }
   return map;
+}
+function categoryLabel(value,sub=false){
+ const k=String(value||'').trim();
+ if(!k||['nao_identificado','outros','outro','indefinido'].includes(k))return sub?'':'Categoria a confirmar';
+ const label=typeof Interpreter!=='undefined'?(sub?Interpreter.subDisplay(k):Interpreter.catDisplay(k)):k==='comida'?'Alimentação':k;
+ return String(label||k).replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 }
 function report(store,day,ym=day.slice(0,7)){
   if(!store.userId)return [];
@@ -151,11 +168,13 @@ function report(store,day,ym=day.slice(0,7)){
     }
     if(!ctx.area&&!r.spendingContext?.area&&!r.purpose&&!/\bfora de casa\b/.test(norm(r.descricao))){
       const past=history.filter(x=>areas.includes(x.spendingContext?.area));
-      if(past.length>=3&&past.length===history.length&&past.every(x=>x.spendingContext.area===past[0].spendingContext.area)){
+      if(past[0]?.spendingContext.area!=='Pessoal'&&past.length>=3&&past.length===history.length&&past.every(x=>x.spendingContext.area===past[0].spendingContext.area)){
         ctx.area=past[0].spendingContext.area;ctx.suggested.push('area');
       }
     }
-    return {...row,...ctx,name:r.descricao||row.descricao,target:original?ref:'',raw:r};
+    const categoryName=categoryLabel(r.categoria||row.categoria),subName=categoryLabel(r.subcategoria||row.subcategoria,true);
+    const note=r.spendingContext?.note||'',name=r.descricao||row.descricao||'Sem descrição';
+    return {...row,...ctx,name,note,categoryName,subName,target:original?ref:'',raw:r};
   });
 }
 function totals(rows){
@@ -184,6 +203,14 @@ const short=m=>monthName(m).slice(0,3);
 const delta=(value,last)=>last?((value>last?'+':'')+((value-last)*100/last).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%'):'Sem base';
 const opts=(pairs,active)=>pairs.map(([v,label])=>'<option value="'+esc(v)+'" '+(v===active?'selected':'')+'>'+esc(label)+'</option>').join('');
 const colors=['#699eff','#44c7ac','#ffba67','#b399ff','#ff859b','#6ad2ff','#e3d66a','#8899b3','#db83ed','#a4b4ca','#8794fc'];
+function personal(rows,day,ym){
+ const today=ym===day.slice(0,7);
+ return [today?'Pessoal hoje':'Pessoal · '+monthName(ym),rows.filter(x=>x.status==='pago'&&x.area==='Pessoal'&&(!today||x.periodDate===day))];
+}
+function personalCard(rows,day,ym){
+ const [title,list]=personal(rows,day,ym);
+ return '<button class="ax-personal" type="button" data-personal="1"><span>'+esc(title)+'<small>'+list.length+(list.length===1?' gasto pago':' gastos pagos')+'</small></span><b>'+money(sum(list))+' ›</b></button>';
+}
 function panel(store,day,ym=day.slice(0,7),key='area',state=preference(store)){
  const advanced=!!state.advanced,theme=['claro','grafite'].includes(state.theme)?state.theme:'azul';
  const rows=report(store,day,ym),v=summaryOf(rows),total=v.paid+v.open;
@@ -205,7 +232,7 @@ function panel(store,day,ym=day.slice(0,7),key='area',state=preference(store)){
  const controls='<div class="ax-tools">'+select('period','Mês',opts(months.slice(0,12).map(m=>[m,monthName(m)]),ym))+
  select('theme','Tema da análise',opts([['azul','Oceano'],['grafite','Grafite'],['claro','Claro']],theme))+'</div>';
  const statusName={total:'Total',pago:'Pago',pendente:'Em aberto',late:'Atrasado',indefinido:'A confirmar'};
- const groupTitle={area:'Contexto',reason:'Motivo',cycle:'Frequência',need:'Necessidade'};
+ const groupTitle={area:'Contexto',categoryName:'Categoria',reason:'Motivo',cycle:'Frequência',need:'Necessidade'};
  const ring=total?Math.round(v.paid*100/total):0;
  const header='<div class="ax-head"><button data-filter="total" type="button"><span>Pago + em aberto</span><strong>'+money(total)+'</strong><small>'+change+'</small></button><div class="ax-ring" style="--pct:'+ring+'%"><b>'+ring+'%<small>pago</small></b></div></div>';
  const metrics='<div class="ax-metrics">'+chip('pago','Pago',v.paid)+chip('pendente','Em aberto',v.open)+chip('late','Em atraso',v.late)+'</div>'+
@@ -216,7 +243,7 @@ function panel(store,day,ym=day.slice(0,7),key='area',state=preference(store)){
  }).join('');
  const analysis=advanced?advancedHTML(rows,v,series):'';
  return '<section class="acx" data-theme-ax="'+theme+'" data-owner="'+esc(store.userId)+'" data-period="'+ym+'" data-key="'+key+'" data-filtered="'+filter+'" data-advanced="'+advanced+'" onclick="AlicerceDetalhes.act(event,this)" onchange="AlicerceDetalhes.act(event,this)">'+
- '<div class="ax-mode">'+mode(false,'Resumo')+mode(true,'Avançado')+'</div>'+controls+header+metrics+
+ '<div class="ax-mode">'+mode(false,'Resumo')+mode(true,'Avançado')+'</div>'+controls+header+metrics+personalCard(rows,day,ym)+
  '<div class="ax-chart">'+bars+'</div><div class="ax-legend">Pago por data de pagamento · Em aberto por vencimento</div>'+
  analysis+'<div class="ax-tools"><div><b>'+statusName[filter]+'</b> · '+money(amount)+'</div>'+select('group','Agrupar por',opts(Object.entries(groupTitle),key))+'</div>'+
  (filter!=='total'?'<button class="ax-clear" type="button" data-filter="total">Limpar filtro ×</button>':'')+
@@ -234,21 +261,32 @@ function advancedHTML(rows,v,series){
  reasons.slice(0,3).map(r=>line(r,money(sum(paid.filter(x=>x.reason===r))))).join('')+
  (open.length?'<b>Em aberto · por vencimento</b>'+open.slice(0,4).map(x=>line(date(x.periodDate).slice(0,5)+' · '+x.name,money(x.amountCents))).join(''):'')+'</div>';
 }
+const categoryPath=x=>[x.categoryName,x.subName].filter(Boolean).join(' › ');
+function entry(x){
+ return '<div class="acx-row"><div class="ax-item"><b>'+esc(x.note||x.name)+'</b><strong>'+money(x.amountCents)+'</strong></div><div class="ax-cat">'+esc(categoryPath(x))+'</div><small>'+esc([...new Set([x.note?x.name:'',x.raw.estabelecimento,x.raw.local,x.raw.forma].filter(v=>typeof v==='string'&&v&&v!==(x.note||x.name)))].join(' · '))+'</small><small>'+date(x.periodDate)+' · '+(x.status==='pago'?'Pago':x.overdue?'Atrasado':x.status==='pendente'?'Em aberto':'A confirmar')+(x.parcelas>1?' · Parcela '+Number(x.parcelaAtual)+'/'+Number(x.parcelas):'')+'</small><small>'+Object.keys(choices).filter(k=>x[k]).map(k=>esc(x[k])+(x.suggested.includes(k)?' *':'')).join(' · ')+'</small>'+
+   (x.target?'<div data-ref="'+esc(x.target)+'">'+fields(x.raw,'Ajustar contexto').replace('</details>','<button type="button" class="btn btn-primary" onclick="AlicerceDetalhes.save(this)">Salvar detalhes</button></details>')+'</div>':'')+'</div>';
+}
+function daily(list){
+ if(!list.length)return '<p>Nenhum gasto pessoal pago neste período. Em Ajustar contexto, escolha Pessoal para identificar seus gastos.</p>';
+ return groups(list,'periodDate').sort(([a],[b])=>b.localeCompare(a)).map(([day,items])=>
+ '<div class="ax-day"><b>'+date(day)+'</b><span>'+items.length+(items.length===1?' lançamento':' lançamentos')+'</span></div><small>'+(items.every(x=>x.status==='pago')?'Pago '+money(sum(items)):totals(items))+'</small>'+
+ items.map(entry).join('')).join('');
+}
 function act(e,box){
  if(!Store.userId||String(Store.userId)!==box.dataset.owner)return;
  const b=e.target.closest(e.type==='change'?'select[data-choice]':'button');
  if(!b||!box.contains(b)||b.closest('dialog'))return;
  const d=b.dataset,ym=box.dataset.period,key=box.dataset.key,day=Clock.today();
  const state={advanced:box.dataset.advanced==='true',theme:box.dataset.themeAx,filter:box.dataset.filtered};
- if(d.open!==undefined){
+ if(d.open!==undefined||d.personal){
    const rows=report(Store,day,ym),filter=state.filter;
-   const group=groups(rows.filter(x=>filter==='late'?x.overdue:filter==='total'?x.status!=='indefinido':x.status===filter),key)[Number(d.open)];
+   const group=d.personal?personal(rows,day,ym):groups(rows.filter(x=>filter==='late'?x.overdue:filter==='total'?x.status!=='indefinido':x.status===filter),key)[Number(d.open)];
    if(!group)return;
    const dialog=document.createElement('dialog');
    dialog.className='ax-dialog';dialog.setAttribute('aria-label',group[0]);
    dialog.innerHTML='<div class="ax-title"><b>'+esc(group[0])+' · '+money(sum(group[1]))+'</b><button type="button" aria-label="Fechar" onclick="this.closest(\'dialog\').close()">×</button></div><small>* Sugestão da Alícia</small>'+
-   group[1].map(x=>'<div class="acx-row"><b>'+esc(x.name)+' · '+money(x.amountCents)+'</b><small>'+date(x.periodDate)+' · '+(x.status==='pago'?'Pago':x.overdue?'Atrasado':x.status==='pendente'?'Em aberto':'A confirmar')+(x.parcelas>1?' · Parcela '+Number(x.parcelaAtual)+'/'+Number(x.parcelas):'')+'</small><small>'+Object.keys(choices).filter(k=>x[k]).map(k=>esc(x[k])+(x.suggested.includes(k)?' *':'')).join(' · ')+'</small>'+
-   (x.target?'<div data-ref="'+esc(x.target)+'">'+fields(x.raw,'Ajustar contexto').replace('</details>','<button type="button" class="btn btn-primary" onclick="AlicerceDetalhes.save(this)">Salvar detalhes</button></details>')+'</div>':'')+'</div>').join('');
+   (d.personal&&group[1].length?'<div class="ax-cats">'+groups(group[1],'categoryName').map(([label,items])=>'<div><span>'+esc(label)+'</span><b>'+money(sum(items))+'</b></div>').join('')+'</div>':'')+daily(group[1]);
+
    box.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();return;
  }
  if(d.mode!==undefined)state.advanced=d.mode==='true';
@@ -272,6 +310,10 @@ function save(el){
 
 function answer(store,day,message){
   const n=norm(message).replace(/^((?:alicia[, ]+)?)(?:me |voce pode me )/,'$1');
+  if(store.userId&&/^(?:alicia[, ]+)?(?:quanto (?:gastei|paguei) (?:hoje comigo|comigo(?: mesmo)? hoje)|(?:(?:mostre|mostra|ver|detalhe) )?(?:meus )?gastos pessoais (?:de )?hoje)[?.! ]*$/.test(n)){
+    const [title,list]=personal(report(store,day),day,day.slice(0,7));
+    return [title+' · '+list.length+(list.length===1?' gasto pago · ':' gastos pagos · ')+money(sum(list)),...list.map(x=>[x.note||x.name,categoryPath(x),x.reason,money(x.amountCents)].filter(Boolean).join(' · '))].join('\n');
+  }
   if(!store.userId||! /^(?:alicia[, ]+)?(?:quanto|como estao|quais|mostr(?:a|e|ar)|ver|detalh[ae]|o que faltou|para onde|pra onde|lista (?:da|de)|monte (?:uma )?lista)\b/.test(n)||/\b(ontem|hoje|semana|ano|amanha|dia|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b|\d/.test(n))return null;
   const area=/\b(pessoais|pessoal|comigo)\b/.test(n)?'Pessoal':/\b(trabalho|trabalhar|expediente|a servico)\b/.test(n)?'Trabalho':/\bfora de casa\b/.test(n)?null:areas.slice(0,-1).find(a=>new RegExp('\\b'+norm(a)+'\\b').test(n));
   const missing=/faltou|faltando|esqueci|complemen/.test(n),restock=/reposic|repor/.test(n);

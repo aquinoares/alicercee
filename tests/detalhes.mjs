@@ -83,3 +83,22 @@ test('Campos adaptam motivos e preservam seleções antigas',()=>{
  api.changeArea({value:'Trabalho',closest:()=>({querySelector:q=>q.includes('reason')?reason:hint,querySelectorAll:()=>[]})});
  assert.match(reason.innerHTML,/Transporte para o trabalho/);assert.doesNotMatch(reason.innerHTML,/Conta da casa/);
 });
+test('Pessoal hoje soma só pagamentos próprios e exibe categorias e detalhes',()=>{
+ const item={...base,data:day,categoria:'comida',subcategoria:'bebidas',spendingContext:{area:'Pessoal'},descricao:'Edilson suco',valor:5};
+ const s={userId:'a',movements:[{...item,id:1},{...item,id:2,descricao:'Propriá banho',categoria:'outros',subcategoria:'nao_identificado',valor:10},
+ ...['Casa','Família','Trabalho','Ajuda a terceiros'].map((area,id)=>({...item,id:id+3,valor:100,spendingContext:{area}})),
+ {...item,id:7,data:'2026-12-29'},{...item,id:8,descricao:'Corte de cabelo do meu filho',spendingContext:{}},
+ {...item,id:9,status:'pendente'}]};
+ const answer=api.answer(s,day,'Quanto gastei comigo hoje?');
+ assert.match(answer,/15,00/);assert.match(answer,/Alimentação › Bebidas/);assert.match(answer,/Banho/);
+ assert.match(api.panel(s,day),/Pessoal hoje/);
+ win.Store=s;win.Clock={today:()=>day};
+ const dialog={setAttribute(){},showModal(){}};
+ win.document={createElement:()=>dialog};
+ api.act({type:'click',target:{closest:()=>({dataset:{personal:'1'},closest:()=>null})}},{contains:()=>true,append(){},dataset:{owner:'a',period:'2026-12',key:'area',filtered:'total'}});
+ assert.match(dialog.innerHTML,/ax-cats/);assert.match(dialog.innerHTML,/Alimentação › Bebidas/);assert.match(dialog.innerHTML,/Categoria a confirmar/);assert.doesNotMatch(dialog.innerHTML,/29\/12|100,00/);
+});
+test('Detalhe livre preserva a descrição e escapa HTML',()=>{
+ const spendingContext=api.read({querySelectorAll:()=>[{dataset:{acx:'note'},value:'  <suco>  '}]});
+ assert.equal(spendingContext.note,'<suco>');assert.doesNotMatch(api.fields({spendingContext}),/<suco>/);
+});
